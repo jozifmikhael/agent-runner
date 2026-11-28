@@ -32,11 +32,14 @@ Repo root:
 
 `worker/` (paths are Windows; on macOS/Linux use `.venv/bin/python`):
 
-- Setup: `python -m venv .venv`, then `.venv/Scripts/python.exe -m pip install -r requirements.txt`
+- Setup: `python -m venv .venv`, then `.venv/Scripts/python.exe -m pip install -r requirements-dev.txt`
+  (runtime plus test and lint tools)
 - Run: `.venv/Scripts/python.exe worker.py <worker-id>`, or `python worker.py <worker-id>` with
   `.venv` activated. Each worker needs a distinct id.
 - Control plane URL: `CONTROL_PLANE_URL`, default `http://127.0.0.1:8080`
-- Lint and format: Ruff, through the VS Code extension. There is no command-line Ruff until CI.
+- Tests: `.venv/Scripts/python.exe -m pytest` (unit tests, no control plane needed)
+- Lint and format: `.venv/Scripts/python.exe -m ruff check .` and `... -m ruff format --check .`;
+  the VS Code Ruff extension uses the same `pyproject.toml` config
 
 ## Code (both languages)
 
@@ -76,9 +79,9 @@ Do not re-litigate these without a reason that did not exist when they were made
 
 ## Before opening a PR
 
-- Control plane: `./gradlew compileJava -q` and `./gradlew test` pass.
-- Worker: Ruff reports nothing for the changed file, and the change was run against a live
-  control plane.
+- Control plane: `./gradlew compileJava -q` and `./gradlew check` pass (Docker running).
+- Worker: `ruff check .`, `ruff format --check .` and `pytest` are clean from `worker/`, and the
+  change was run against a live control plane.
 - The PR title is `M<n>: <what changed>`. The body says what changed, why, and how it was tested,
   and links issues with `Closes #n`.
 
