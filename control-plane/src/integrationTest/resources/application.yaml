@@ -1,0 +1,8 @@
+# Overrides src/main/resources/application.yaml for the integrationTest classpath. Datasource
+# and server port come from Testcontainers' @ServiceConnection and RANDOM_PORT, not from here.
+#
+# The sweep interval is set far longer than any IT runs for, so @EnableScheduling never fires it
+# mid-test; LeaseExpiryIT calls LeaseSweepService.sweepExpiredLeases() directly instead.
+agent-runner:
+  lease:
+    sweep-interval: 1h

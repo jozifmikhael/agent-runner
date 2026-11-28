@@ -44,22 +44,58 @@ class WorkerControllerTest {
         assertThat(mvc.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"queued\"}"))
+                .content("{\"attempt\":1,\"status\":\"queued\"}"))
                 .hasStatus(HttpStatus.BAD_REQUEST)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
     }
 
     @Test
     void completingARunNotHeldByTheWorkerReturnsConflict() {
-        when(runService.complete(RUN_ID, WORKER_ID, CompletionStatus.SUCCEEDED))
+        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED))
                 .thenThrow(new RunNotHeldException(RUN_ID, WORKER_ID));
 
         assertThat(mvc.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"succeeded\"}"))
+                .content("{\"attempt\":1,\"status\":\"succeeded\"}"))
                 .hasStatus(HttpStatus.CONFLICT)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void completionWithMissingAttemptReturnsBadRequest() {
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"succeeded\"}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void heartbeatWithMissingAttemptReturnsBadRequest() {
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("attempt");
+    }
+
+    @Test
+    void heartbeatWithZeroAttemptReturnsBadRequest() {
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"attempt\":0}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("attempt");
     }
 
     @Test

@@ -51,9 +51,9 @@ public class RunService {
     }
 
     @Transactional
-    public RunEvent recordEvent(final UUID runId, final String workerId, final RunStage stage,
-            final String message) {
-        var rowsAffected = runRepository.updateStage(runId, workerId, stage);
+    public RunEvent recordEvent(final UUID runId, final String workerId, final int attempt,
+            final RunStage stage, final String message) {
+        var rowsAffected = runRepository.updateStage(runId, workerId, attempt, stage);
         if (rowsAffected == 0) {
             throw notHeldOrNotFound(runId, workerId);
         }
@@ -62,8 +62,15 @@ public class RunService {
     }
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
-    public Run complete(final UUID runId, final String workerId, final CompletionStatus status) {
-        return runRepository.complete(runId, workerId, status)
+    public Run complete(final UUID runId, final String workerId, final int attempt,
+            final CompletionStatus status) {
+        return runRepository.complete(runId, workerId, attempt, status)
+                .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
+    }
+
+    // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
+    public Run heartbeat(final UUID runId, final String workerId, final int attempt) {
+        return runRepository.heartbeat(runId, workerId, attempt)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
     }
 

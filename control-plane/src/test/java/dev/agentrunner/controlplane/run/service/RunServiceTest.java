@@ -25,6 +25,7 @@ class RunServiceTest {
 
     private static final UUID RUN_ID = UUID.randomUUID();
     private static final String WORKER_ID = "worker-1";
+    private static final int ATTEMPT = 1;
 
     @Mock
     private RunRepository runRepository;
@@ -37,39 +38,43 @@ class RunServiceTest {
 
     @Test
     void recordEventOnMissingRunThrowsRunNotFoundException() {
-        when(runRepository.updateStage(RUN_ID, WORKER_ID, RunStage.PLAN)).thenReturn(0);
+        when(runRepository.updateStage(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN)).thenReturn(0);
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> runService.recordEvent(RUN_ID, WORKER_ID, RunStage.PLAN, "msg"))
+        assertThatThrownBy(
+                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN, "msg"))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
     @Test
     void recordEventOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
-        when(runRepository.updateStage(RUN_ID, WORKER_ID, RunStage.PLAN)).thenReturn(0);
+        when(runRepository.updateStage(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN)).thenReturn(0);
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> runService.recordEvent(RUN_ID, WORKER_ID, RunStage.PLAN, "msg"))
+        assertThatThrownBy(
+                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN, "msg"))
                 .isInstanceOf(RunNotHeldException.class);
     }
 
     @Test
     void completeOnMissingRunThrowsRunNotFoundException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, CompletionStatus.SUCCEEDED))
+        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> runService.complete(RUN_ID, WORKER_ID, CompletionStatus.SUCCEEDED))
+        assertThatThrownBy(
+                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
     @Test
     void completeOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, CompletionStatus.SUCCEEDED))
+        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> runService.complete(RUN_ID, WORKER_ID, CompletionStatus.SUCCEEDED))
+        assertThatThrownBy(
+                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
                 .isInstanceOf(RunNotHeldException.class);
     }
 
@@ -78,5 +83,23 @@ class RunServiceTest {
         when(runRepository.claimNext(WORKER_ID)).thenReturn(Optional.empty());
 
         assertThat(runService.claimNext(WORKER_ID)).isEmpty();
+    }
+
+    @Test
+    void heartbeatOnMissingRunThrowsRunNotFoundException() {
+        when(runRepository.heartbeat(RUN_ID, WORKER_ID, ATTEMPT)).thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> runService.heartbeat(RUN_ID, WORKER_ID, ATTEMPT))
+                .isInstanceOf(RunNotFoundException.class);
+    }
+
+    @Test
+    void heartbeatOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
+        when(runRepository.heartbeat(RUN_ID, WORKER_ID, ATTEMPT)).thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> runService.heartbeat(RUN_ID, WORKER_ID, ATTEMPT))
+                .isInstanceOf(RunNotHeldException.class);
     }
 }

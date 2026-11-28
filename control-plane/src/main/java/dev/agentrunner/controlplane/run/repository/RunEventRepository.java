@@ -12,7 +12,7 @@ import dev.agentrunner.controlplane.run.entity.RunStage;
 @Repository
 public class RunEventRepository {
 
-    private static final String RUN_EVENT_COLUMNS = "id, run_id, stage, message, created_at";
+    private static final String RUN_EVENT_COLUMNS = "id, run_id, kind, stage, message, created_at";
 
     private final JdbcClient client;
 
@@ -20,10 +20,13 @@ public class RunEventRepository {
         this.client = client;
     }
 
+    // Always STAGE_STARTED: this is the endpoint workers report their own stage progress
+    // through. The "completed" and "lease_expired" kinds are written by the control plane
+    // itself, in the same statement as the state change they record (RunRepository).
     public RunEvent createRunEvent(final UUID runId, final RunStage stage, final String message) {
         var sql = """
-                INSERT INTO run_events (run_id, stage, message)
-                VALUES (:runId, :stage, :message)
+                INSERT INTO run_events (run_id, kind, stage, message)
+                VALUES (:runId, 'STAGE_STARTED', :stage, :message)
                 RETURNING %s
                 """.formatted(RUN_EVENT_COLUMNS);
 
