@@ -61,15 +61,34 @@ excerpts from the codebase; the named file is the reference to copy from.
 
   Never return stack traces, SQL, or exception text from outside our own exceptions. Use
   `HttpStatus.UNPROCESSABLE_CONTENT` for `422` (`UNPROCESSABLE_ENTITY` is deprecated in Spring 7).
+- **Every Problem Details body carries a stable `type`**, `urn:agent-runner:problem:<slug>`, owned by
+  the `ProblemType` enum; clients branch on `type`, never on `detail`. A new domain exception gets its
+  handler, its `ProblemType` value, and its `@ApiResponse` in `ProblemResponses` in the same change.
+  Framework `400`s (unreadable body, wrong parameter type) are `validation-failed`; other framework
+  statuses keep `about:blank`.
 - The claim is `POST`, never `PUT`: it is not idempotent.
-- **New work is signalled in one place:** the `trg_runs_notify_queued` trigger (V8) runs
-  `pg_notify` whenever a row becomes `QUEUED` (submit or requeue). Never notify from application code.
-  `RunQueueListener` turns notifications into a `ClaimSignal` that wakes long-polling claims; a
-  notification is a hint, so a lost one costs latency, never correctness.
+- **Change signals come from database triggers, never from application code**, so every writer is
+  covered: `trg_runs_notify_queued` (`run_queued`, wakes claims), `run_changed` and
+  `run_event_appended` (feed the live stream). `run_changed` fires only for columns a client shows
+  (`UPDATE OF ... WHEN ... IS DISTINCT FROM`), so a heartbeat sends nothing. `RunNotificationListener`
+  is the one listener, dispatching by channel name. A notification is a hint carrying an id: a lost
+  one costs latency, never correctness, nothing is replayed, and clients re-fetch after a reconnect.
+- **No blocking client I/O on a shared thread.** The notification listener, the `@Scheduled` thread
+  (one thread runs every fixed-delay task, the lease sweep included) and any fan-out dispatcher never
+  write to a client socket. Each streaming client gets its own bounded outbox drained by its own
+  thread (`RunStreamBroadcaster`); shared threads only `offer`. On overflow, drop and complete that
+  client, off the calling thread.
 - **Log ids, not payloads.**
 
 ## SQL and state
 
+- **List endpoints page by keyset, never `OFFSET`**: `ORDER BY created_at DESC, id DESC` with a row
+  comparison `(created_at, id) < (:createdAt, :id)`, one index on exactly those columns, and `limit + 1`
+  rows fetched to know whether a next page exists. The cursor is opaque base64url, decoded in one place
+  (`RunCursor.decode`) and validated for range as well as syntax: a value Postgres cannot store or
+  compare exactly (outside years 1-9999, finer than a microsecond) is `400 validation-failed`, never
+  `500`. Record an `EXPLAIN` on realistic row counts in the PR. A filter on a rare value may need its
+  own `(column, created_at, id)` index; check the plan before assuming.
 - **SQL lives in text blocks in the repository**, columns from the `RUN_COLUMNS` constant, values
   as named `:params`. No request value is ever concatenated into SQL; `.formatted(RUN_COLUMNS)`
   is fine because it is our own fixed fragment (`RunRepository.findById`):
@@ -134,6 +153,17 @@ excerpts from the codebase; the named file is the reference to copy from.
   parameters** (`leaseMillis`, `maxAttempts`); SQL never hard-codes a policy number.
 - `@Scheduled` jobs set `initialDelayString` as well as `fixedDelayString`, so they do not run
   during startup before the application is ready.
+
+## API contract (OpenAPI)
+
+- `control-plane/openapi.json` is the committed API contract, generated from the controllers
+  (springdoc) with sorted keys. Changing a controller, DTO, `ProblemType` or tag changes the document:
+  regenerate with `./gradlew integrationTest -PupdateOpenApi` and commit it. `OpenApiDriftIT` fails on
+  drift and says how. The dashboard generates its types from this file.
+- Every operation has a `client` or `worker` tag, its success response, and its error responses.
+- Swagger UI stays off unless `agent-runner.api-docs.ui-enabled` is true.
+- CORS is an explicit origin allowlist (`agent-runner.cors.allowed-origins`), never a wildcard, and
+  covers `/api/v1/runs/**` only: workers are never called from a browser.
 
 ## Style
 

@@ -127,6 +127,10 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   worktree, with the API contract written in the issue first.
 - **Standards change in their own PR**, by whoever orchestrates the work, from the gaps implementers
   and reviewers report. An implementer does not rewrite the rules it is being held to.
+- **PRs and reports carry knowledge; they never store it.** Proposed rules, decisions and lessons
+  are moved into `CLAUDE.md`, `.claude/rules/`, or an ADR by the next standards PR, so nobody (person
+  or agent) ever needs to read an old PR to know how the project works. A rule may cite code, never a
+  PR, as its example.
 - **Coordination state lives on GitHub**, so any session (a person's, or the scheduled coordinator) can
   pick up where another stopped: `agent:ready` -> `agent:in-progress` (with a `held-by:` comment) ->
   PR `agent:needs-review` -> `agent:changes-requested` -> merged. A hold older than 4 hours is stale.
