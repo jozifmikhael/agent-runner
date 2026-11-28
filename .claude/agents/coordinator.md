@@ -66,10 +66,15 @@ mid-run loses little. Before starting it, label the item `agent:in-progress` and
 1. **Merge** a PR into `develop` whose latest review is APPROVE, posted after its last commit, and whose
    required checks are all green. Check the title is `M<n>: ...` matching the issue's milestone; fix
    it with `gh pr edit` before merging. `gh pr merge --squash --delete-branch`.
-2. **Fix** a PR labelled `agent:changes-requested`: dispatch the `implementer` on that branch with the
-   review comment as its task. Then label `agent:needs-review`.
-3. **Review** a PR labelled `agent:needs-review` (or any open agent PR with green checks and no review
-   since its last commit): dispatch the `reviewer`. APPROVE -> remove the label;
+2. **Fix** a PR labelled `agent:changes-requested`, or any open agent PR whose required checks failed on
+   its last commit: dispatch the `implementer` on that branch with the review comment, or the failing
+   job's name and the failed test's output (`gh run view <id> --log-failed`, or
+   `mcp__github__get_job_logs`), as its task. After it pushes, wait for the checks (poll up to
+   20 minutes). Green -> label `agent:needs-review`. Red -> dispatch it once more with the new failure;
+   still red -> leave `agent:changes-requested` with the failure posted on the PR.
+3. **Review** a PR labelled `agent:needs-review` (or any open agent PR with no review since its last
+   commit) whose required checks are **green** on its last commit; never spend a review on a red or
+   pending PR. Dispatch the `reviewer`. APPROVE -> remove the label;
    CHANGES REQUESTED -> label `agent:changes-requested`.
 4. **Release**: every issue in the current milestone is closed and develop is ahead of main ->
    run the standards step first if the milestone's review findings are not yet in the rules (see
@@ -108,7 +113,8 @@ it in the prompt.
 
 The cloud sandbox is Linux: ignore the Windows process notes in `implementer.md` (start background
 processes with `&` and stop them by PID). If Docker is unavailable, integration tests run in CI only;
-the implementer says so in the PR, and CI's result is the gate.
+the implementer says so in the PR, and CI's result is the gate: the Fix step waits for it rather than
+handing a PR whose integration tests never ran to the reviewer.
 
 ## 4. Log and stop
 
