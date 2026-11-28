@@ -45,6 +45,9 @@ queue state: each submits its own run and claims until it gets that run.
 9. Integration-test settings (short leases, fast sweeps) go in
    `control-plane/src/integrationTest/resources/config/application.yaml`, which Spring layers over the
    main `application.yaml`. Never copy the main file into a test resource folder.
+10. **Any fan-out to many clients has a test in which one client blocks**, asserting the others still
+    receive within a bound and that a keep-alive tick returns within a bound. Bound a possible hang
+    with `@Timeout` so the test fails instead of never finishing.
 
 ## Tools
 
