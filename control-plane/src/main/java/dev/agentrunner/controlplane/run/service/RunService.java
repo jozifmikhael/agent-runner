@@ -1,5 +1,6 @@
 package dev.agentrunner.controlplane.run.service;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -8,12 +9,14 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
+import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
+import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
@@ -25,15 +28,27 @@ public class RunService {
     private final RunRepository runRepository;
     private final RunEventRepository runEventRepository;
     private final LeaseProperties leaseProperties;
+    private final QueueProperties queueProperties;
+    private final ClaimSignal claimSignal;
 
     public RunService(final RunRepository runRepository,
-            final RunEventRepository runEventRepository, final LeaseProperties leaseProperties) {
+            final RunEventRepository runEventRepository, final LeaseProperties leaseProperties,
+            final QueueProperties queueProperties, final ClaimSignal claimSignal) {
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
         this.leaseProperties = leaseProperties;
+        this.queueProperties = queueProperties;
+        this.claimSignal = claimSignal;
     }
 
+    // The count and the insert are separate statements, so concurrent submits can overshoot the
+    // limit by the number of requests in flight; backpressure only needs it to be roughly right.
     public RunSubmission createRun(final String task, final String idempotencyKey) {
+        if (runRepository.countQueued() >= queueProperties.maxDepth()) {
+            throw new QueueFullException(queueProperties.maxDepth(),
+                    queueProperties.retryAfter());
+        }
+
         if (idempotencyKey == null) {
             return new RunSubmission(runRepository.createRun(task), true);
         }
@@ -86,8 +101,27 @@ public class RunService {
         return new RunWithEvents(run, events);
     }
 
-    public Optional<Run> claimNext(final String workerId) {
-        return runRepository.claimNext(workerId, leaseProperties.duration().toMillis());
+    // Each attempt is its own statement and no database connection is held while waiting. The
+    // generation is read before the attempt, so a run queued right after an empty attempt wakes
+    // the wait instead of being slept through.
+    public Optional<Run> claimNext(final String workerId, final Duration wait) {
+        var deadline = System.nanoTime() + wait.toNanos();
+
+        while (true) {
+            var seenGeneration = claimSignal.currentGeneration();
+            var claimed = runRepository.claimNext(workerId, leaseProperties.duration().toMillis());
+            var remainingNanos = deadline - System.nanoTime();
+            if (claimed.isPresent() || remainingNanos <= 0) {
+                return claimed;
+            }
+
+            try {
+                claimSignal.awaitSignalAfter(seenGeneration, Duration.ofNanos(remainingNanos));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Optional.empty();
+            }
+        }
     }
 
     @Transactional

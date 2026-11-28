@@ -11,9 +11,17 @@ spring:
     url: jdbc:postgresql://localhost:5432/${DATABASE}
     username: ${DATABASE_USER}
     password: ${DATABASE_PASSWORD}
+  threads:
+    virtual:
+      enabled: true
 
 agent-runner:
   lease:
     duration: 30s
     sweep-interval: 5s
     max-attempts: 3
+  claim:
+    retry-after: 2s
+  queue:
+    max-depth: 1000
+    retry-after: 5s

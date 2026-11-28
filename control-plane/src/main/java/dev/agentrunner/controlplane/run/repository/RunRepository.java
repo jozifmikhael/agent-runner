@@ -115,6 +115,19 @@ public class RunRepository {
                 .optional();
     }
 
+    // An approximate count is enough for backpressure; the partial index on QUEUED rows serves it.
+    public long countQueued() {
+        var sql = """
+                SELECT count(*)
+                FROM runs
+                WHERE status = 'QUEUED'
+                """;
+
+        return client.sql(sql)
+                .query(Long.class)
+                .single();
+    }
+
     public boolean existsById(final UUID runId) {
         var sql = """
                 SELECT EXISTS (

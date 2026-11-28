@@ -7,3 +7,6 @@
 agent-runner:
   lease:
     sweep-interval: 1h
+  # Small enough for a test to fill the queue by seeding rows directly.
+  queue:
+    max-depth: 10
