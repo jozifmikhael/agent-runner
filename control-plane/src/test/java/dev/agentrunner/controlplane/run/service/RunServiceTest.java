@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,9 +17,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunStage;
+import dev.agentrunner.controlplane.run.entity.RunStatus;
+import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
+import dev.agentrunner.controlplane.run.repository.ExistingRun;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 
@@ -29,6 +34,8 @@ class RunServiceTest {
     private static final String WORKER_ID = "worker-1";
     private static final int ATTEMPT = 1;
     private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
+    private static final String IDEMPOTENCY_KEY = "retry-key-1";
+    private static final String TASK = "do the thing";
 
     @Mock
     private RunRepository runRepository;
@@ -113,5 +120,63 @@ class RunServiceTest {
 
         assertThatThrownBy(() -> runService.heartbeat(RUN_ID, WORKER_ID, ATTEMPT))
                 .isInstanceOf(RunNotHeldException.class);
+    }
+
+    @Test
+    void createRunWithoutAnIdempotencyKeyAlwaysInsertsANewRun() {
+        var run = aRun();
+        when(runRepository.createRun(TASK)).thenReturn(run);
+
+        var submission = runService.createRun(TASK, null);
+
+        assertThat(submission.created()).isTrue();
+        assertThat(submission.run()).isEqualTo(run);
+    }
+
+    @Test
+    void createRunWithAFirstUseOfAnIdempotencyKeyInsertsANewRun() {
+        var run = aRun();
+        var requestHash = RequestHash.sha256Hex(TASK);
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.of(run));
+
+        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(submission.created()).isTrue();
+        assertThat(submission.run()).isEqualTo(run);
+    }
+
+    @Test
+    void createRunReplayedWithTheSameKeyAndTaskReturnsTheExistingRunUncreated() {
+        var existingRun = aRun();
+        var requestHash = RequestHash.sha256Hex(TASK);
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.empty());
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
+
+        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(submission.created()).isFalse();
+        assertThat(submission.run()).isEqualTo(existingRun);
+    }
+
+    @Test
+    void createRunWithTheSameKeyButADifferentTaskThrowsIdempotencyKeyConflictException() {
+        var requestHash = RequestHash.sha256Hex(TASK);
+        var differentHash = RequestHash.sha256Hex("a different task");
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.empty());
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
+
+        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+                .isInstanceOf(IdempotencyKeyConflictException.class);
+    }
+
+    private Run aRun() {
+        var now = Instant.now();
+
+        return new Run(RUN_ID, TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now, now);
     }
 }

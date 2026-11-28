@@ -13,6 +13,7 @@ import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
+import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
@@ -32,8 +33,44 @@ public class RunService {
         this.leaseProperties = leaseProperties;
     }
 
-    public Run createRun(final String task) {
-        return runRepository.createRun(task);
+    public RunSubmission createRun(final String task, final String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return new RunSubmission(runRepository.createRun(task), true);
+        }
+
+        return createIdempotentRun(task, idempotencyKey);
+    }
+
+    // No @Transactional: the fallback read on a lost race must run as its own READ COMMITTED
+    // statement. A REPEATABLE READ or SERIALIZABLE transaction here would read from a snapshot
+    // taken before the winner committed, and could never see its row.
+    private RunSubmission createIdempotentRun(final String task, final String idempotencyKey) {
+        var requestHash = RequestHash.sha256Hex(task);
+
+        return runRepository.insertIfAbsent(task, idempotencyKey, requestHash)
+                .map((run) -> new RunSubmission(run, true))
+                .orElseGet(
+                        () -> new RunSubmission(replayedRun(idempotencyKey, requestHash), false));
+    }
+
+    // The insert lost the race to a row already holding this key; that row, not this request,
+    // decides whether the replay is safe or the key was reused for a different task.
+    private Run replayedRun(final String idempotencyKey, final String requestHash) {
+        var existing = runRepository.findByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> missingAfterConflict(idempotencyKey));
+
+        if (!existing.requestHash().equals(requestHash)) {
+            throw new IdempotencyKeyConflictException();
+        }
+
+        return existing.run();
+    }
+
+    // Rows are never deleted, so the key found moments ago by insertIfAbsent cannot be gone here.
+    private IllegalStateException missingAfterConflict(final String idempotencyKey) {
+        return new IllegalStateException(
+                "Run with idempotency key %s vanished after a failed insert"
+                        .formatted(idempotencyKey));
     }
 
     public Run findById(final UUID runId) {

@@ -1,5 +1,6 @@
 package dev.agentrunner.controlplane.run.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,6 +12,7 @@ import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunStage;
+import dev.agentrunner.controlplane.run.entity.RunStatus;
 
 @Repository
 public class RunRepository {
@@ -48,6 +50,42 @@ public class RunRepository {
                 .param("id", runId)
                 .query(Run.class)
                 .optional();
+    }
+
+    // Concurrent requests with the same key must yield one row; ON CONFLICT DO NOTHING lets
+    // Postgres's unique index decide the race instead of a read-then-insert check racing itself.
+    public Optional<Run> insertIfAbsent(final String task, final String idempotencyKey,
+            final String requestHash) {
+        var sql = """
+                INSERT INTO runs (task, idempotency_key, request_hash)
+                VALUES (:task, :idempotencyKey, :requestHash)
+                ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+                RETURNING %s
+                """.formatted(RUN_COLUMNS);
+
+        return client.sql(sql)
+                .param("task", task)
+                .param("idempotencyKey", idempotencyKey)
+                .param("requestHash", requestHash)
+                .query(Run.class)
+                .optional();
+    }
+
+    // One query, not two: the run and its stored hash are both needed to decide a replay, and
+    // Run alone has no column for request_hash.
+    public Optional<ExistingRun> findByIdempotencyKey(final String idempotencyKey) {
+        var sql = """
+                SELECT %s,
+                    request_hash
+                FROM runs
+                WHERE idempotency_key = :idempotencyKey
+                """.formatted(RUN_COLUMNS);
+
+        return client.sql(sql)
+                .param("idempotencyKey", idempotencyKey)
+                .query(ExistingRunRow.class)
+                .optional()
+                .map(ExistingRunRow::toExistingRun);
     }
 
     public Optional<Run> claimNext(final String workerId, final long leaseMillis) {
@@ -208,5 +246,18 @@ public class RunRepository {
                 .param("maxAttempts", maxAttempts)
                 .query(LeaseSweepResult.class)
                 .list();
+    }
+
+    // Flat shape to map one row of RUN_COLUMNS plus request_hash; Run has no field for the hash.
+    private record ExistingRunRow(UUID id, String task, RunStatus status, RunStage stage,
+            int attempt, String workerId, Instant claimedAt, Instant leaseExpiresAt,
+            Instant finishedAt, Instant createdAt, Instant updatedAt, String requestHash) {
+
+        ExistingRun toExistingRun() {
+            return new ExistingRun(
+                    new Run(id, task, status, stage, attempt, workerId, claimedAt,
+                            leaseExpiresAt, finishedAt, createdAt, updatedAt),
+                    requestHash);
+        }
     }
 }
