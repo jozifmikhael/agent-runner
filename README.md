@@ -121,7 +121,7 @@ it; treat each one as "this is the run now".
 The stream sends only what happens while you are connected. **After a reconnect, nothing missed is
 replayed: re-fetch `GET /runs` and carry on from the stream.** A connection also ends after
 `agent-runner.stream.timeout` (default `30m`); a browser's `EventSource` reconnects by itself, so
-treat every reconnect as a reason to re-fetch.
+treat every reconnect as a reason to re-fetch. A client that reads too slowly to keep up (more than 64 events behind) is disconnected the same way.
 
 #### Errors
 

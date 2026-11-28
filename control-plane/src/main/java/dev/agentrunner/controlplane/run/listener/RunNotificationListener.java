@@ -133,12 +133,12 @@ public class RunNotificationListener implements SmartLifecycle {
                 delay = INITIAL_RECONNECT_DELAY;
                 dispatchNotifications(connection);
             } catch (SQLException e) {
-                log.warn("Run queue listener lost its connection, reconnecting in {} ms: {}",
+                log.warn("Run notification listener lost its connection, reconnecting in {} ms: {}",
                         delay.toMillis(), e.getMessage());
             } catch (RuntimeException e) {
                 // Anything unexpected must not end the thread: with no listener, every claim
                 // would silently wait out its deadline.
-                log.error("Run queue listener failed unexpectedly, reconnecting in {} ms",
+                log.error("Run notification listener failed unexpectedly, reconnecting in {} ms",
                         delay.toMillis(), e);
             }
 
