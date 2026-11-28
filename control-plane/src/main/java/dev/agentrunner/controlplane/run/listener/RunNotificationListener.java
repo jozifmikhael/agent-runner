@@ -4,12 +4,15 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import org.postgresql.PGConnection;
+import org.postgresql.PGNotification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
@@ -18,26 +21,34 @@ import org.springframework.stereotype.Component;
 
 import dev.agentrunner.controlplane.run.config.ClaimProperties;
 import dev.agentrunner.controlplane.run.service.ClaimSignal;
+import dev.agentrunner.controlplane.run.service.RunStreamBroadcaster;
 
 /**
- * Holds one dedicated connection, outside the Hikari pool, that {@code LISTEN}s for the
- * {@code run_queued} notification and signals waiting claims. A pooled connection cannot do this:
- * it would be lent out and returned, and notifications only reach the session that listens.
- * Connection details come from {@link JdbcConnectionDetails}, so they follow whatever the
- * application's datasource is configured with, including a Testcontainers service connection.
+ * Holds one dedicated connection, outside the Hikari pool, that {@code LISTEN}s on every channel
+ * the database notifies on and hands each notification to its consumer: {@code run_queued} wakes
+ * waiting claims, {@code run_changed} and {@code run_event_appended} feed the run stream. A pooled
+ * connection cannot do this: it would be lent out and returned, and notifications only reach the
+ * session that listens. Connection details come from {@link JdbcConnectionDetails}, so they
+ * follow whatever the application's datasource is configured with, including a Testcontainers
+ * service connection.
  *
  * <p>An idle listener writes nothing, so a connection that dies without a FIN or RST (a NAT or
  * firewall timeout, a suspended VM) looks exactly like an empty queue. It is therefore probed
  * every {@code listener-health-interval}, and TCP keepalive is on as a second net.
  */
 @Component
-public class RunQueueListener implements SmartLifecycle {
+public class RunNotificationListener implements SmartLifecycle {
 
-    // Must match the channel in V8__AddNotifyOnRunQueued.sql.
-    static final String CHANNEL = "run_queued";
-    static final String APPLICATION_NAME_PREFIX = "agent-runner-queue-listener";
+    // Must match the channels in V8__AddNotifyOnRunQueued.sql and
+    // V9__AddRunChangeNotificationsAndListIndex.sql.
+    static final String RUN_QUEUED_CHANNEL = "run_queued";
+    static final String RUN_CHANGED_CHANNEL = "run_changed";
+    static final String RUN_EVENT_APPENDED_CHANNEL = "run_event_appended";
+    static final List<String> CHANNELS = List.of(RUN_QUEUED_CHANNEL, RUN_CHANGED_CHANNEL,
+            RUN_EVENT_APPENDED_CHANNEL);
+    static final String APPLICATION_NAME_PREFIX = "agent-runner-notification-listener";
 
-    private static final Logger log = LoggerFactory.getLogger(RunQueueListener.class);
+    private static final Logger log = LoggerFactory.getLogger(RunNotificationListener.class);
 
     // Bounds how long stop() waits for the thread: a blocked read cannot be interrupted, so the
     // loop checks for a stop request between polls. A notification still returns at once.
@@ -55,6 +66,7 @@ public class RunQueueListener implements SmartLifecycle {
 
     private final JdbcConnectionDetails connectionDetails;
     private final ClaimSignal claimSignal;
+    private final RunStreamBroadcaster runStreamBroadcaster;
     private final Duration healthInterval;
     private final String applicationName = APPLICATION_NAME_PREFIX + "-"
             + UUID.randomUUID().toString().substring(0, 8);
@@ -63,10 +75,12 @@ public class RunQueueListener implements SmartLifecycle {
     private volatile CountDownLatch stopRequested = new CountDownLatch(1);
     private Thread listenerThread;
 
-    public RunQueueListener(final JdbcConnectionDetails connectionDetails,
-            final ClaimSignal claimSignal, final ClaimProperties claimProperties) {
+    public RunNotificationListener(final JdbcConnectionDetails connectionDetails,
+            final ClaimSignal claimSignal, final RunStreamBroadcaster runStreamBroadcaster,
+            final ClaimProperties claimProperties) {
         this.connectionDetails = connectionDetails;
         this.claimSignal = claimSignal;
+        this.runStreamBroadcaster = runStreamBroadcaster;
         this.healthInterval = claimProperties.listenerHealthInterval();
     }
 
@@ -117,7 +131,7 @@ public class RunQueueListener implements SmartLifecycle {
                 // nobody, so wake the waiters once now rather than leave them to their deadline.
                 claimSignal.signal();
                 delay = INITIAL_RECONNECT_DELAY;
-                signalOnNotifications(connection);
+                dispatchNotifications(connection);
             } catch (SQLException e) {
                 log.warn("Run queue listener lost its connection, reconnecting in {} ms: {}",
                         delay.toMillis(), e.getMessage());
@@ -152,24 +166,40 @@ public class RunQueueListener implements SmartLifecycle {
 
     private void listen(final Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
-            statement.execute("LISTEN " + CHANNEL);
+            for (var channel : CHANNELS) {
+                statement.execute("LISTEN " + channel);
+            }
         }
     }
 
-    void signalOnNotifications(final Connection connection) throws SQLException {
+    void dispatchNotifications(final Connection connection) throws SQLException {
         var pgConnection = connection.unwrap(PGConnection.class);
         var lastHealthCheck = System.nanoTime();
 
         while (running) {
             var notifications = pgConnection.getNotifications(NOTIFICATION_POLL_MILLIS);
-            if (notifications != null && notifications.length > 0) {
-                claimSignal.signal();
+            if (notifications != null) {
+                Arrays.stream(notifications).forEach(this::dispatch);
             }
 
             if (System.nanoTime() - lastHealthCheck >= healthInterval.toNanos()) {
                 requireAlive(connection);
                 lastHealthCheck = System.nanoTime();
             }
+        }
+    }
+
+    // The stream channels carry the row id as payload; run_queued carries none and is a hint only,
+    // so any number of them in one poll wake the waiters just as well as one.
+    private void dispatch(final PGNotification notification) {
+        switch (notification.getName()) {
+            case RUN_QUEUED_CHANNEL -> claimSignal.signal();
+            case RUN_CHANGED_CHANNEL ->
+                runStreamBroadcaster.runChanged(UUID.fromString(notification.getParameter()));
+            case RUN_EVENT_APPENDED_CHANNEL ->
+                runStreamBroadcaster.runEventAppended(Long.parseLong(notification.getParameter()));
+            default -> log.warn("Ignoring notification on unexpected channel {}",
+                    notification.getName());
         }
     }
 

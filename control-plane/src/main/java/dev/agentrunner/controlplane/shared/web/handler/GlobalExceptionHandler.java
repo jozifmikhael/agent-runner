@@ -1,5 +1,6 @@
 package dev.agentrunner.controlplane.shared.web.handler;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -21,11 +22,13 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
+import dev.agentrunner.controlplane.run.exception.InvalidCursorException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
 import dev.agentrunner.controlplane.shared.web.model.FieldViolation;
+import dev.agentrunner.controlplane.shared.web.model.ProblemType;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -34,25 +37,35 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(RunNotFoundException.class)
     public ProblemDetail handleRunNotFoundException(final RunNotFoundException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+        return problem(HttpStatus.NOT_FOUND, ProblemType.RUN_NOT_FOUND, exception.getMessage());
     }
 
     @ExceptionHandler(RunNotHeldException.class)
     public ProblemDetail handleRunNotHeldException(final RunNotHeldException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+        return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_HELD, exception.getMessage());
     }
 
     @ExceptionHandler(IdempotencyKeyConflictException.class)
     public ProblemDetail handleIdempotencyKeyConflictException(
             final IdempotencyKeyConflictException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, ProblemType.IDEMPOTENCY_KEY_REUSED,
                 exception.getMessage());
+    }
+
+    @ExceptionHandler(InvalidCursorException.class)
+    public ProblemDetail handleInvalidCursorException(final InvalidCursorException exception) {
+        var problemDetail = problem(HttpStatus.BAD_REQUEST, ProblemType.VALIDATION_FAILED,
+                exception.getMessage());
+        problemDetail.setProperty("errors",
+                List.of(new FieldViolation("cursor", exception.getMessage())));
+
+        return problemDetail;
     }
 
     @ExceptionHandler(QueueFullException.class)
     public ResponseEntity<ProblemDetail> handleQueueFullException(
             final QueueFullException exception) {
-        var problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+        var problemDetail = problem(HttpStatus.SERVICE_UNAVAILABLE, ProblemType.QUEUE_FULL,
                 exception.getMessage());
 
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
@@ -66,7 +79,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             HttpHeaders headers,
             HttpStatusCode status,
             WebRequest request) {
-        var problemDetail = exception.getBody();
+        var problemDetail = ProblemType.VALIDATION_FAILED.applyTo(exception.getBody());
         var fieldErrors = exception.getBindingResult()
                 .getFieldErrors()
                 .stream()
@@ -84,7 +97,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             HttpHeaders headers,
             HttpStatusCode status,
             WebRequest request) {
-        var problemDetail = exception.getBody();
+        var problemDetail = ProblemType.VALIDATION_FAILED.applyTo(exception.getBody());
         var fieldErrors = exception.getParameterValidationResults()
                 .stream()
                 .flatMap(GlobalExceptionHandler::fieldViolations)
@@ -92,6 +105,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problemDetail.setProperty("errors", fieldErrors);
 
         return ResponseEntity.status(status).body(problemDetail);
+    }
+
+    // Every other 400 the framework raises (unreadable body, wrong parameter type) is also a
+    // request the client must fix, so it shares the validation-failed type. Other statuses keep
+    // the default type: they have no slug in the contract.
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception exception,
+            Object body,
+            HttpHeaders headers,
+            HttpStatusCode statusCode,
+            WebRequest request) {
+        if (statusCode.isSameCodeAs(HttpStatus.BAD_REQUEST) && body instanceof ProblemDetail
+                problemDetail) {
+            ProblemType.VALIDATION_FAILED.applyTo(problemDetail);
+        }
+
+        return super.handleExceptionInternal(exception, body, headers, statusCode, request);
     }
 
     // A validated @RequestBody carries nested field names via ParameterErrors; a validated
@@ -123,7 +154,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleUnexpected(final Exception exception) {
         log.error("Unhandled exception", exception);
 
-        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, ProblemType.INTERNAL_ERROR,
                 "An error occurred");
+    }
+
+    private static ProblemDetail problem(final HttpStatus status, final ProblemType type,
+            final String detail) {
+        return type.applyTo(ProblemDetail.forStatusAndDetail(status, detail));
     }
 }

@@ -13,7 +13,10 @@ import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
+import dev.agentrunner.controlplane.run.entity.RunCursor;
+import dev.agentrunner.controlplane.run.entity.RunPage;
 import dev.agentrunner.controlplane.run.entity.RunStage;
+import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
@@ -105,6 +108,18 @@ public class RunService {
         return new IllegalStateException(
                 "Run with idempotency key %s vanished after a failed insert"
                         .formatted(idempotencyKey));
+    }
+
+    // One row beyond the limit tells whether another page exists without a second count query.
+    public RunPage listRuns(final RunStatus status, final int limit, final RunCursor cursor) {
+        var rows = runRepository.findPage(status, cursor, limit + 1);
+        if (rows.size() <= limit) {
+            return new RunPage(rows, null);
+        }
+
+        var items = rows.subList(0, limit);
+
+        return new RunPage(items, RunCursor.of(items.getLast()));
     }
 
     public Run findById(final UUID runId) {

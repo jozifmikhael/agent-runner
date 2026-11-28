@@ -32,8 +32,10 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.flywaydb:flyway-database-postgresql")
-	// implementation, not runtimeOnly: RunQueueListener uses PGConnection.getNotifications.
+	// implementation, not runtimeOnly: RunNotificationListener uses PGConnection.getNotifications.
 	implementation("org.postgresql:postgresql")
+	// Not in the Boot BOM. 3.2.x is the release line built against Spring Boot 4.2.
+	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	sharedTestDependencies.forEach { testImplementation(it) }
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -68,6 +70,17 @@ testing {
 				all {
 					testTask.configure {
 						shouldRunAfter("test")
+
+						// ./gradlew integrationTest -PupdateOpenApi rewrites openapi.json instead
+						// of failing OpenApiDriftIT; the flag is an input so the task still runs
+						// when only the flag changed.
+						val updateOpenApi = project.hasProperty("updateOpenApi")
+						systemProperty("updateOpenApi", updateOpenApi.toString())
+						systemProperty("openApiFile", file("openapi.json").absolutePath)
+						inputs.property("updateOpenApi", updateOpenApi)
+						if (updateOpenApi) {
+							outputs.upToDateWhen { false }
+						}
 					}
 				}
 			}

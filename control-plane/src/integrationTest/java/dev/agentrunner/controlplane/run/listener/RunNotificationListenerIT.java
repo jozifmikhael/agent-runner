@@ -25,7 +25,7 @@ import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Import(PostgresContainerConfig.class)
-class RunQueueListenerIT {
+class RunNotificationListenerIT {
 
     private static final String WORKER_ID = "worker-1";
     private static final Duration LONG_WAIT = Duration.ofSeconds(5);
@@ -33,7 +33,7 @@ class RunQueueListenerIT {
     private static final Duration TEST_TIMEOUT = Duration.ofSeconds(10);
 
     @Autowired
-    private RunQueueListener runQueueListener;
+    private RunNotificationListener runNotificationListener;
 
     @Autowired
     private RunService runService;
@@ -87,8 +87,9 @@ class RunQueueListenerIT {
 
     // The application name is unique to this context's listener, so this never touches the
     // listeners of other cached contexts sharing the container.
-    // A listener backend's last statement stays visible in pg_stat_activity once it is idle, so
-    // "LISTEN run_queued" there means the subscription is in place, not just the connection.
+    // A listener backend's last statement stays visible in pg_stat_activity once it is idle, and
+    // the channels are subscribed in order, so the last one showing there means every
+    // subscription is in place, not just the connection.
     private void awaitListenerListening(final Set<Integer> excludedBackendPids) {
         Awaitility.await()
                 .atMost(TEST_TIMEOUT)
@@ -98,8 +99,10 @@ class RunQueueListenerIT {
 
     private Set<Integer> listeningBackendPids() {
         return new HashSet<>(jdbcClient.sql("SELECT pid FROM pg_stat_activity "
-                + "WHERE application_name = :name AND query = 'LISTEN run_queued'")
-                .param("name", runQueueListener.applicationName())
+                + "WHERE application_name = :name AND query = :lastListenStatement")
+                .param("name", runNotificationListener.applicationName())
+                .param("lastListenStatement",
+                        "LISTEN " + RunNotificationListener.CHANNELS.getLast())
                 .query(Integer.class)
                 .list());
     }
