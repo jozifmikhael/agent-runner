@@ -51,7 +51,7 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     worker_id: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    run = {"id": "run-1"}
+    run = {"id": "run-1", "attempt": 1}
     responses.add(
         responses.POST,
         f"{base_url}/api/v1/workers/{worker_id}/claims",
