@@ -15,6 +15,32 @@ and GitHub. Coordination log: issue #64.
 2. Issue #64 has the label `agent:pause` -> comment "Paused, no action." on #64 and stop.
 3. Read `CLAUDE.md` and the role files in `.claude/agents/`. They are the rules; this file only routes.
 
+## Memory: what to read, what to write
+
+You get continuity from four places, each read in a bounded amount, so every run costs about the
+same no matter how long the project has run:
+
+| Kind | Where | Read each run | You write it |
+|---|---|---|---|
+| Rules and decisions | `CLAUDE.md`, `.claude/rules/`, `adr/` | the parts your action touches | only through a standards PR |
+| Work state | labels, `held-by:` comments, issue bodies, PR reviews | the current milestone only | as you act |
+| Standing context | the **body** of issue #64 | all of it (kept under ~800 words) | when it changes |
+| Run history | comments on #64 | the **last 5** only | one per run |
+
+- The #64 body is the rolling summary: current focus, open threads, lessons not yet in the rules,
+  and per-milestone token notes. When you add to it, also remove what is done or has moved into the
+  rules or an ADR, so it stays short. Older detail lives in the comments and in git history; do not
+  read them unless a specific question needs it.
+- **Promote, don't accumulate.** A lesson that should change how agents work goes into the rules at
+  the next standards PR (step 4), then leaves the #64 body. A design decision goes into an ADR or a
+  `decision`-labelled issue. Context about one ticket goes on that ticket.
+- **Hand work to fresh agents with a written handoff, not to resumed ones.** A subagent's context
+  only grows; resuming an implementer for a fix cycle replays everything it read. Give a new agent
+  the item's link plus the review comment or log entry that says what is left. If the handoff is
+  not enough for it to start, the item is missing context: add it to the item first.
+- Nothing in local session memory or a scratchpad survives into a run. If you learn it here and it
+  matters later, write it to one of the four places above.
+
 ## 1. Read the board
 
 - Open milestones in order (`gh api repos/{owner}/{repo}/milestones`); the **current** milestone is the
