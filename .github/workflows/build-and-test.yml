@@ -70,3 +70,84 @@ jobs:
 
       - name: Run tests
         run: pytest -q
+
+  contract:
+    name: "Contract: worker against control plane"
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: agent_runner
+          POSTGRES_USER: contract
+          POSTGRES_PASSWORD: contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U contract -d agent_runner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Throwaway values for the service container above; not secrets.
+      DATABASE: agent_runner
+      DATABASE_USER: contract
+      DATABASE_PASSWORD: contract
+      CONTROL_PLANE_URL: http://127.0.0.1:8080
+      CONTRACT_REQUIRED: "1"
+      APP_LOG: ${{ github.workspace }}/control-plane.log
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+
+      - name: Build control plane jar
+        working-directory: control-plane
+        run: ./gradlew bootJar --no-daemon
+
+      - name: Start control plane
+        run: nohup java -jar control-plane/build/libs/control-plane-0.0.1-SNAPSHOT.jar > "$APP_LOG" 2>&1 &
+
+      - name: Wait for control plane
+        run: |
+          # An unknown run id answers 404 only once the app and its database are up.
+          for _ in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' \
+              "$CONTROL_PLANE_URL/api/v1/runs/$(cat /proc/sys/kernel/random/uuid)" || true)
+            [ "$status" = "404" ] && exit 0
+            sleep 2
+          done
+          echo "control plane not ready after 120s" >&2
+          exit 1
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: pip install -r requirements-dev.txt
+
+      - name: Run contract tests
+        working-directory: worker
+        run: pytest -q tests/contract
+
+      - name: Print control plane log
+        if: failure()
+        run: cat "$APP_LOG"
+
+      - name: Upload control plane log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-control-plane-log
+          path: control-plane.log

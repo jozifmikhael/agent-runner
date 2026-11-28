@@ -21,6 +21,20 @@ Workers never talk to each other or to the database directly — only to the con
 
 ## Getting started
 
+The fastest way to run the control plane needs only Docker running — no `.env`, no Compose:
+
+```sh
+cd control-plane
+./gradlew bootTestRun
+```
+
+This starts a throwaway Postgres (Testcontainers) and applies Flyway migrations on startup. It
+binds to `http://127.0.0.1:8080`; override with `./gradlew bootTestRun --args=--server.port=<n>`.
+The database is discarded when the process stops, so use it for live checks, not for data you
+want to keep.
+
+For a persistent dev database:
+
 1. Create `.env` at the repo root (read by Docker Compose):
 
    ```env
@@ -56,13 +70,29 @@ Errors use Problem Details (RFC 9457).
 | `POST /runs` | `201` + `Location` | Submit a task |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 
+`POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
+underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
+
+- First request with a key: creates the run, `201` + `Location`.
+- Same key, same `task`: `200` with the existing run and the same `Location`; no new row.
+- Same key, a different `task`: `422` Problem Details.
+- No key: unchanged behaviour.
+
+Keys never expire yet.
+
 ### Worker
 
 | Method & path | Success | Purpose |
 |---|---|---|
-| `POST /workers/{workerId}/claims` | `200` / `204` | Claim the next queued run |
+| `POST /workers/{workerId}/claims` | `200` / `204` | Claim the next queued run, with a lease |
 | `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report progress on a stage |
 | `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status |
+| `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
+
+Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
+with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the
+old attempt with `409`. A lapsed lease is swept back to `queued` (or `failed`, at the attempt
+limit) by a background job — see `agent-runner.lease.*` in `application.yaml`.
 
 ## Project structure
 
@@ -77,8 +107,8 @@ agent-runner/
 
 Built in milestones, each triggered by the previous one breaking.
 
-1. Control plane + worker + atomic claim — *current*
-2. Heartbeats, lease expiry, requeue
+1. Control plane + worker + atomic claim — *done*
+2. Heartbeats, lease expiry, requeue — *current*
 3. A real queue
 4. Dashboard with live updates
 5. Real LLM calls in the worker

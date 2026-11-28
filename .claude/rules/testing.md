@@ -16,8 +16,11 @@ paths:
 | Unit | Only our code; no Docker, no network | Decisions and branches | `control-plane/src/test`, `worker/tests/unit` | `./gradlew test`, `pytest` |
 | Slice | Spring MVC + our advice; service mocked | Status mapping, validation, error bodies | `control-plane/src/test` (`@WebMvcTest`) | `./gradlew test` |
 | Integration | Our code plus **one** real dependency (Postgres via Testcontainers) | SQL, concurrency, wiring, serialization | `control-plane/src/integrationTest` (`*IT`) | `./gradlew integrationTest` |
+| Contract | The worker's real HTTP helpers against a running control plane and Postgres | Paths, JSON fields, status codes the two sides agree on | `worker/tests/contract` | `CONTROL_PLANE_URL=... pytest tests/contract` |
 
-`./gradlew check` runs both Gradle suites; CI runs it on every PR.
+`./gradlew check` runs both Gradle suites; CI runs it on every PR. Plain `pytest` runs only
+`tests/unit` (`testpaths`); the contract suite runs in its own CI job. Contract tests never depend on
+queue state: each submits its own run and claims until it gets that run.
 
 ## Rules
 
@@ -28,13 +31,19 @@ paths:
 4. **Independent:** each test creates its own data; integration tests truncate the tables they use
    before each test; no order dependence; no shared mutable state.
 5. **Deterministic:** never sleep and hope. Wait on a condition with a timeout; patch sleeps out of
-   unit tests (`monkeypatch` in Python).
+   unit tests (`monkeypatch` in Python). A negative assertion ("X does not happen") first waits on a
+   positive condition proving the code path ran (N attempts observed), or uses a patched clock;
+   never a bare `wait(timeout)`.
 6. **Names state the behaviour** (`completingTwiceReturnsConflict`, `test_claim_returns_none_on_204`);
    arrange / act / assert visibly separate.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
-   proven by breaking the code once on purpose; the PR body names the break.
+   proven by breaking the code once on purpose. The PR body carries a table with one row per new or
+   changed test: `test | break | observed failure` (the assertion message or status you saw).
 8. Integration test classes end in `IT` and import the one shared container configuration; never
    start a second Postgres container per class.
+9. Integration-test settings (short leases, fast sweeps) go in
+   `control-plane/src/integrationTest/resources/config/application.yaml`, which Spring layers over the
+   main `application.yaml`. Never copy the main file into a test resource folder.
 
 ## Tools
 

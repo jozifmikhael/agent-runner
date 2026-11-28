@@ -16,7 +16,14 @@ paths:
   renaming a job means updating both rulesets in the same change
   (`gh api repos/{owner}/{repo}/rulesets/<id>`).
 - **Linux runners.** Testcontainers needs a Docker daemon running Linux containers; `ubuntu-latest`
-  has one. CI never uses `docker compose` — Testcontainers starts and discards its own Postgres.
+  has one. CI never uses `docker compose`: test suites get Postgres from Testcontainers, and a job
+  that runs the built jar gets it from a job `services:` container with throwaway credentials in
+  job `env:` (they are not secrets).
+- **A job that starts a service waits on a readiness URL in a bounded loop** and, on failure, prints
+  and uploads the service log (the contract job in `build-and-test.yml`).
+- **A required job must not pass by skipping.** Tests that skip without a prerequisite (a URL, a
+  credential) fail instead when CI sets the matching flag (`CONTRACT_REQUIRED=1`).
+- **A new required job is added to both rulesets** by the orchestrator once it is green on its PR.
 - Cache dependencies through the setup actions (`cache: gradle`, `cache: pip`, `cache: npm`).
 - Upload test reports with `actions/upload-artifact` under `if: failure()`.
 - Never echo secrets; pass them through `env:` from `secrets.*` only to the step that needs them.

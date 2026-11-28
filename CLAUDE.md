@@ -24,7 +24,11 @@ Repo root:
 
 `control-plane/` (`./gradlew` in Git Bash, `gradlew.bat` in cmd or PowerShell):
 
-- Run: `./gradlew bootRun` — binds `127.0.0.1:8080`, applies Flyway migrations on startup
+- Run for a live check: `./gradlew bootTestRun` — a throwaway Postgres (Testcontainers), no
+  `.env` or Compose needed; binds `127.0.0.1:8080` by default, override with
+  `--args=--server.port=<n>`. The database is discarded when the process stops.
+- Run against the persistent dev database: `./gradlew bootRun` (needs Compose's Postgres up and
+  `.env` present) — binds `127.0.0.1:8080`, applies Flyway migrations on startup
 - Compile check: `./gradlew compileJava -q`
 - Tests: `./gradlew test` (unit and slice, no Docker); one class: `./gradlew test --tests '<ClassName>'`
 - Integration tests: `./gradlew integrationTest` (Testcontainers, needs Docker); `./gradlew check`
@@ -55,6 +59,9 @@ What clean, DRY, and SOLID mean in this repo, concretely:
   extract it on the third copy, or sooner if the copies must always change together.
 - **No speculative abstraction:** no interface with a single implementation, no option for a value
   that never varies, nothing built for a later milestone.
+- **Values owned by the other side are read, not mirrored.** The worker takes lease timing from the
+  claim response rather than a copy of `agent-runner.lease.duration`. A constant that must mirror a
+  setting names that setting in a comment, and a live test that overrides one overrides both.
 - **Name tunable values** as `UPPER_CASE` constants (timeouts, intervals, limits). No magic numbers
   or strings in logic.
 - **Prefer immutable data:** Java records and `final`; Python tuples for fixed sequences.
@@ -123,8 +130,8 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 
 Each one exists because the previous one broke. Do not build ahead.
 
-1. Control plane + worker + atomic claim, with the API conventions — *current*
-2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run)
+1. Control plane + worker + atomic claim, with the API conventions — *done*
+2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run) — *current*
 3. A real queue (triggered by: polling feels wasteful)
 4. Dashboard with live updates (triggered by: cannot see what is happening)
 5. Real LLM calls in the worker (triggered by: fake stages get boring)

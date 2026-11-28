@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
+import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
 import dev.agentrunner.controlplane.run.dto.RunEventRequest;
 import dev.agentrunner.controlplane.run.dto.RunEventResponse;
@@ -40,7 +42,8 @@ public class WorkerController {
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunEventRequest request) {
-        var event = runService.recordEvent(runId, workerId, request.stage(), request.message());
+        var event = runService.recordEvent(runId, workerId, request.attempt(), request.stage(),
+                request.message());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(RunEventResponse.from(event));
     }
@@ -50,9 +53,19 @@ public class WorkerController {
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunCompletionRequest request) {
-        var run = runService.complete(runId, workerId, request.status());
+        var run = runService.complete(runId, workerId, request.attempt(), request.status());
 
         return ResponseEntity.ok(RunResponse.from(run));
+    }
+
+    @PostMapping("/{workerId}/runs/{runId}/heartbeat")
+    public ResponseEntity<HeartbeatResponse> heartbeat(
+            @PathVariable @WorkerId String workerId,
+            @PathVariable UUID runId,
+            @RequestBody @Valid HeartbeatRequest request) {
+        var run = runService.heartbeat(runId, workerId, request.attempt());
+
+        return ResponseEntity.ok(HeartbeatResponse.from(run));
     }
 
 }
