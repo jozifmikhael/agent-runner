@@ -107,7 +107,7 @@ class RunListIT {
     }
 
     @Test
-    void aCursorWithATimestampThePostgresCannotStoreReturnsABadRequestProblem() {
+    void aCursorWithATimestampOutsideTheAcceptedRangeReturnsABadRequestProblem() {
         var tampered = Base64.getUrlEncoder()
                 .withoutPadding()
                 .encodeToString("+300000-01-01T00:00:00Z|00000000-0000-0000-0000-000000000000"

@@ -59,6 +59,7 @@ public class RunStreamBroadcaster {
     private final RunEventRepository runEventRepository;
     private final StreamProperties streamProperties;
     private final Set<Client> clients = ConcurrentHashMap.newKeySet();
+    private volatile boolean closing;
     private final AtomicLong clientIds = new AtomicLong();
     private final ExecutorService dispatcher = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("run-stream-dispatcher").daemon().factory());
@@ -86,6 +87,11 @@ public class RunStreamBroadcaster {
         // Commits the response headers now: without a first write, a client would wait for the
         // first change or keep-alive before its connection counts as open.
         offer(client, comment(CONNECTED_COMMENT));
+        // A stream registered after the context began closing missed completeStreams, and the web
+        // server would wait on it.
+        if (closing) {
+            dropAndComplete(client);
+        }
 
         return emitter;
     }
@@ -118,6 +124,7 @@ public class RunStreamBroadcaster {
     // its own, so the streams are ended when the context starts closing, before that wait.
     @EventListener(ContextClosedEvent.class)
     void completeStreams() {
+        closing = true;
         clients.forEach(this::dropAndComplete);
     }
 
@@ -207,7 +214,8 @@ public class RunStreamBroadcaster {
         }
 
         // The container reports a dead client as an IOException, and an emitter that already
-        // ended as an IllegalStateException; either way only this client is dropped.
+        // ended as an IllegalStateException; whatever ends the sender, only this client is dropped
+        // and completed, so it is never left registered with nobody draining its outbox.
         private void drain() {
             try {
                 while (true) {
@@ -216,8 +224,9 @@ public class RunStreamBroadcaster {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException | IllegalStateException e) {
-                clients.remove(this);
                 log.debug("Dropped run stream client {}: {}", id, e.getMessage());
+            } finally {
+                dropAndComplete(this);
             }
         }
     }

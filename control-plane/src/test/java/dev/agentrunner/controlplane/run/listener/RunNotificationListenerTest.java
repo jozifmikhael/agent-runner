@@ -124,6 +124,21 @@ class RunNotificationListenerTest {
         verify(broadcaster).runChanged(secondRunId);
     }
 
+    @Test
+    void aMalformedPayloadIsSkippedAndTheRestOfTheBatchStillDispatched() throws SQLException {
+        var listener = runningListener(Duration.ofHours(1));
+        var generationBefore = claimSignal.currentGeneration();
+        var runId = UUID.randomUUID();
+        deliverOnce(listener, notification("run_changed", "x"),
+                notification("run_event_appended", "x"), notification("run_queued", ""),
+                notification("run_changed", runId.toString()));
+
+        listener.dispatchNotifications(connection);
+
+        verify(broadcaster).runChanged(runId);
+        assertThat(claimSignal.currentGeneration()).isGreaterThan(generationBefore);
+    }
+
     private RunNotificationListener runningListener(final Duration healthInterval) {
         var listener = new RunNotificationListener(mock(JdbcConnectionDetails.class), claimSignal,
                 broadcaster, new ClaimProperties(RETRY_AFTER, healthInterval));

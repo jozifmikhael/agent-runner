@@ -43,8 +43,8 @@ public record RunCursor(Instant createdAt, UUID id) {
         }
     }
 
-    // A parsed timestamp can still be one Postgres timestamptz cannot store, or would round to the
-    // microsecond; every real cursor comes from a microsecond column.
+    // The API accepts years 1 to 9999, which covers every `created_at` this service writes and
+    // stays inside `timestamptz`'s range; real cursors also come from a microsecond column.
     private boolean isStorable() {
         return !createdAt.isBefore(EARLIEST_CREATED_AT)
                 && !createdAt.isAfter(LATEST_CREATED_AT)

@@ -192,13 +192,20 @@ public class RunNotificationListener implements SmartLifecycle {
     // The stream channels carry the row id as payload; run_queued carries none and is a hint only,
     // so any number of them in one poll wake the waiters just as well as one.
     private void dispatch(final PGNotification notification) {
-        switch (notification.getName()) {
-            case RUN_QUEUED_CHANNEL -> claimSignal.signal();
-            case RUN_CHANGED_CHANNEL ->
-                runStreamBroadcaster.runChanged(UUID.fromString(notification.getParameter()));
-            case RUN_EVENT_APPENDED_CHANNEL ->
-                runStreamBroadcaster.runEventAppended(Long.parseLong(notification.getParameter()));
-            default -> log.warn("Ignoring notification on unexpected channel {}",
+        try {
+            switch (notification.getName()) {
+                case RUN_QUEUED_CHANNEL -> claimSignal.signal();
+                case RUN_CHANGED_CHANNEL -> runStreamBroadcaster
+                        .runChanged(UUID.fromString(notification.getParameter()));
+                case RUN_EVENT_APPENDED_CHANNEL -> runStreamBroadcaster
+                        .runEventAppended(Long.parseLong(notification.getParameter()));
+                default -> log.warn("Ignoring notification on unexpected channel {}",
+                        notification.getName());
+            }
+        } catch (IllegalArgumentException e) {
+            // Anyone who can run NOTIFY can send a bad payload; one must not cost the rest of the
+            // batch, or the connection. NumberFormatException is an IllegalArgumentException.
+            log.warn("Skipping notification on channel {} with a malformed payload",
                     notification.getName());
         }
     }

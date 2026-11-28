@@ -64,11 +64,11 @@ class RunCursorTest {
                 .isInstanceOf(InvalidCursorException.class);
     }
 
-    // Instant.parse accepts these, but Postgres timestamptz cannot store them.
+    // Instant.parse accepts these, but the API accepts only years 1 to 9999.
     @ParameterizedTest
     @ValueSource(strings = { "+1000000000-01-01T00:00:00Z", "+300000-01-01T00:00:00Z",
             "10000-01-01T00:00:00Z", "0000-12-31T23:59:59.999999Z", "-0001-01-01T00:00:00Z" })
-    void aCursorWithATimestampOutsideWhatTheDatabaseCanStoreIsRejected(final String timestamp) {
+    void aCursorWithATimestampOutsideTheAcceptedRangeIsRejected(final String timestamp) {
         var encoded = encodeRaw(timestamp + "|" + ID);
 
         assertThatThrownBy(() -> RunCursor.decode(encoded))
@@ -85,7 +85,7 @@ class RunCursorTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "0001-01-01T00:00:00Z", "9999-12-31T23:59:59.999999Z" })
-    void aCursorAtTheEdgeOfWhatTheDatabaseCanStoreIsAccepted(final String timestamp) {
+    void aCursorAtTheEdgeOfTheAcceptedRangeIsAccepted(final String timestamp) {
         var encoded = encodeRaw(timestamp + "|" + ID);
 
         assertThat(RunCursor.decode(encoded).createdAt()).isEqualTo(Instant.parse(timestamp));

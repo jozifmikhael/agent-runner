@@ -154,10 +154,16 @@ class RunStreamBroadcasterTest {
         var healthy = new FakeEmitter(null);
         broadcaster.register(stuck);
         broadcaster.register(healthy);
-        // Its first send is in flight and blocked, so its outbox is empty and then fills up.
+        // Its first send is in flight and blocked, so its outbox is empty and then fills up. The
+        // healthy client is waited on after every tick so its own outbox never fills.
         stuck.awaitSendStarted();
+        Awaitility.await().atMost(TEST_TIMEOUT).until(() -> healthy.hasReceived("connected"));
         for (var i = 0; i < RunStreamBroadcaster.CLIENT_BUFFER_EVENTS; i++) {
             broadcaster.sendKeepAlive();
+            var expected = i + 1;
+            Awaitility.await()
+                    .atMost(TEST_TIMEOUT)
+                    .until(() -> healthy.keepAlivesReceived() == expected);
         }
         assertThat(stuck.isCompleted()).isFalse();
 
@@ -168,6 +174,33 @@ class RunStreamBroadcasterTest {
                 .until(stuck::isCompleted);
         assertThat(broadcaster.emitterCount()).isEqualTo(1);
         assertThat(healthy.isCompleted()).isFalse();
+    }
+
+    @Test
+    void aStreamRegisteredAfterTheContextStartsClosingIsCompletedAtOnce() {
+        broadcaster.completeStreams();
+        var late = new FakeEmitter(null);
+
+        broadcaster.register(late);
+
+        Awaitility.await().atMost(TEST_TIMEOUT).until(late::isCompleted);
+        assertThat(broadcaster.emitterCount()).isZero();
+    }
+
+    @Test
+    void aSendThatFailsUnexpectedlyDropsAndCompletesThatClient() {
+        var broken = new FakeEmitter(null);
+        broken.failSendsWith(new IllegalArgumentException("unexpected"));
+
+        broadcaster.register(broken);
+
+        // The failure is left to escape the sender thread so it is seen; Awaitility would
+        // otherwise fail the wait on that uncaught exception.
+        Awaitility.await()
+                .dontCatchUncaughtExceptions()
+                .atMost(TEST_TIMEOUT)
+                .until(broken::isCompleted);
+        assertThat(broadcaster.emitterCount()).isZero();
     }
 
     private Run aRun() {
@@ -184,6 +217,7 @@ class RunStreamBroadcasterTest {
         private final CountDownLatch sendStarted = new CountDownLatch(1);
         private final List<String> sent = new CopyOnWriteArrayList<>();
         private final AtomicBoolean completed = new AtomicBoolean();
+        private volatile RuntimeException sendFailure;
 
         FakeEmitter(final CountDownLatch release) {
             this.release = release;
@@ -192,6 +226,9 @@ class RunStreamBroadcasterTest {
         @Override
         public void send(final SseEventBuilder builder) throws IOException {
             sendStarted.countDown();
+            if (sendFailure != null) {
+                throw sendFailure;
+            }
             if (release != null) {
                 try {
                     release.await();
@@ -218,6 +255,14 @@ class RunStreamBroadcasterTest {
 
         boolean hasReceived(final String text) {
             return sent.stream().anyMatch((message) -> message.contains(text));
+        }
+
+        void failSendsWith(final RuntimeException failure) {
+            sendFailure = failure;
+        }
+
+        long keepAlivesReceived() {
+            return sent.stream().filter((message) -> message.contains("keep-alive")).count();
         }
 
         boolean isCompleted() {
