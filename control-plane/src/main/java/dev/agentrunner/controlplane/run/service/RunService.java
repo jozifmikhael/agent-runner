@@ -32,13 +32,13 @@ public class RunService {
         return runRepository.createRun(task);
     }
 
-    public Run findById(final UUID runUuid) {
-        return runRepository.findById(runUuid).orElseThrow(() -> new RunNotFoundException(runUuid));
+    public Run findById(final UUID runId) {
+        return runRepository.findById(runId).orElseThrow(() -> new RunNotFoundException(runId));
     }
 
-    public RunWithEvents getRunWithEvents(final UUID runUuid) {
-        var run = findById(runUuid);
-        var events = runEventRepository.findByRunId(runUuid);
+    public RunWithEvents getRunWithEvents(final UUID runId) {
+        var run = findById(runId);
+        var events = runEventRepository.findByRunId(runId);
 
         return new RunWithEvents(run, events);
     }
