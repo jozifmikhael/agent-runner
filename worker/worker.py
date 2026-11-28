@@ -4,8 +4,10 @@ import argparse
 import logging
 import os
 import sys
+import threading
 import time
-from typing import Any
+from datetime import datetime
+from typing import Any, NamedTuple
 
 import requests
 
@@ -14,6 +16,10 @@ REQUEST_TIMEOUT_SECONDS = 5
 POLL_INTERVAL_SECONDS = 2
 STAGE_PAUSE_SECONDS = 3
 STAGES = ("plan", "implement", "verify")
+
+# A third of the control plane's default 30s lease (`agent-runner.lease.duration`), so a
+# run survives two missed beats. The lease length itself is read from the claim.
+HEARTBEAT_INTERVAL_SECONDS = 10
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +30,12 @@ class RunLostError(Exception):
     Not retried, because the run is already finished or held by another worker; retrying
     cannot win it back.
     """
+
+
+class HeartbeatHandle(NamedTuple):
+    thread: threading.Thread
+    stop: threading.Event
+    lost: threading.Event
 
 
 def claim_run(
@@ -45,10 +57,11 @@ def post_event(
     base_url: str,
     worker_id: str,
     run_id: str,
+    attempt: int,
     stage: str,
     message: str,
 ) -> None:
-    event_body = {"stage": stage, "message": message}
+    event_body = {"attempt": attempt, "stage": stage, "message": message}
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/events",
         json=event_body,
@@ -62,9 +75,14 @@ def post_event(
 
 
 def complete_run(
-    session: requests.Session, base_url: str, worker_id: str, run_id: str, status: str
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    run_id: str,
+    attempt: int,
+    status: str,
 ) -> None:
-    completion_body = {"status": status}
+    completion_body = {"attempt": attempt, "status": status}
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/completion",
         json=completion_body,
@@ -77,17 +95,120 @@ def complete_run(
     response.raise_for_status()
 
 
+def send_heartbeat(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    run_id: str,
+    attempt: int,
+) -> None:
+    heartbeat_body = {"attempt": attempt}
+    response = session.post(
+        f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/heartbeat",
+        json=heartbeat_body,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    if response.status_code == 409:
+        raise RunLostError(
+            f"Heartbeat failed, run {run_id} is not owned by {worker_id}"
+        )
+    response.raise_for_status()
+
+
+def _heartbeat_until_stopped(
+    base_url: str,
+    worker_id: str,
+    run_id: str,
+    attempt: int,
+    lease_seconds: float,
+    stop: threading.Event,
+    lost: threading.Event,
+) -> None:
+    """Runs on its own thread with its own Session, since Session is not thread-safe.
+
+    `stop.wait` doubles as the loop's sleep, so `stop_heartbeat` wakes it right away
+    instead of waiting out the rest of the interval. A transport error or 5xx does not
+    mean the lease is lost by itself, so the thread keeps beating; the lease is lost
+    once a whole lease length passes with no successful renewal. That is measured from
+    the last renewal (the claim, before the first), because the lease started then, on
+    this worker's monotonic clock, so clock skew with the control plane cannot matter.
+    Any other way out of the loop also sets `lost`: a thread that dies quietly would
+    leave the run working with no lease behind it.
+    """
+    last_renewed = time.monotonic()
+    try:
+        with requests.Session() as session:
+            while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
+                try:
+                    send_heartbeat(session, base_url, worker_id, run_id, attempt)
+                    last_renewed = time.monotonic()
+                except RunLostError as error:
+                    log.warning("%s; heartbeat stopping", error)
+                    lost.set()
+                    return
+                except requests.RequestException as error:
+                    log.warning(
+                        "run %s: heartbeat failed (%s)", run_id, type(error).__name__
+                    )
+                    if time.monotonic() - last_renewed >= lease_seconds:
+                        log.warning("run %s: no renewal for a full lease", run_id)
+                        lost.set()
+                        return
+    except BaseException:
+        lost.set()
+        raise
+
+
+def start_heartbeat(
+    base_url: str, worker_id: str, run_id: str, attempt: int, lease_seconds: float
+) -> HeartbeatHandle:
+    stop = threading.Event()
+    lost = threading.Event()
+    thread = threading.Thread(
+        target=_heartbeat_until_stopped,
+        args=(base_url, worker_id, run_id, attempt, lease_seconds, stop, lost),
+        name=f"heartbeat-{run_id}",
+        daemon=True,
+    )
+    thread.start()
+    return HeartbeatHandle(thread, stop, lost)
+
+
+def stop_heartbeat(heartbeat: HeartbeatHandle) -> None:
+    heartbeat.stop.set()
+    heartbeat.thread.join()
+
+
+def lease_length_seconds(run: dict[str, Any]) -> float:
+    claimed_at = datetime.fromisoformat(run["claimedAt"])
+    lease_expires_at = datetime.fromisoformat(run["leaseExpiresAt"])
+    return (lease_expires_at - claimed_at).total_seconds()
+
+
 def process_run(
     session: requests.Session, base_url: str, worker_id: str, run: dict[str, Any]
 ) -> None:
     run_id = run["id"]
-    for stage in STAGES:
-        post_event(session, base_url, worker_id, run_id, stage, f"Started {stage}")
-        log.info("run %s: %s", run_id, stage)
-        time.sleep(STAGE_PAUSE_SECONDS)
+    attempt = run["attempt"]
+    heartbeat = start_heartbeat(
+        base_url, worker_id, run_id, attempt, lease_length_seconds(run)
+    )
+    try:
+        for stage in STAGES:
+            if heartbeat.lost.is_set():
+                raise RunLostError(f"run {run_id}: lease lost while heartbeating")
+            post_event(
+                session, base_url, worker_id, run_id, attempt, stage, f"Started {stage}"
+            )
+            log.info("run %s: %s", run_id, stage)
+            time.sleep(STAGE_PAUSE_SECONDS)
 
-    complete_run(session, base_url, worker_id, run_id, "succeeded")
-    log.info("run %s: succeeded", run_id)
+        if heartbeat.lost.is_set():
+            raise RunLostError(f"run {run_id}: lease lost while heartbeating")
+        complete_run(session, base_url, worker_id, run_id, attempt, "succeeded")
+        log.info("run %s: succeeded", run_id)
+    finally:
+        stop_heartbeat(heartbeat)
 
 
 def poll_once(session: requests.Session, base_url: str, worker_id: str) -> None:
