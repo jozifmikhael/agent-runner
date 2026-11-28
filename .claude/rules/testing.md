@@ -16,8 +16,11 @@ paths:
 | Unit | Only our code; no Docker, no network | Decisions and branches | `control-plane/src/test`, `worker/tests/unit` | `./gradlew test`, `pytest` |
 | Slice | Spring MVC + our advice; service mocked | Status mapping, validation, error bodies | `control-plane/src/test` (`@WebMvcTest`) | `./gradlew test` |
 | Integration | Our code plus **one** real dependency (Postgres via Testcontainers) | SQL, concurrency, wiring, serialization | `control-plane/src/integrationTest` (`*IT`) | `./gradlew integrationTest` |
+| Contract | The worker's real HTTP helpers against a running control plane and Postgres | Paths, JSON fields, status codes the two sides agree on | `worker/tests/contract` | `CONTROL_PLANE_URL=... pytest tests/contract` |
 
-`./gradlew check` runs both Gradle suites; CI runs it on every PR.
+`./gradlew check` runs both Gradle suites; CI runs it on every PR. Plain `pytest` runs only
+`tests/unit` (`testpaths`); the contract suite runs in its own CI job. Contract tests never depend on
+queue state: each submits its own run and claims until it gets that run.
 
 ## Rules
 
