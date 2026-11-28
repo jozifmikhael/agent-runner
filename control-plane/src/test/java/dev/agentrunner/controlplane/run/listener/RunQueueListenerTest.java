@@ -42,6 +42,8 @@ class RunQueueListenerTest {
     void aFailedLivenessCheckEndsTheListenLoopSoTheListenerReconnects() throws SQLException {
         var listener = runningListener(Duration.ZERO);
         when(connection.isValid(anyInt())).thenReturn(false);
+        // Bounds the loop, so a listener that never probes fails the test instead of hanging it.
+        stopAfterPolls(listener, POLLS_BEFORE_STOP);
 
         assertThatThrownBy(() -> listener.signalOnNotifications(connection))
                 .isInstanceOf(SQLException.class);
