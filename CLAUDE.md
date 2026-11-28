@@ -101,6 +101,7 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 
 | Agent | Model / effort | Use for |
 |---|---|---|
+| `coordinator` | Sonnet, medium, cloud scheduled task | One step per run from the GitHub board: plan, implement, review, merge, release |
 | `planner` | Opus, high, read-only on code | Researches a milestone and writes its issues to the feature template |
 | `implementer` | Sonnet, medium, own worktree | One issue with a written spec, end to end to an open PR |
 | `reviewer` | Opus, high, read-only | Every PR before merge; posts findings as a PR comment |
@@ -126,6 +127,11 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   worktree, with the API contract written in the issue first.
 - **Standards change in their own PR**, by whoever orchestrates the work, from the gaps implementers
   and reviewers report. An implementer does not rewrite the rules it is being held to.
+- **Coordination state lives on GitHub**, so any session (a person's, or the scheduled coordinator) can
+  pick up where another stopped: `agent:ready` -> `agent:in-progress` (with a `held-by:` comment) ->
+  PR `agent:needs-review` -> `agent:changes-requested` -> merged. A hold older than 4 hours is stale.
+  Issue #64 is the coordination log and its `agent:pause` label stops all agents. A local session that
+  works an item takes the same hold first.
 - **Done** means: the ticket's *Done when* holds, every check in *Before opening a PR* passes, CI is
   green, and the reviewer's blocking findings are fixed.
 
