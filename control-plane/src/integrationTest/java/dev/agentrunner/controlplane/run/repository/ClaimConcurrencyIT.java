@@ -26,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 
@@ -42,6 +43,9 @@ class ClaimConcurrencyIT {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @Autowired
+    private LeaseProperties leaseProperties;
 
     @BeforeEach
     void truncateRuns() {
@@ -81,7 +85,8 @@ class ClaimConcurrencyIT {
     private void claimUntilEmpty(final String workerId, final Set<UUID> claimedRunIds,
             final AtomicInteger totalClaims) {
         Optional<Run> claim;
-        while ((claim = runRepository.claimNext(workerId)).isPresent()) {
+        while ((claim = runRepository.claimNext(workerId, leaseProperties.duration().toMillis()))
+                .isPresent()) {
             claimedRunIds.add(claim.get().id());
             totalClaims.incrementAndGet();
         }

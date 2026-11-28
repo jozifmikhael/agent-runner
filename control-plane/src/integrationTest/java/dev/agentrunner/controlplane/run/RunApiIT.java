@@ -1,5 +1,7 @@
 package dev.agentrunner.controlplane.run;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
+import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
+import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
 import dev.agentrunner.controlplane.run.dto.RunEventRequest;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
@@ -26,6 +30,8 @@ import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 class RunApiIT {
 
     private static final String WORKER_ID = "worker-1";
+    private static final int FIRST_ATTEMPT = 1;
+    private static final int STALE_ATTEMPT = 99;
 
     @Autowired
     private RestTestClient restTestClient;
@@ -39,7 +45,7 @@ class RunApiIT {
     }
 
     @Test
-    void submitClaimEventCompleteThenGetShowsSucceededAndTheEvent() {
+    void submitClaimEventCompleteThenGetShowsSucceededAndTheEvents() {
         var created = createRun("do the thing");
 
         restTestClient.post()
@@ -51,11 +57,11 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
-                .body(new RunEventRequest(RunStage.PLAN, "planning"))
+                .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "planning"))
                 .exchange()
                 .expectStatus().isCreated();
 
-        complete(created.id(), CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
@@ -63,19 +69,22 @@ class RunApiIT {
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.status").isEqualTo("succeeded")
-                .jsonPath("$.events.length()").isEqualTo(1)
-                .jsonPath("$.events[0].stage").isEqualTo("plan");
+                .jsonPath("$.finishedAt").exists()
+                .jsonPath("$.events.length()").isEqualTo(2)
+                .jsonPath("$.events[0].kind").isEqualTo("stage_started")
+                .jsonPath("$.events[0].stage").isEqualTo("plan")
+                .jsonPath("$.events[1].kind").isEqualTo("completed");
     }
 
     @Test
     void completingAnAlreadyCompletedRunReturnsConflict() {
         var created = createRun("do the thing");
         claimTheOnlyQueuedRun();
-        complete(created.id(), CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
-                .body(new RunCompletionRequest(CompletionStatus.SUCCEEDED))
+                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
     }
@@ -84,11 +93,64 @@ class RunApiIT {
     void recordingAnEventAfterCompletionReturnsConflict() {
         var created = createRun("do the thing");
         claimTheOnlyQueuedRun();
-        complete(created.id(), CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
-                .body(new RunEventRequest(RunStage.VERIFY, "too late"))
+                .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.VERIFY, "too late"))
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void heartbeatExtendsTheLease() {
+        var created = createRun("do the thing");
+        var claimed = claimTheOnlyQueuedRun();
+
+        var extended = restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, created.id())
+                .body(new HeartbeatRequest(FIRST_ATTEMPT))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(HeartbeatResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(extended.leaseExpiresAt()).isAfter(claimed.leaseExpiresAt());
+    }
+
+    @Test
+    void heartbeatWithAStaleAttemptReturnsConflict() {
+        var created = createRun("do the thing");
+        claimTheOnlyQueuedRun();
+
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, created.id())
+                .body(new HeartbeatRequest(STALE_ATTEMPT))
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void eventWithAStaleAttemptReturnsConflict() {
+        var created = createRun("do the thing");
+        claimTheOnlyQueuedRun();
+
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .body(new RunEventRequest(STALE_ATTEMPT, RunStage.PLAN, "stale"))
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void completionWithAStaleAttemptReturnsConflict() {
+        var created = createRun("do the thing");
+        claimTheOnlyQueuedRun();
+
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
     }
@@ -104,17 +166,20 @@ class RunApiIT {
                 .getResponseBody();
     }
 
-    private void claimTheOnlyQueuedRun() {
-        restTestClient.post()
+    private RunResponse claimTheOnlyQueuedRun() {
+        return restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
                 .exchange()
-                .expectStatus().isOk();
+                .expectStatus().isOk()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
     }
 
-    private void complete(final UUID runId, final CompletionStatus status) {
+    private void complete(final UUID runId, final int attempt, final CompletionStatus status) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
-                .body(new RunCompletionRequest(status))
+                .body(new RunCompletionRequest(attempt, status))
                 .exchange()
                 .expectStatus().isOk();
     }

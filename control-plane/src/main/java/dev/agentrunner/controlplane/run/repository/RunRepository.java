@@ -1,5 +1,6 @@
 package dev.agentrunner.controlplane.run.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -7,6 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 
@@ -14,7 +16,7 @@ import dev.agentrunner.controlplane.run.entity.RunStage;
 public class RunRepository {
 
     private static final String RUN_COLUMNS = "id, task, status, stage, attempt, worker_id, "
-            + "claimed_at, created_at, updated_at";
+            + "claimed_at, lease_expires_at, finished_at, created_at, updated_at";
 
     private final JdbcClient client;
 
@@ -48,12 +50,13 @@ public class RunRepository {
                 .optional();
     }
 
-    public Optional<Run> claimNext(final String workerId) {
+    public Optional<Run> claimNext(final String workerId, final long leaseMillis) {
         var sql = """
                 UPDATE runs
                 SET status = 'RUNNING',
                     worker_id = :workerId,
                     claimed_at = now(),
+                    lease_expires_at = now() + (:leaseMillis * interval '1 millisecond'),
                     attempt = attempt + 1,
                     updated_at = now()
                 WHERE id = (
@@ -69,6 +72,7 @@ public class RunRepository {
 
         return client.sql(sql)
                 .param("workerId", workerId)
+                .param("leaseMillis", leaseMillis)
                 .query(Run.class)
                 .optional();
     }
@@ -88,13 +92,15 @@ public class RunRepository {
                 .single();
     }
 
-    public int updateStage(final UUID runId, final String workerId, final RunStage stage) {
+    public int updateStage(final UUID runId, final String workerId, final int attempt,
+            final RunStage stage) {
         var sql = """
                 UPDATE runs
                 SET stage = :stage,
                     updated_at = now()
                 WHERE id = :runId
                     AND worker_id = :workerId
+                    AND attempt = :attempt
                     AND status = 'RUNNING'
                 """;
 
@@ -102,26 +108,105 @@ public class RunRepository {
                 .param("stage", stage.name())
                 .param("runId", runId)
                 .param("workerId", workerId)
+                .param("attempt", attempt)
                 .update();
     }
 
-    public Optional<Run> complete(final UUID runId, final String workerId,
-            final CompletionStatus status) {
+    public Optional<Run> heartbeat(final UUID runId, final String workerId, final int attempt,
+            final long leaseMillis) {
         var sql = """
                 UPDATE runs
-                SET status = :status::run_status,
+                SET lease_expires_at = now() + (:leaseMillis * interval '1 millisecond'),
                     updated_at = now()
                 WHERE id = :runId
                     AND worker_id = :workerId
+                    AND attempt = :attempt
                     AND status = 'RUNNING'
                 RETURNING %s
+                """.formatted(RUN_COLUMNS);
+
+        return client.sql(sql)
+                .param("leaseMillis", leaseMillis)
+                .param("runId", runId)
+                .param("workerId", workerId)
+                .param("attempt", attempt)
+                .query(Run.class)
+                .optional();
+    }
+
+    // One UPDATE so the ownership check and the write stay atomic; the CTE's INSERT writes the
+    // "completed" event in the same statement, so there is no window where one exists without
+    // the other.
+    public Optional<Run> complete(final UUID runId, final String workerId, final int attempt,
+            final CompletionStatus status) {
+        var sql = """
+                WITH completed AS (
+                    UPDATE runs
+                    SET status = :status::run_status,
+                        finished_at = now(),
+                        updated_at = now()
+                    WHERE id = :runId
+                        AND worker_id = :workerId
+                        AND attempt = :attempt
+                        AND status = 'RUNNING'
+                    RETURNING %s
+                ),
+                logged AS (
+                    INSERT INTO run_events (run_id, kind, stage, message)
+                    SELECT id, 'COMPLETED', NULL, NULL
+                    FROM completed
+                    RETURNING run_id
+                )
+                SELECT * FROM completed
                 """.formatted(RUN_COLUMNS);
 
         return client.sql(sql)
                 .param("status", status.name())
                 .param("runId", runId)
                 .param("workerId", workerId)
+                .param("attempt", attempt)
                 .query(Run.class)
                 .optional();
+    }
+
+    // The sweep's own SELECT ... FOR UPDATE SKIP LOCKED means two control planes never grab the
+    // same lapsed run; attempt < maxAttempts decides requeue vs. fail per row in one statement,
+    // and the CTE's INSERT writes each run's "lease_expired" event alongside the UPDATE.
+    public List<LeaseSweepResult> sweepExpiredLeases(final int maxAttempts) {
+        var sql = """
+                WITH expired AS (
+                    UPDATE runs
+                    SET status = CASE WHEN attempt < :maxAttempts
+                            THEN 'QUEUED'::run_status ELSE 'FAILED'::run_status END,
+                        worker_id = CASE WHEN attempt < :maxAttempts THEN NULL ELSE worker_id END,
+                        claimed_at = CASE WHEN attempt < :maxAttempts THEN NULL ELSE claimed_at END,
+                        lease_expires_at = CASE WHEN attempt < :maxAttempts
+                            THEN NULL ELSE lease_expires_at END,
+                        stage = CASE WHEN attempt < :maxAttempts THEN NULL ELSE stage END,
+                        finished_at = CASE WHEN attempt < :maxAttempts
+                            THEN finished_at ELSE now() END,
+                        updated_at = now()
+                    WHERE id IN (
+                        SELECT id
+                        FROM runs
+                        WHERE status = 'RUNNING'
+                            AND lease_expires_at < now()
+                        FOR UPDATE SKIP LOCKED
+                    )
+                    RETURNING id, status
+                ),
+                logged AS (
+                    INSERT INTO run_events (run_id, kind, stage, message)
+                    SELECT id, 'LEASE_EXPIRED', NULL, NULL
+                    FROM expired
+                    RETURNING run_id
+                )
+                SELECT id, status FROM expired
+                """;
+
+        return client.sql(sql)
+                .param("maxAttempts", maxAttempts)
+                .query(LeaseSweepResult.class)
+                .list();
     }
 }
