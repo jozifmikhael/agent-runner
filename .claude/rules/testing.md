@@ -42,5 +42,10 @@ paths:
   for slices, `@SpringBootTest(webEnvironment = RANDOM_PORT)` + `RestTestClient` for HTTP-level ITs.
   Spring Boot 4 moved slice annotations to `org.springframework.boot.webmvc.test.autoconfigure`;
   `@MockBean` and `TestRestTemplate` are gone.
+- Testcontainers 2.x (from the Boot 4 BOM): modules are `org.testcontainers:testcontainers-<name>`
+  and the Postgres class is `org.testcontainers.postgresql.PostgreSQLContainer` (not generic). The old
+  `org.testcontainers.containers.PostgreSQLContainer` is deprecated.
+- The shared container is a static singleton started once per JVM, so ITs with different
+  `@SpringBootTest` settings (and therefore different cached contexts) still share one Postgres.
 - Python: pytest, `responses` (fake the control plane at the transport layer so the request code
   really runs), `caplog`, `monkeypatch`.
