@@ -8,6 +8,9 @@ fleet of Python workers over HTTP. `README.md` has setup and the API.
 - `control-plane/` — Spring Boot API, claim logic; migrations in `src/main/resources/db/migration`
 - `worker/` — the Python worker, `worker.py`
 - `docker-compose.yml` — Postgres
+- `.claude/` — agent roles (`agents/`), path-scoped conventions (`rules/`), shared permissions
+  (`settings.json`)
+- `.github/` — CI workflows, PR and issue templates
 
 Workers never talk to each other or to the database — only to the control plane over HTTP.
 Language-specific conventions load from `.claude/rules/` when working in each directory.
@@ -23,7 +26,9 @@ Repo root:
 
 - Run: `./gradlew bootRun` — binds `127.0.0.1:8080`, applies Flyway migrations on startup
 - Compile check: `./gradlew compileJava -q`
-- Tests: `./gradlew test`; one class: `./gradlew test --tests '<ClassName>'`
+- Tests: `./gradlew test` (unit and slice, no Docker); one class: `./gradlew test --tests '<ClassName>'`
+- Integration tests: `./gradlew integrationTest` (Testcontainers, needs Docker); `./gradlew check`
+  runs both and is what CI runs
 
 `worker/` (paths are Windows; on macOS/Linux use `.venv/bin/python`):
 
@@ -76,6 +81,26 @@ Do not re-litigate these without a reason that did not exist when they were made
   control plane.
 - The PR title is `M<n>: <what changed>`. The body says what changed, why, and how it was tested,
   and links issues with `Closes #n`.
+
+## Working with coding agents
+
+Work flows ticket -> branch -> PR -> review -> merge, the same for people and agents. The roles in
+`.claude/agents/` pick the model and effort per kind of work:
+
+| Agent | Model / effort | Use for |
+|---|---|---|
+| `implementer` | Sonnet, medium, own worktree | One issue with a written spec, end to end to an open PR |
+| `reviewer` | Opus, high, read-only | Every PR before merge; posts findings as a PR comment |
+| `chore` | Haiku, low, own worktree | Mechanical changes, lookups, status checks |
+
+- **An issue is the spec.** It carries **Scope** and **Done when**; an agent that needs a decision the
+  issue does not make asks rather than choosing. Decisions are recorded on the issue (label `decision`).
+- **Parallel work splits along component seams** (control plane / worker / dashboard), each in its own
+  worktree, with the API contract written in the issue first.
+- **Standards change in their own PR**, by whoever orchestrates the work, from the gaps implementers
+  and reviewers report. An implementer does not rewrite the rules it is being held to.
+- **Done** means: the ticket's *Done when* holds, every check in *Before opening a PR* passes, CI is
+  green, and the reviewer's blocking findings are fixed.
 
 ## Git workflow
 
