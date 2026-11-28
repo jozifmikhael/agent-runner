@@ -21,6 +21,11 @@ def worker_id() -> str:
 
 
 @pytest.fixture(autouse=True)
-def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test here runs instantly; sleeping would only slow the suite down."""
-    monkeypatch.setattr("worker.time.sleep", lambda seconds: None)
+def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Every test here runs instantly; sleeping would only slow the suite down.
+
+    Records each call's duration so a test can also assert on the back-off it asked for.
+    """
+    sleeps: list[float] = []
+    monkeypatch.setattr("worker.time.sleep", sleeps.append)
+    return sleeps

@@ -11,6 +11,7 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
     base_url: str,
     worker_id: str,
     caplog: pytest.LogCaptureFixture,
+    no_sleep: list[float],
 ) -> None:
     responses.add(
         responses.POST,
@@ -22,6 +23,25 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
         worker.poll_once(session, base_url, worker_id)
 
     assert "unreachable" in caplog.text
+    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+
+
+@responses.activate
+def test_poll_once_backs_off_on_no_work(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    no_sleep: list[float],
+) -> None:
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/claims",
+        status=204,
+    )
+
+    worker.poll_once(session, base_url, worker_id)
+
+    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
 
 
 @responses.activate
@@ -48,6 +68,8 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
         worker.poll_once(session, base_url, worker_id)
 
     assert "abandoning" in caplog.text
+    # Only the claim and the 409'd event ran; a later completion call would be caught.
+    assert len(responses.calls) == 2
 
 
 @responses.activate
