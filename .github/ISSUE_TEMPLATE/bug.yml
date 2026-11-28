@@ -1,0 +1,33 @@
+name: Bug
+description: Report a defect
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps that trigger the bug
+      placeholder: |
+        Example:
+        1. Start a worker on port 8081
+        2. Post a run to the control plane
+        3. Wait for the worker to claim and start the first stage
+        4. Kill the worker with Ctrl+C
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected
+      description: What should happen?
+      placeholder: |
+        Example: The control plane should detect the worker is offline within 10 seconds and requeue the run.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Actual
+      description: What actually happened?
+      placeholder: |
+        Example: The control plane still shows the run as "in-progress" after 1 minute.
+    validations:
+      required: true
