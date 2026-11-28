@@ -27,6 +27,16 @@ Examples below are excerpts from `worker/worker.py`.
   response.raise_for_status()
   ```
 
+- **Every write carries the claimed `attempt`**, read from the claim response and passed along
+  explicitly. It is the fencing token: a worker that lost its lease holds a stale `attempt` and is
+  refused with `409`, even if it is the same worker that later reclaims the run.
+- **Background threads** (the heartbeat):
+  - get their own `requests.Session`, because a `Session` is not safe to share across threads;
+  - wait with `stop.wait(INTERVAL)` on a `threading.Event`, never `time.sleep`, so stopping is
+    immediate;
+  - report a lost run through a second `Event` that the main thread checks between stages and
+    before completing, never by raising across threads;
+  - are always `join()`ed in a `finally`.
 - Type hints on every signature, using built-in generics and `|` unions:
 
   ```python
