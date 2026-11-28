@@ -105,8 +105,18 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 | `reviewer` | Opus, high, read-only | Every PR before merge; posts findings as a PR comment |
 | `chore` | Haiku, low, own worktree | Mechanical changes, lookups, status checks |
 
-- **An issue is the spec.** It carries **Scope** and **Done when**; an agent that needs a decision the
-  issue does not make asks rather than choosing. Decisions are recorded on the issue (label `decision`).
+- **An issue is the spec, and implementers do not fill its gaps.** Sonnet and Haiku follow a spec
+  faithfully but rarely add what it leaves out, so every section of the feature template is filled:
+  contract, schema and migration number, **untrusted inputs**, **failure modes**, named tests, pattern
+  to copy, out of scope, done when. An agent that needs a decision the issue does not make asks rather
+  than choosing. Decisions are recorded on the issue (label `decision`).
+- **Specs are reviewed before dispatch.** A read-only pass (the `reviewer` role, on the issue instead of
+  a diff) checks the spec against the current code for missing sections, contradictions, and stale
+  assumptions, and the spec is fixed first. Every blocking review finding so far traced to a section
+  the spec did not have; fixing it in the spec is cheaper than a review-and-fix cycle.
+- **Match the model to the spec, not just the task.** A spec with an open design question is not
+  dispatched to a smaller model; it is finished first. Concurrency and security tickets run at high
+  effort.
 - **Parallel work splits along component seams** (control plane / worker / dashboard), each in its own
   worktree, with the API contract written in the issue first.
 - **Standards change in their own PR**, by whoever orchestrates the work, from the gaps implementers
