@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime
 from typing import Any, NamedTuple
 
 import requests
@@ -16,11 +17,9 @@ POLL_INTERVAL_SECONDS = 2
 STAGE_PAUSE_SECONDS = 3
 STAGES = ("plan", "implement", "verify")
 
-# A third of the control plane's default 30s lease, so a run survives one missed beat.
+# A third of the control plane's default 30s lease (`agent-runner.lease.duration`), so a
+# run survives two missed beats. The lease length itself is read from the claim.
 HEARTBEAT_INTERVAL_SECONDS = 10
-# Matches the control plane's default lease duration (`agent-runner.lease.duration`); an
-# outage the heartbeat can't ride out this long is treated the same as losing the lease.
-LEASE_DURATION_SECONDS = 30
 
 log = logging.getLogger(__name__)
 
@@ -34,8 +33,6 @@ class RunLostError(Exception):
 
 
 class HeartbeatHandle(NamedTuple):
-    """Handles for a run's heartbeat thread, returned by `start_heartbeat`."""
-
     thread: threading.Thread
     stop: threading.Event
     lost: threading.Event
@@ -123,45 +120,53 @@ def _heartbeat_until_stopped(
     worker_id: str,
     run_id: str,
     attempt: int,
+    lease_seconds: float,
     stop: threading.Event,
     lost: threading.Event,
 ) -> None:
     """Runs on its own thread with its own Session, since Session is not thread-safe.
 
     `stop.wait` doubles as the loop's sleep, so `stop_heartbeat` wakes it right away
-    instead of waiting out the rest of the interval. A connection error does not mean
-    the lease is lost by itself — the control plane may just be restarting — so the
-    thread keeps beating until outages add up to the lease duration, the grace a
-    single 409 does not get.
+    instead of waiting out the rest of the interval. A transport error or 5xx does not
+    mean the lease is lost by itself, so the thread keeps beating; the lease is lost
+    once a whole lease length passes with no successful renewal. That is measured from
+    the last renewal (the claim, before the first), because the lease started then, on
+    this worker's monotonic clock, so clock skew with the control plane cannot matter.
+    Any other way out of the loop also sets `lost`: a thread that dies quietly would
+    leave the run working with no lease behind it.
     """
-    session = requests.Session()
-    unreachable_since: float | None = None
-    while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
-        try:
-            send_heartbeat(session, base_url, worker_id, run_id, attempt)
-            unreachable_since = None
-        except RunLostError as error:
-            log.warning("%s; heartbeat stopping", error)
-            lost.set()
-            return
-        except requests.ConnectionError:
-            unreachable_since = unreachable_since or time.monotonic()
-            if time.monotonic() - unreachable_since >= LEASE_DURATION_SECONDS:
-                log.warning(
-                    "run %s: control plane unreachable past the lease duration", run_id
-                )
-                lost.set()
-                return
+    last_renewed = time.monotonic()
+    try:
+        with requests.Session() as session:
+            while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
+                try:
+                    send_heartbeat(session, base_url, worker_id, run_id, attempt)
+                    last_renewed = time.monotonic()
+                except RunLostError as error:
+                    log.warning("%s; heartbeat stopping", error)
+                    lost.set()
+                    return
+                except requests.RequestException as error:
+                    log.warning(
+                        "run %s: heartbeat failed (%s)", run_id, type(error).__name__
+                    )
+                    if time.monotonic() - last_renewed >= lease_seconds:
+                        log.warning("run %s: no renewal for a full lease", run_id)
+                        lost.set()
+                        return
+    except BaseException:
+        lost.set()
+        raise
 
 
 def start_heartbeat(
-    base_url: str, worker_id: str, run_id: str, attempt: int
+    base_url: str, worker_id: str, run_id: str, attempt: int, lease_seconds: float
 ) -> HeartbeatHandle:
     stop = threading.Event()
     lost = threading.Event()
     thread = threading.Thread(
         target=_heartbeat_until_stopped,
-        args=(base_url, worker_id, run_id, attempt, stop, lost),
+        args=(base_url, worker_id, run_id, attempt, lease_seconds, stop, lost),
         name=f"heartbeat-{run_id}",
         daemon=True,
     )
@@ -174,12 +179,20 @@ def stop_heartbeat(heartbeat: HeartbeatHandle) -> None:
     heartbeat.thread.join()
 
 
+def lease_length_seconds(run: dict[str, Any]) -> float:
+    claimed_at = datetime.fromisoformat(run["claimedAt"])
+    lease_expires_at = datetime.fromisoformat(run["leaseExpiresAt"])
+    return (lease_expires_at - claimed_at).total_seconds()
+
+
 def process_run(
     session: requests.Session, base_url: str, worker_id: str, run: dict[str, Any]
 ) -> None:
     run_id = run["id"]
     attempt = run["attempt"]
-    heartbeat = start_heartbeat(base_url, worker_id, run_id, attempt)
+    heartbeat = start_heartbeat(
+        base_url, worker_id, run_id, attempt, lease_length_seconds(run)
+    )
     try:
         for stage in STAGES:
             if heartbeat.lost.is_set():

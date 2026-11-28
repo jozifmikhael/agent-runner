@@ -8,7 +8,13 @@ import responses
 import worker
 
 # Not 1, so a worker that hardcoded the first attempt would be caught.
-RUN = {"id": "run-1", "attempt": 2}
+RUN = {
+    "id": "run-1",
+    "attempt": 2,
+    "claimedAt": "2026-11-28T15:56:00.100Z",
+    "leaseExpiresAt": "2026-11-28T15:56:20.100Z",
+}
+RUN_LEASE_SECONDS = 20.0
 
 
 class _FakeHeartbeatThread:
@@ -84,7 +90,9 @@ def test_process_run_posts_stages_in_order_then_completes_succeeded(
     assert completion_body["status"] == "succeeded"
     assert completion_body["attempt"] == RUN["attempt"]
 
-    assert started_with == [(base_url, worker_id, RUN["id"], RUN["attempt"])]
+    assert started_with == [
+        (base_url, worker_id, RUN["id"], RUN["attempt"], RUN_LEASE_SECONDS)
+    ]
 
     # The heartbeat thread is stopped and joined on the normal exit path.
     assert stop.is_set()
@@ -139,5 +147,31 @@ def test_process_run_stops_before_next_stage_when_heartbeat_reports_loss(
     assert len(event_calls) == 1
     assert json.loads(event_calls[0].request.body)["stage"] == worker.STAGES[0]
     assert not any("/completion" in call.request.url for call in responses.calls)
+    assert stop.is_set()
+    assert fake_thread.join_calls == 1
+
+
+@responses.activate
+def test_process_run_joins_heartbeat_thread_on_keyboard_interrupt(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_thread, stop = _patch_heartbeat(monkeypatch)
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/runs/{RUN['id']}/events",
+        status=200,
+    )
+
+    def interrupt(_: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("worker.time.sleep", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        worker.process_run(session, base_url, worker_id, RUN)
+
     assert stop.is_set()
     assert fake_thread.join_calls == 1
