@@ -21,6 +21,20 @@ Workers never talk to each other or to the database directly — only to the con
 
 ## Getting started
 
+The fastest way to run the control plane needs only Docker running — no `.env`, no Compose:
+
+```sh
+cd control-plane
+./gradlew bootTestRun
+```
+
+This starts a throwaway Postgres (Testcontainers) and applies Flyway migrations on startup. It
+binds to `http://127.0.0.1:8080`; override with `./gradlew bootTestRun --args=--server.port=<n>`.
+The database is discarded when the process stops, so use it for live checks, not for data you
+want to keep.
+
+For a persistent dev database:
+
 1. Create `.env` at the repo root (read by Docker Compose):
 
    ```env

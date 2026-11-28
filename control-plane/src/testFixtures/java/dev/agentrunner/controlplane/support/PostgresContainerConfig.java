@@ -7,10 +7,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Imported by every {@code *IT} class. The container is a static singleton, started once in
- * the static initializer rather than left to Spring: {@code *IT} classes use different
- * {@code @SpringBootTest} configurations (web vs. none), so they do not share one cached Spring
- * context, and a per-context container would start a second Postgres.
+ * Shared by every {@code *IT} class and by {@code TestControlplaneApplication} (the
+ * {@code bootTestRun} entry point), so there is one throwaway Postgres definition, not two. The
+ * container is a static singleton, started once in the static initializer rather than left to
+ * Spring: {@code *IT} classes use different {@code @SpringBootTest} configurations (web vs.
+ * none), so they do not share one cached Spring context, and a per-context container would start
+ * a second Postgres.
  */
 @Configuration(proxyBeanMethods = false)
 public class PostgresContainerConfig {
