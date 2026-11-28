@@ -72,7 +72,8 @@ Errors use Problem Details (RFC 9457).
 
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
-the number of requests in flight.
+the number of requests in flight. A retry with an existing `Idempotency-Key` is answered (`200`, or
+`422` for a different `task`) before the limit is checked, so it never gets a `503`.
 
 `POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
 underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:

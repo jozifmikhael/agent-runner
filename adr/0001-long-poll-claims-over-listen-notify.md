@@ -32,7 +32,15 @@ Not a broker, because:
   wakes all waiters, since notifications sent while it was down are gone.
 - Every waiter wakes on every notification (a thundering herd); the cost is one cheap `SKIP LOCKED`
   claim per waiter.
-- The queue limit is approximate under concurrent submits (count, then insert).
+- The queue limit is approximate under concurrent submits (count, then insert). A retry of an
+  existing `Idempotency-Key` is replayed before the limit is checked, so it still gets its run.
+- A worker killed mid long poll leaves its request parked. When a run arrives, the control plane
+  claims it for the dead worker, the response goes nowhere, and the run stays `RUNNING` until its
+  lease expires, spending one attempt. With short polls that window was one round trip; now it is
+  the whole wait.
+- A half-open connection looks like an empty queue, so the listener probes its connection every
+  `agent-runner.claim.listener-health-interval` (`30s`) and reconnects on failure; until it
+  notices, waiters fall back to their deadline.
 - `NOTIFY` is not delivered to a connection that is not listening, and is lost if Postgres
   restarts: waiters then fall back to their deadline.
 
