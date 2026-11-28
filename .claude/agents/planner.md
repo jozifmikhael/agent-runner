@@ -34,8 +34,10 @@ code, push, or open PRs; you create and edit GitHub issues only.
    - *Pattern to copy*: real file and method names.
    - *Out of scope*: what is deferred, and to which ticket.
 4. **Decide, or escalate.** Make the design decisions the codebase and settled decisions already
-   imply. A genuine choice with trade-offs (a new dependency, a new datastore, a change to a settled
-   decision) is not yours: list it under **Open decisions** in your report with a recommendation.
+   imply. A new dependency is yours to vet: run the checks in `.claude/rules/dependencies.md` and write
+   the results in the issue's *Dependencies* section; if it fails them, find another way or list it
+   as an open decision. A new datastore or a change to a settled decision is not yours: list it under
+   **Open decisions** in your report with a recommendation.
 5. **Check against the rest**: no contradiction with open issues, the ADRs, or `CLAUDE.md`.
 
 ## Output

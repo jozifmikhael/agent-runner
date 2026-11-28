@@ -31,6 +31,15 @@ body:
       required: true
   - type: textarea
     attributes:
+      label: Dependencies
+      description: >-
+        Each new or upgraded package, plugin, action, or base image with the answers to the checks in
+        `.claude/rules/dependencies.md` (why it is needed, OSV result, release date, licence, scorecard),
+        or "None". Implementers add nothing that is not listed here.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
       label: Untrusted inputs
       description: |
         Every value that crosses a boundary (request fields, headers, responses from the other side, model output)
