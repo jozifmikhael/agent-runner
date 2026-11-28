@@ -33,7 +33,8 @@ queue state: each submits its own run and claims until it gets that run.
 5. **Deterministic:** never sleep and hope. Wait on a condition with a timeout; patch sleeps out of
    unit tests (`monkeypatch` in Python). A negative assertion ("X does not happen") first waits on a
    positive condition proving the code path ran (N attempts observed), or uses a patched clock;
-   never a bare `wait(timeout)`.
+   never a bare `wait(timeout)`. A wake-up test first waits until the waiter is parked (a waiter
+   count, a latch), then triggers, then asserts a time bound well below the wait deadline.
 6. **Names state the behaviour** (`completingTwiceReturnsConflict`, `test_claim_returns_none_on_204`);
    arrange / act / assert visibly separate.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
