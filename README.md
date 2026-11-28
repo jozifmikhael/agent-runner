@@ -70,6 +70,12 @@ Errors use Problem Details (RFC 9457).
 | `POST /runs` | `201` + `Location` | Submit a task |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 
+`POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
+runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
+the number of requests in flight. A retry with an existing `Idempotency-Key` is answered (`200`, or
+`422` for a different `task`) before the limit is checked, so it returns the original run even when
+the queue is full, except in the narrow window where the original submission has not yet committed.
+
 `POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
 underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
 
@@ -84,10 +90,17 @@ Keys never expire yet.
 
 | Method & path | Success | Purpose |
 |---|---|---|
-| `POST /workers/{workerId}/claims` | `200` / `204` | Claim the next queued run, with a lease |
+| `POST /workers/{workerId}/claims?waitSeconds=N` | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work |
 | `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report progress on a stage |
 | `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status |
 | `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
+
+`waitSeconds` is `0` to `30` (`400` outside that range) and defaults to `0`, a short poll. A claim
+that finds no run waits for one: it returns `200` with the run as soon as one is queued, or `204`
+once `N` seconds pass. A short poll's `204` carries `Retry-After` (`agent-runner.claim.retry-after`,
+default `2s`); after a long poll no header is sent, because the wait already happened and the
+worker should claim again at once. Postgres `LISTEN/NOTIFY` wakes waiting claims; see
+[ADR 0001](adr/0001-long-poll-claims-over-listen-notify.md).
 
 Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
 with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the

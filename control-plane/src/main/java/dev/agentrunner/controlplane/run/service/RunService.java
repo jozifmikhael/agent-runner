@@ -1,5 +1,6 @@
 package dev.agentrunner.controlplane.run.service;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -8,14 +9,17 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
+import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
+import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
+import dev.agentrunner.controlplane.run.repository.ExistingRun;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 
@@ -25,45 +29,75 @@ public class RunService {
     private final RunRepository runRepository;
     private final RunEventRepository runEventRepository;
     private final LeaseProperties leaseProperties;
+    private final QueueProperties queueProperties;
+    private final ClaimSignal claimSignal;
 
     public RunService(final RunRepository runRepository,
-            final RunEventRepository runEventRepository, final LeaseProperties leaseProperties) {
+            final RunEventRepository runEventRepository, final LeaseProperties leaseProperties,
+            final QueueProperties queueProperties, final ClaimSignal claimSignal) {
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
         this.leaseProperties = leaseProperties;
+        this.queueProperties = queueProperties;
+        this.claimSignal = claimSignal;
     }
 
     public RunSubmission createRun(final String task, final String idempotencyKey) {
         if (idempotencyKey == null) {
+            admitOrReject();
+
             return new RunSubmission(runRepository.createRun(task), true);
         }
 
         return createIdempotentRun(task, idempotencyKey);
     }
 
+    // The key is looked up before admission, so a retry of a run that already exists gets its
+    // stored result (or 422) whatever the queue depth is: refusing it would make the client
+    // believe a run that will execute was never created.
+    //
     // No @Transactional: the fallback read on a lost race must run as its own READ COMMITTED
     // statement. A REPEATABLE READ or SERIALIZABLE transaction here would read from a snapshot
     // taken before the winner committed, and could never see its row.
     private RunSubmission createIdempotentRun(final String task, final String idempotencyKey) {
         var requestHash = RequestHash.sha256Hex(task);
 
-        return runRepository.insertIfAbsent(task, idempotencyKey, requestHash)
-                .map((run) -> new RunSubmission(run, true))
-                .orElseGet(
-                        () -> new RunSubmission(replayedRun(idempotencyKey, requestHash), false));
+        return runRepository.findByIdempotencyKey(idempotencyKey)
+                .map((existing) -> replay(existing, requestHash))
+                .orElseGet(() -> insertOrReplay(task, idempotencyKey, requestHash));
     }
 
-    // The insert lost the race to a row already holding this key; that row, not this request,
-    // decides whether the replay is safe or the key was reused for a different task.
-    private Run replayedRun(final String idempotencyKey, final String requestHash) {
-        var existing = runRepository.findByIdempotencyKey(idempotencyKey)
-                .orElseThrow(() -> missingAfterConflict(idempotencyKey));
+    private RunSubmission insertOrReplay(final String task, final String idempotencyKey,
+            final String requestHash) {
+        admitOrReject();
 
+        return runRepository.insertIfAbsent(task, idempotencyKey, requestHash)
+                .map((run) -> new RunSubmission(run, true))
+                .orElseGet(() -> replay(findAfterLostRace(idempotencyKey), requestHash));
+    }
+
+    // The count and the insert are separate statements, so concurrent submits can overshoot the
+    // limit by the number of requests in flight; backpressure only needs it to be roughly right.
+    private void admitOrReject() {
+        if (runRepository.countQueued() >= queueProperties.maxDepth()) {
+            throw new QueueFullException(queueProperties.maxDepth(),
+                    queueProperties.retryAfter());
+        }
+    }
+
+    // The stored row, not this request, decides whether the replay is safe or the key was reused
+    // for a different task.
+    private RunSubmission replay(final ExistingRun existing, final String requestHash) {
         if (!existing.requestHash().equals(requestHash)) {
             throw new IdempotencyKeyConflictException();
         }
 
-        return existing.run();
+        return new RunSubmission(existing.run(), false);
+    }
+
+    private ExistingRun findAfterLostRace(final String idempotencyKey) {
+        return runRepository.findByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> missingAfterConflict(idempotencyKey));
     }
 
     // Rows are never deleted, so the key found moments ago by insertIfAbsent cannot be gone here.
@@ -86,8 +120,27 @@ public class RunService {
         return new RunWithEvents(run, events);
     }
 
-    public Optional<Run> claimNext(final String workerId) {
-        return runRepository.claimNext(workerId, leaseProperties.duration().toMillis());
+    // Each attempt is its own statement and no database connection is held while waiting. The
+    // generation is read before the attempt, so a run queued right after an empty attempt wakes
+    // the wait instead of being slept through.
+    public Optional<Run> claimNext(final String workerId, final Duration wait) {
+        var deadline = System.nanoTime() + wait.toNanos();
+
+        while (true) {
+            var seenGeneration = claimSignal.currentGeneration();
+            var claimed = runRepository.claimNext(workerId, leaseProperties.duration().toMillis());
+            var remainingNanos = deadline - System.nanoTime();
+            if (claimed.isPresent() || remainingNanos <= 0) {
+                return claimed;
+            }
+
+            try {
+                claimSignal.awaitSignalAfter(seenGeneration, Duration.ofNanos(remainingNanos));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Optional.empty();
+            }
+        }
     }
 
     @Transactional
