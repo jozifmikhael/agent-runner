@@ -41,22 +41,32 @@ Environment (Windows, Git Bash):
 - The worktree has no `worker/.venv` or `.env`. Create the venv in the worktree
   (`python -m venv worker/.venv`, then `worker/.venv/Scripts/python.exe -m pip install -r
   worker/requirements-dev.txt`). Copy `.env` from the main checkout only to run the app; never stage it.
-- Other agents may be running in parallel. To start the control plane, pick a free port
-  (`./gradlew bootRun --args=--server.port=<18000-18999>`) and point the worker at it with
-  `CONTROL_PLANE_URL`. Integration tests use Testcontainers, not the shared Postgres.
+- Other agents may be running in parallel. For a live check, start the control plane with
+  `./gradlew bootTestRun --args=--server.port=<18000-18999>`: it brings its own throwaway Postgres
+  (Testcontainers), so it needs no `.env` and never touches the shared database. Point the worker at
+  it with `CONTROL_PLANE_URL`.
 - Start long-running processes (control plane, worker) from PowerShell with
   `Start-Process -PassThru -WindowStyle Hidden -RedirectStandardOutput <file> -RedirectStandardError <file>`.
   Never let a process open a visible console window on the developer's desktop. The `.venv`
   `python.exe` is a launcher with a child interpreter, so stop both (child found by
-  `ParentProcessId`). Stop every process you start before you finish.
+  `ParentProcessId`). `gradlew.bat` is a wrapper too: the application is a `java.exe` descendant
+  (wrapper -> Gradle daemon -> app), so stop the app by the port it listens on
+  (`Get-NetTCPConnection -LocalPort <port>`), then the wrapper. Stop every process you start before
+  you finish.
 
 ## Commit and open the PR
 
 - Commit messages: imperative summary line; end with the attribution trailer the session gives you.
 - `git push -u origin <branch>`, then `gh pr create --base develop` with:
   - title `M<n>: <what changed>` — it becomes the squash commit, so make it read well in `git log`;
-  - body sections **What**, **Why**, **How tested** (commands run, and the deliberate break each new
-    test was seen failing on), then `Closes #<n>`.
+  - body sections **What**, **Why**, **How tested**, then `Closes #<n>`. **How tested** lists the
+    commands run and a table with one row per new or changed test:
+
+    | Test | Break | Observed failure |
+    |---|---|---|
+    | `completingTwiceReturnsConflict` | removed `AND status = 'RUNNING'` | expected 409, got 200 |
+
+    A test with no row has not been seen failing, and the reviewer will block on it.
 
 ## Report back (under 200 words)
 
