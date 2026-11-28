@@ -3,7 +3,9 @@ package dev.agentrunner.controlplane.run.listener;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -26,6 +28,7 @@ import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 class RunQueueListenerIT {
 
     private static final String WORKER_ID = "worker-1";
+    private static final String LISTENER_APPLICATION_NAME = "agent-runner-queue-listener";
     private static final Duration LONG_WAIT = Duration.ofSeconds(5);
     private static final Duration WAKE_BOUND = Duration.ofSeconds(2);
     private static final Duration TEST_TIMEOUT = Duration.ofSeconds(10);
@@ -48,9 +51,11 @@ class RunQueueListenerIT {
     }
 
     @Test
-    void aWaitingClaimIsStillWokenAfterTheListenerConnectionIsKilled() throws Exception {
-        awaitListenerConnected();
-        terminateListenerConnections();
+    void aWaitingClaimIsWokenByNotificationsAfterTheListenerConnectionIsKilledAndRestored()
+            throws Exception {
+        awaitListenerListening(Set.of());
+        var killedBackendPids = terminateListenerConnections();
+        awaitListenerListening(killedBackendPids);
         var waitingClaim = CompletableFuture.supplyAsync(
                 () -> runService.claimNext(WORKER_ID, LONG_WAIT));
         awaitParkedClaims(1);
@@ -60,30 +65,36 @@ class RunQueueListenerIT {
         Optional<Run> claimed = waitingClaim.get(TEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
         var elapsed = Duration.ofNanos(System.nanoTime() - submittedAt);
 
-        assertThat(claimed).hasValueSatisfying((run) -> assertThat(run.id()).isEqualTo(created.id()));
+        assertThat(claimed)
+                .hasValueSatisfying((run) -> assertThat(run.id()).isEqualTo(created.id()));
         assertThat(elapsed).isLessThan(WAKE_BOUND);
     }
 
-    private void awaitListenerConnected() {
+    // A listener backend's last statement stays visible in pg_stat_activity once it is idle, so
+    // "LISTEN run_queued" there means the subscription is in place, not just the connection.
+    private void awaitListenerListening(final Set<Integer> excludedBackendPids) {
         Awaitility.await()
                 .atMost(TEST_TIMEOUT)
-                .until(() -> listenerConnectionCount() > 0);
+                .until(() -> listeningBackendPids().stream()
+                        .anyMatch((pid) -> !excludedBackendPids.contains(pid)));
     }
 
-    private long listenerConnectionCount() {
-        return jdbcClient.sql("SELECT count(*) FROM pg_stat_activity "
-                + "WHERE application_name = :name")
-                .param("name", "agent-runner-queue-listener")
-                .query(Long.class)
-                .single();
+    private Set<Integer> listeningBackendPids() {
+        return new HashSet<>(jdbcClient.sql("SELECT pid FROM pg_stat_activity "
+                + "WHERE application_name = :name AND query = 'LISTEN run_queued'")
+                .param("name", LISTENER_APPLICATION_NAME)
+                .query(Integer.class)
+                .list());
     }
 
-    private void terminateListenerConnections() {
-        jdbcClient.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                + "WHERE application_name = :name")
-                .param("name", "agent-runner-queue-listener")
+    private Set<Integer> terminateListenerConnections() {
+        var pids = listeningBackendPids();
+        pids.forEach((pid) -> jdbcClient.sql("SELECT pg_terminate_backend(:pid)")
+                .param("pid", pid)
                 .query(Boolean.class)
-                .list();
+                .single());
+
+        return pids;
     }
 
     private void awaitParkedClaims(final int expected) {

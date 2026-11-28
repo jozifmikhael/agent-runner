@@ -41,6 +41,7 @@ class ClaimConcurrencyIT {
     private static final int WORKER_THREAD_COUNT = 10;
     private static final Duration CLAIM_TASK_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration LONG_POLL_WAIT = Duration.ofSeconds(3);
+    private static final Duration WAKE_BOUND = Duration.ofSeconds(2);
 
     @Autowired
     private RunRepository runRepository;
@@ -105,6 +106,10 @@ class ClaimConcurrencyIT {
                     .until(() -> claimSignal.waiterCount() == WORKER_THREAD_COUNT);
 
             seedQueuedRuns(QUEUED_RUN_COUNT);
+            // Under the wait deadline, so only the wake-up can have delivered the runs.
+            Awaitility.await()
+                    .atMost(WAKE_BOUND)
+                    .until(() -> totalClaims.get() == QUEUED_RUN_COUNT);
             awaitAll(futures);
         }
 
