@@ -7,7 +7,8 @@ import responses
 
 import worker
 
-RUN = {"id": "run-1", "attempt": 1}
+# Not 1, so a worker that hardcoded the first attempt would be caught.
+RUN = {"id": "run-1", "attempt": 2}
 
 
 class _FakeHeartbeatThread:
@@ -29,16 +30,20 @@ class _FakeHeartbeatThread:
 
 
 def _patch_heartbeat(
-    monkeypatch: pytest.MonkeyPatch, lost: threading.Event | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    lost: threading.Event | None = None,
+    started_with: list[tuple] | None = None,
 ) -> tuple[_FakeHeartbeatThread, threading.Event]:
     fake_thread = _FakeHeartbeatThread()
     stop = threading.Event()
     lost = lost if lost is not None else threading.Event()
-    monkeypatch.setattr(
-        worker,
-        "start_heartbeat",
-        lambda *args, **kwargs: worker.HeartbeatHandle(fake_thread, stop, lost),
-    )
+
+    def fake_start(*args: object) -> worker.HeartbeatHandle:
+        if started_with is not None:
+            started_with.append(args)
+        return worker.HeartbeatHandle(fake_thread, stop, lost)
+
+    monkeypatch.setattr(worker, "start_heartbeat", fake_start)
     return fake_thread, stop
 
 
@@ -49,7 +54,8 @@ def test_process_run_posts_stages_in_order_then_completes_succeeded(
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_thread, stop = _patch_heartbeat(monkeypatch)
+    started_with: list[tuple] = []
+    fake_thread, stop = _patch_heartbeat(monkeypatch, started_with=started_with)
     for _ in worker.STAGES:
         responses.add(
             responses.POST,
@@ -77,6 +83,8 @@ def test_process_run_posts_stages_in_order_then_completes_succeeded(
     completion_body = json.loads(completion_call.request.body)
     assert completion_body["status"] == "succeeded"
     assert completion_body["attempt"] == RUN["attempt"]
+
+    assert started_with == [(base_url, worker_id, RUN["id"], RUN["attempt"])]
 
     # The heartbeat thread is stopped and joined on the normal exit path.
     assert stop.is_set()
