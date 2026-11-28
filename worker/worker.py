@@ -13,7 +13,13 @@ import requests
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8080"
 REQUEST_TIMEOUT_SECONDS = 5
+# Only the back-off after a connection error or a 204 that clearly did not wait.
 POLL_INTERVAL_SECONDS = 2
+CLAIM_WAIT_SECONDS = 20
+MAX_RETRY_AFTER_SECONDS = 30
+# A 204 that returns faster than this was not a long poll: a control plane that predates
+# `waitSeconds` ignores it and answers at once, which would otherwise be a tight loop.
+MIN_LONG_POLL_SECONDS = CLAIM_WAIT_SECONDS // 2
 STAGE_PAUSE_SECONDS = 3
 STAGES = ("plan", "implement", "verify")
 
@@ -38,18 +44,37 @@ class HeartbeatHandle(NamedTuple):
     lost: threading.Event
 
 
-def claim_run(
-    session: requests.Session, base_url: str, worker_id: str
-) -> dict[str, Any] | None:
-    """Claim the next queued run, or return None when there is no work."""
+class ClaimResult(NamedTuple):
+    run: dict[str, Any] | None
+    retry_after: float
+
+
+def claim_run(session: requests.Session, base_url: str, worker_id: str) -> ClaimResult:
+    """Claim the next queued run, waiting server-side up to CLAIM_WAIT_SECONDS.
+
+    `retry_after` is how long to sleep before claiming again; 0 after a full long poll,
+    because the wait already happened on the control plane.
+    """
+    started = time.monotonic()
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/claims",
-        timeout=REQUEST_TIMEOUT_SECONDS,
+        params={"waitSeconds": CLAIM_WAIT_SECONDS},
+        # The read timeout must outlast the server's wait, or every idle poll times out.
+        timeout=(REQUEST_TIMEOUT_SECONDS, CLAIM_WAIT_SECONDS + REQUEST_TIMEOUT_SECONDS),
     )
     if response.status_code == 204:
-        return None
+        return ClaimResult(None, _retry_delay(response, time.monotonic() - started))
     response.raise_for_status()
-    return response.json()
+    return ClaimResult(response.json(), 0)
+
+
+def _retry_delay(response: requests.Response, waited_seconds: float) -> float:
+    retry_after = response.headers.get("Retry-After")
+    if retry_after is not None:
+        return min(int(retry_after), MAX_RETRY_AFTER_SECONDS)
+    if waited_seconds < MIN_LONG_POLL_SECONDS:
+        return POLL_INTERVAL_SECONDS
+    return 0
 
 
 def post_event(
@@ -213,16 +238,18 @@ def process_run(
 
 def poll_once(session: requests.Session, base_url: str, worker_id: str) -> None:
     try:
-        run = claim_run(session, base_url, worker_id)
+        claim = claim_run(session, base_url, worker_id)
     except requests.ConnectionError:
         # Treated as an empty poll, so the worker survives a control plane restart.
         log.warning("control plane unreachable at %s", base_url)
         time.sleep(POLL_INTERVAL_SECONDS)
         return
 
+    run = claim.run
     if run is None:
         log.info("no work")
-        time.sleep(POLL_INTERVAL_SECONDS)
+        if claim.retry_after > 0:
+            time.sleep(claim.retry_after)
         return
 
     log.info("claimed run %s", run["id"])
