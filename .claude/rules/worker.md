@@ -36,7 +36,14 @@ Examples below are excerpts from `worker/worker.py`.
     immediate;
   - report a lost run through a second `Event` that the main thread checks between stages and
     before completing, never by raising across threads;
-  - are always `join()`ed in a `finally`.
+  - are always `join()`ed in a `finally`;
+  - report *every* exit other than a requested stop: the loop is wrapped so any exception sets the
+    lost `Event` before re-raising. A thread that dies quietly is worse than one never started.
+- **A heartbeat that fails transiently is retried on the next interval**: check `409` first (lost,
+  stop), then catch `requests.RequestException`, which covers `ConnectionError`, `Timeout` (a
+  `ReadTimeout` is not a `ConnectionError`) and the `HTTPError` from `raise_for_status()`. Give up
+  only when no renewal has succeeded for a full lease, measured on `time.monotonic()` from the
+  **last successful renewal**, with the lease length read from the claim response.
 - Type hints on every signature, using built-in generics and `|` unions:
 
   ```python

@@ -59,6 +59,9 @@ What clean, DRY, and SOLID mean in this repo, concretely:
   extract it on the third copy, or sooner if the copies must always change together.
 - **No speculative abstraction:** no interface with a single implementation, no option for a value
   that never varies, nothing built for a later milestone.
+- **Values owned by the other side are read, not mirrored.** The worker takes lease timing from the
+  claim response rather than a copy of `agent-runner.lease.duration`. A constant that must mirror a
+  setting names that setting in a comment, and a live test that overrides one overrides both.
 - **Name tunable values** as `UPPER_CASE` constants (timeouts, intervals, limits). No magic numbers
   or strings in logic.
 - **Prefer immutable data:** Java records and `final`; Python tuples for fixed sequences.

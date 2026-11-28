@@ -28,7 +28,9 @@ paths:
 4. **Independent:** each test creates its own data; integration tests truncate the tables they use
    before each test; no order dependence; no shared mutable state.
 5. **Deterministic:** never sleep and hope. Wait on a condition with a timeout; patch sleeps out of
-   unit tests (`monkeypatch` in Python).
+   unit tests (`monkeypatch` in Python). A negative assertion ("X does not happen") first waits on a
+   positive condition proving the code path ran (N attempts observed), or uses a patched clock;
+   never a bare `wait(timeout)`.
 6. **Names state the behaviour** (`completingTwiceReturnsConflict`, `test_claim_returns_none_on_204`);
    arrange / act / assert visibly separate.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
