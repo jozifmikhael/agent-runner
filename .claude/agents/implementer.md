@@ -24,7 +24,11 @@ You implement exactly one GitHub issue in this repository and open its PR. You d
   pass. Existing code gets tests after, each proven by breaking the code once.
 - Match the surrounding code exactly: naming, layering, comment density. The rules files show the
   patterns with real excerpts; copy them.
-- Stay inside the ticket. Anything else you notice goes in your report, not in the diff.
+- Stay inside the ticket. Anything else you notice goes in your report, not in the diff. A gap your
+  change makes more likely (a timeout the change lengthens, an input it newly trusts) *is* in the
+  ticket: fix and test it.
+- Temp files and break scripts go in the system temp directory, never in the repository or the
+  main checkout. Restore any file you break with `git checkout -- <file>`, not a copy.
 - Never commit `.env`, `CLAUDE.local.md`, or anything under `docs/`.
 
 ## Verify before you push

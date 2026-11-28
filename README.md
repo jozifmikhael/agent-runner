@@ -121,8 +121,8 @@ agent-runner/
 Built in milestones, each triggered by the previous one breaking.
 
 1. Control plane + worker + atomic claim — *done*
-2. Heartbeats, lease expiry, requeue — *current*
-3. A real queue
+2. Heartbeats, lease expiry, requeue — *done*
+3. Push-based claiming (long-poll, `LISTEN/NOTIFY`, backpressure) — *current*
 4. Dashboard with live updates
 5. Real LLM calls in the worker
 6. Evaluation gates and human approval

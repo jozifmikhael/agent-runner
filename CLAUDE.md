@@ -77,7 +77,9 @@ Do not re-litigate these without a reason that did not exist when they were made
 
 - **Plain SQL through `JdbcClient`, not JPA.** The claim is raw SQL with `FOR UPDATE SKIP LOCKED`;
   an ORM would obscure it.
-- **Database as the queue, until it hurts.** A broker arrives in milestone 3, not before.
+- **Database as the queue, until it hurts.** Claims long-poll and are woken by Postgres
+  `LISTEN/NOTIFY`, not a broker: [ADR 0001](adr/0001-long-poll-claims-over-listen-notify.md) records
+  why and when to revisit. Architecture decisions go in `adr/NNNN-<slug>.md`.
 - **Flyway owns the schema.** Never edit an applied migration; add the next `V<n>__`.
 - **`runs` holds current state, `run_events` is append-only history.** Not event sourcing: state is
   stored directly, events are supplementary.
@@ -131,8 +133,9 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 Each one exists because the previous one broke. Do not build ahead.
 
 1. Control plane + worker + atomic claim, with the API conventions — *done*
-2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run) — *current*
-3. A real queue (triggered by: polling feels wasteful)
+2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run) — *done*
+3. Push-based claiming: long-poll woken by `LISTEN/NOTIFY`, backpressure (triggered by: polling
+   feels wasteful) — *current*
 4. Dashboard with live updates (triggered by: cannot see what is happening)
 5. Real LLM calls in the worker (triggered by: fake stages get boring)
 6. Evaluation gates and human approval (triggered by: the agent does something dumb)
