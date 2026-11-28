@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,6 +14,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
@@ -26,12 +28,16 @@ class RunServiceTest {
     private static final UUID RUN_ID = UUID.randomUUID();
     private static final String WORKER_ID = "worker-1";
     private static final int ATTEMPT = 1;
+    private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
 
     @Mock
     private RunRepository runRepository;
 
     @Mock
     private RunEventRepository runEventRepository;
+
+    @Mock
+    private LeaseProperties leaseProperties;
 
     @InjectMocks
     private RunService runService;
@@ -80,14 +86,18 @@ class RunServiceTest {
 
     @Test
     void claimNextPassesThroughAnEmptyResultWhenNothingIsQueued() {
-        when(runRepository.claimNext(WORKER_ID)).thenReturn(Optional.empty());
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.empty());
 
         assertThat(runService.claimNext(WORKER_ID)).isEmpty();
     }
 
     @Test
     void heartbeatOnMissingRunThrowsRunNotFoundException() {
-        when(runRepository.heartbeat(RUN_ID, WORKER_ID, ATTEMPT)).thenReturn(Optional.empty());
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.heartbeat(RUN_ID, WORKER_ID, ATTEMPT, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> runService.heartbeat(RUN_ID, WORKER_ID, ATTEMPT))
@@ -96,7 +106,9 @@ class RunServiceTest {
 
     @Test
     void heartbeatOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
-        when(runRepository.heartbeat(RUN_ID, WORKER_ID, ATTEMPT)).thenReturn(Optional.empty());
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.heartbeat(RUN_ID, WORKER_ID, ATTEMPT, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
         assertThatThrownBy(() -> runService.heartbeat(RUN_ID, WORKER_ID, ATTEMPT))

@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
+import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEventKind;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
@@ -46,7 +47,8 @@ class LeaseExpiryIT {
     @Test
     void lapsedLeaseBelowMaxAttemptsIsRequeuedWithLeaseExpiredEvent() {
         var run = runRepository.createRun("do the thing");
-        runRepository.claimNext(WORKER_ID);
+        var claimed = claimTheOnlyQueuedRun();
+        setStage(run.id(), "PLAN");
         lapseLeaseFor(run.id());
 
         leaseSweepService.sweepExpiredLeases();
@@ -56,13 +58,15 @@ class LeaseExpiryIT {
         assertThat(reloaded.workerId()).isNull();
         assertThat(reloaded.claimedAt()).isNull();
         assertThat(reloaded.leaseExpiresAt()).isNull();
+        assertThat(reloaded.stage()).isNull();
+        assertThat(reloaded.attempt()).isEqualTo(claimed.attempt());
         assertThat(eventKindsFor(run.id())).containsExactly(RunEventKind.LEASE_EXPIRED);
     }
 
     @Test
     void lapsedLeaseAtMaxAttemptsFailsWithFinishedAt() {
         var run = runRepository.createRun("do the thing");
-        runRepository.claimNext(WORKER_ID);
+        claimTheOnlyQueuedRun();
         setAttempt(run.id(), leaseProperties.maxAttempts());
         lapseLeaseFor(run.id());
 
@@ -77,7 +81,7 @@ class LeaseExpiryIT {
     @Test
     void liveLeaseIsUntouchedBySweep() {
         var run = runRepository.createRun("do the thing");
-        var claimed = runRepository.claimNext(WORKER_ID).orElseThrow();
+        var claimed = claimTheOnlyQueuedRun();
 
         leaseSweepService.sweepExpiredLeases();
 
@@ -85,6 +89,11 @@ class LeaseExpiryIT {
         assertThat(reloaded.status()).isEqualTo(RunStatus.RUNNING);
         assertThat(reloaded.leaseExpiresAt()).isEqualTo(claimed.leaseExpiresAt());
         assertThat(eventKindsFor(run.id())).isEmpty();
+    }
+
+    private Run claimTheOnlyQueuedRun() {
+        return runRepository.claimNext(WORKER_ID, leaseProperties.duration().toMillis())
+                .orElseThrow();
     }
 
     private void lapseLeaseFor(final UUID runId) {
@@ -97,6 +106,13 @@ class LeaseExpiryIT {
     private void setAttempt(final UUID runId, final int attempt) {
         jdbcClient.sql("UPDATE runs SET attempt = :attempt WHERE id = :id")
                 .param("attempt", attempt)
+                .param("id", runId)
+                .update();
+    }
+
+    private void setStage(final UUID runId, final String stage) {
+        jdbcClient.sql("UPDATE runs SET stage = :stage WHERE id = :id")
+                .param("stage", stage)
                 .param("id", runId)
                 .update();
     }

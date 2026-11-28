@@ -1,0 +1,9 @@
+# Boot's default search locations are classpath:/ and classpath:/config/, in that order, and it
+# layers both rather than picking one: this file adds to src/main/resources/application.yaml (so
+# server.address, datasource, etc. are still in effect for ITs), overriding only what's below.
+#
+# The sweep interval is set far longer than any IT runs for, so @EnableScheduling never fires it
+# mid-test; LeaseExpiryIT calls LeaseSweepService.sweepExpiredLeases() directly instead.
+agent-runner:
+  lease:
+    sweep-interval: 1h

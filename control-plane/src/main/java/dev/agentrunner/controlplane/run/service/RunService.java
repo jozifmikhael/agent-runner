@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
@@ -22,11 +23,13 @@ public class RunService {
 
     private final RunRepository runRepository;
     private final RunEventRepository runEventRepository;
+    private final LeaseProperties leaseProperties;
 
     public RunService(final RunRepository runRepository,
-            final RunEventRepository runEventRepository) {
+            final RunEventRepository runEventRepository, final LeaseProperties leaseProperties) {
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
+        this.leaseProperties = leaseProperties;
     }
 
     public Run createRun(final String task) {
@@ -47,7 +50,7 @@ public class RunService {
     }
 
     public Optional<Run> claimNext(final String workerId) {
-        return runRepository.claimNext(workerId);
+        return runRepository.claimNext(workerId, leaseProperties.duration().toMillis());
     }
 
     @Transactional
@@ -70,7 +73,8 @@ public class RunService {
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
     public Run heartbeat(final UUID runId, final String workerId, final int attempt) {
-        return runRepository.heartbeat(runId, workerId, attempt)
+        return runRepository
+                .heartbeat(runId, workerId, attempt, leaseProperties.duration().toMillis())
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
     }
 

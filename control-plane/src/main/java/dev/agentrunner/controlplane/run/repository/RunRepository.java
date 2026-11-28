@@ -7,7 +7,6 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
@@ -20,11 +19,9 @@ public class RunRepository {
             + "claimed_at, lease_expires_at, finished_at, created_at, updated_at";
 
     private final JdbcClient client;
-    private final LeaseProperties leaseProperties;
 
-    public RunRepository(final JdbcClient client, final LeaseProperties leaseProperties) {
+    public RunRepository(final JdbcClient client) {
         this.client = client;
-        this.leaseProperties = leaseProperties;
     }
 
     public Run createRun(final String task) {
@@ -53,13 +50,13 @@ public class RunRepository {
                 .optional();
     }
 
-    public Optional<Run> claimNext(final String workerId) {
+    public Optional<Run> claimNext(final String workerId, final long leaseMillis) {
         var sql = """
                 UPDATE runs
                 SET status = 'RUNNING',
                     worker_id = :workerId,
                     claimed_at = now(),
-                    lease_expires_at = now() + (:leaseSeconds * interval '1 second'),
+                    lease_expires_at = now() + (:leaseMillis * interval '1 millisecond'),
                     attempt = attempt + 1,
                     updated_at = now()
                 WHERE id = (
@@ -75,7 +72,7 @@ public class RunRepository {
 
         return client.sql(sql)
                 .param("workerId", workerId)
-                .param("leaseSeconds", leaseProperties.duration().toSeconds())
+                .param("leaseMillis", leaseMillis)
                 .query(Run.class)
                 .optional();
     }
@@ -115,10 +112,11 @@ public class RunRepository {
                 .update();
     }
 
-    public Optional<Run> heartbeat(final UUID runId, final String workerId, final int attempt) {
+    public Optional<Run> heartbeat(final UUID runId, final String workerId, final int attempt,
+            final long leaseMillis) {
         var sql = """
                 UPDATE runs
-                SET lease_expires_at = now() + (:leaseSeconds * interval '1 second'),
+                SET lease_expires_at = now() + (:leaseMillis * interval '1 millisecond'),
                     updated_at = now()
                 WHERE id = :runId
                     AND worker_id = :workerId
@@ -128,7 +126,7 @@ public class RunRepository {
                 """.formatted(RUN_COLUMNS);
 
         return client.sql(sql)
-                .param("leaseSeconds", leaseProperties.duration().toSeconds())
+                .param("leaseMillis", leaseMillis)
                 .param("runId", runId)
                 .param("workerId", workerId)
                 .param("attempt", attempt)
@@ -174,7 +172,7 @@ public class RunRepository {
     // The sweep's own SELECT ... FOR UPDATE SKIP LOCKED means two control planes never grab the
     // same lapsed run; attempt < maxAttempts decides requeue vs. fail per row in one statement,
     // and the CTE's INSERT writes each run's "lease_expired" event alongside the UPDATE.
-    public List<LeaseSweepResult> sweepExpiredLeases() {
+    public List<LeaseSweepResult> sweepExpiredLeases(final int maxAttempts) {
         var sql = """
                 WITH expired AS (
                     UPDATE runs
@@ -207,7 +205,7 @@ public class RunRepository {
                 """;
 
         return client.sql(sql)
-                .param("maxAttempts", leaseProperties.maxAttempts())
+                .param("maxAttempts", maxAttempts)
                 .query(LeaseSweepResult.class)
                 .list();
     }
