@@ -90,26 +90,30 @@ def process_run(
     log.info("run %s: succeeded", run_id)
 
 
+def poll_once(session: requests.Session, base_url: str, worker_id: str) -> None:
+    try:
+        run = claim_run(session, base_url, worker_id)
+    except requests.ConnectionError:
+        # Treated as an empty poll, so the worker survives a control plane restart.
+        log.warning("control plane unreachable at %s", base_url)
+        time.sleep(POLL_INTERVAL_SECONDS)
+        return
+
+    if run is None:
+        log.info("no work")
+        time.sleep(POLL_INTERVAL_SECONDS)
+        return
+
+    log.info("claimed run %s", run["id"])
+    try:
+        process_run(session, base_url, worker_id, run)
+    except RunLostError as error:
+        log.warning("%s; abandoning it", error)
+
+
 def run_loop(session: requests.Session, base_url: str, worker_id: str) -> None:
     while True:
-        try:
-            run = claim_run(session, base_url, worker_id)
-        except requests.ConnectionError:
-            # Treated as an empty poll, so the worker survives a control plane restart.
-            log.warning("control plane unreachable at %s", base_url)
-            time.sleep(POLL_INTERVAL_SECONDS)
-            continue
-
-        if run is None:
-            log.info("no work")
-            time.sleep(POLL_INTERVAL_SECONDS)
-            continue
-
-        log.info("claimed run %s", run["id"])
-        try:
-            process_run(session, base_url, worker_id, run)
-        except RunLostError as error:
-            log.warning("%s; abandoning it", error)
+        poll_once(session, base_url, worker_id)
 
 
 def main() -> int:
