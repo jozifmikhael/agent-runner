@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
@@ -36,6 +37,8 @@ public class RunService {
         return runRepository.findById(runId).orElseThrow(() -> new RunNotFoundException(runId));
     }
 
+    // Both reads see one snapshot, so a concurrent event cannot land between them.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RunWithEvents getRunWithEvents(final UUID runId) {
         var run = findById(runId);
         var events = runEventRepository.findByRunId(runId);
