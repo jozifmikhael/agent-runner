@@ -101,6 +101,7 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 
 | Agent | Model / effort | Use for |
 |---|---|---|
+| `planner` | Opus, high, read-only on code | Researches a milestone and writes its issues to the feature template |
 | `implementer` | Sonnet, medium, own worktree | One issue with a written spec, end to end to an open PR |
 | `reviewer` | Opus, high, read-only | Every PR before merge; posts findings as a PR comment |
 | `chore` | Haiku, low, own worktree | Mechanical changes, lookups, status checks |
@@ -110,9 +111,13 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   contract, schema and migration number, **untrusted inputs**, **failure modes**, named tests, pattern
   to copy, out of scope, done when. An agent that needs a decision the issue does not make asks rather
   than choosing. Decisions are recorded on the issue (label `decision`).
-- **Specs are reviewed before dispatch.** A read-only pass (the `reviewer` role, on the issue instead of
-  a diff) checks the spec against the current code for missing sections, contradictions, and stale
-  assumptions, and the spec is fixed first. Every blocking review finding so far traced to a section
+- **A milestone starts with the `planner`**, once per milestone: it reads the code the work builds on
+  and writes all of that milestone's issues, split along seams, ordered, with migration numbers.
+  The orchestrator dispatches from those issues and does not write specs from its own context.
+- **Risky specs are reviewed before dispatch.** For tickets marked `Spec review: required`
+  (concurrency, security, the claim path, auth), a fresh read-only pass (the `reviewer` role, on the
+  issue instead of a diff) checks the spec against the current code for missing sections,
+  contradictions, and stale assumptions, and the spec is fixed first. Every blocking review finding so far traced to a section
   the spec did not have; fixing it in the spec is cheaper than a review-and-fix cycle.
 - **Match the model to the spec, not just the task.** A spec with an open design question is not
   dispatched to a smaller model; it is finished first. Concurrency and security tickets run at high
