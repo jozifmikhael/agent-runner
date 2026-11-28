@@ -24,7 +24,11 @@ Repo root:
 
 `control-plane/` (`./gradlew` in Git Bash, `gradlew.bat` in cmd or PowerShell):
 
-- Run: `./gradlew bootRun` — binds `127.0.0.1:8080`, applies Flyway migrations on startup
+- Run for a live check: `./gradlew bootTestRun` — a throwaway Postgres (Testcontainers), no
+  `.env` or Compose needed; binds `127.0.0.1:8080` by default, override with
+  `--args=--server.port=<n>`. The database is discarded when the process stops.
+- Run against the persistent dev database: `./gradlew bootRun` (needs Compose's Postgres up and
+  `.env` present) — binds `127.0.0.1:8080`, applies Flyway migrations on startup
 - Compile check: `./gradlew compileJava -q`
 - Tests: `./gradlew test` (unit and slice, no Docker); one class: `./gradlew test --tests '<ClassName>'`
 - Integration tests: `./gradlew integrationTest` (Testcontainers, needs Docker); `./gradlew check`
