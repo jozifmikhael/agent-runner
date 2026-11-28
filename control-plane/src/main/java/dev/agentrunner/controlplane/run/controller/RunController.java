@@ -39,9 +39,9 @@ public class RunController {
         return ResponseEntity.created(uri).body(RunResponse.from(run));
     }
 
-    @GetMapping("/{runUuid}")
-    public ResponseEntity<RunDetailResponse> getRun(@PathVariable UUID runUuid) {
-        var runWithEvents = runService.getRunWithEvents(runUuid);
+    @GetMapping("/{runId}")
+    public ResponseEntity<RunDetailResponse> getRun(@PathVariable UUID runId) {
+        var runWithEvents = runService.getRunWithEvents(runId);
 
         return ResponseEntity.ok(RunDetailResponse.from(runWithEvents));
     }

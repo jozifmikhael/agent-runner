@@ -35,7 +35,7 @@ public class RunRepository {
                 .single();
     }
 
-    public Optional<Run> findById(final UUID runUuid) {
+    public Optional<Run> findById(final UUID runId) {
         var sql = """
                 SELECT %s
                 FROM runs
@@ -43,7 +43,7 @@ public class RunRepository {
                 """.formatted(RUN_COLUMNS);
 
         return client.sql(sql)
-                .param("id", runUuid)
+                .param("id", runId)
                 .query(Run.class)
                 .optional();
     }
