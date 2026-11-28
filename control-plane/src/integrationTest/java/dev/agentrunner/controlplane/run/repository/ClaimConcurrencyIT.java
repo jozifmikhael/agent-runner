@@ -11,6 +11,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -54,20 +55,20 @@ class ClaimConcurrencyIT {
         var startingGun = new CountDownLatch(1);
         var claimedRunIds = ConcurrentHashMap.<UUID>newKeySet();
         var totalClaims = new AtomicInteger();
-        var executor = Executors.newFixedThreadPool(WORKER_THREAD_COUNT);
 
-        List<Callable<Void>> claimTasks = IntStream.range(0, WORKER_THREAD_COUNT)
-                .<Callable<Void>>mapToObj((workerIndex) -> () -> {
-                    startingGun.await();
-                    claimUntilEmpty("worker-" + workerIndex, claimedRunIds, totalClaims);
-                    return null;
-                })
-                .toList();
+        try (ExecutorService executor = Executors.newFixedThreadPool(WORKER_THREAD_COUNT)) {
+            List<Callable<Void>> claimTasks = IntStream.range(0, WORKER_THREAD_COUNT)
+                    .<Callable<Void>>mapToObj((workerIndex) -> () -> {
+                        startingGun.await();
+                        claimUntilEmpty("worker-" + workerIndex, claimedRunIds, totalClaims);
+                        return null;
+                    })
+                    .toList();
 
-        var futures = claimTasks.stream().map(executor::submit).toList();
-        startingGun.countDown();
-        awaitAll(futures);
-        executor.shutdown();
+            var futures = claimTasks.stream().map(executor::submit).toList();
+            startingGun.countDown();
+            awaitAll(futures);
+        }
 
         assertThat(totalClaims.get()).isEqualTo(QUEUED_RUN_COUNT);
         assertThat(claimedRunIds).hasSize(QUEUED_RUN_COUNT);

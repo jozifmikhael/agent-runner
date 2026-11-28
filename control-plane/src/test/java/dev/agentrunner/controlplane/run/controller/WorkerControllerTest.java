@@ -35,7 +35,8 @@ class WorkerControllerTest {
                 .hasStatus(HttpStatus.BAD_REQUEST)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .bodyJson()
-                .hasPath("$.errors");
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("workerId");
     }
 
     @Test
