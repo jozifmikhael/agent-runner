@@ -1,5 +1,6 @@
 plugins {
 	java
+	`java-test-fixtures`
 	`jvm-test-suite`
 	id("org.springframework.boot") version "4.1.1"
 	id("io.spring.dependency-management") version "1.1.7"
@@ -35,6 +36,12 @@ dependencies {
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	sharedTestDependencies.forEach { testImplementation(it) }
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+	// The shared Testcontainers Postgres config (src/testFixtures) is also the throwaway
+	// database for bootTestRun, so its dependencies are api, not implementation: consumers
+	// need PostgreSQLContainer on their own compile classpath to reference the bean's type.
+	testFixturesApi("org.springframework.boot:spring-boot-testcontainers")
+	testFixturesApi("org.testcontainers:testcontainers-postgresql")
 }
 
 testing {
@@ -51,9 +58,9 @@ testing {
 			dependencies {
 				// Suites other than "test" don't see the project's own classes by default.
 				implementation(project())
+				// "test" gets src/testFixtures automatically; this custom suite does not.
+				implementation(testFixtures(project()))
 				sharedTestDependencies.forEach { implementation(it) }
-				implementation("org.springframework.boot:spring-boot-testcontainers")
-				implementation("org.testcontainers:testcontainers-postgresql")
 			}
 
 			targets {

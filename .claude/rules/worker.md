@@ -11,6 +11,8 @@ Examples below are excerpts from `worker/worker.py`.
   fake until real LLM calls arrive.
 - **HTTP only.** The worker talks to the control plane's `/api/v1/workers/{workerId}/...`
   endpoints and nothing else — never the database, never another worker.
+- **One loop iteration lives in `poll_once`**; `run_loop` is only `while True: poll_once(...)`, so
+  every loop decision is a plain, unit-testable function call.
 - **One function per endpoint**, taking the shared `requests.Session`, `base_url`, and
   `worker_id` explicitly (no globals). Every request carries `timeout=REQUEST_TIMEOUT_SECONDS`.
 - **Map status codes deliberately before `raise_for_status()`.** `204` from a claim means no work;
@@ -65,4 +67,5 @@ Examples below are excerpts from `worker/worker.py`.
       return None
   ```
 
-- Dependencies are pinned in `requirements.txt`; install inside `worker/.venv`.
+- Runtime dependencies are pinned in `requirements.txt`; test and lint tools in
+  `requirements-dev.txt`, which includes it. Install both inside `worker/.venv`.
