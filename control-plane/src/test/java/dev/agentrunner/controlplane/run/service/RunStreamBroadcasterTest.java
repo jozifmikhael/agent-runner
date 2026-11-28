@@ -1,6 +1,7 @@
 package dev.agentrunner.controlplane.run.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -8,14 +9,23 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import dev.agentrunner.controlplane.run.config.StreamProperties;
 import dev.agentrunner.controlplane.run.entity.Run;
@@ -23,6 +33,8 @@ import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 
+// Bounds a test that hangs on a blocked send, which would otherwise never fail.
+@Timeout(20)
 class RunStreamBroadcasterTest {
 
     private static final Duration TEST_TIMEOUT = Duration.ofSeconds(5);
@@ -34,8 +46,11 @@ class RunStreamBroadcasterTest {
             runEventRepository,
             new StreamProperties(Duration.ofMinutes(1), Duration.ofSeconds(15)));
 
+    private final CountDownLatch releaseBlockedSends = new CountDownLatch(1);
+
     @AfterEach
     void stopDispatcher() {
+        releaseBlockedSends.countDown();
         broadcaster.stopDispatching();
     }
 
@@ -96,10 +111,117 @@ class RunStreamBroadcasterTest {
         assertThat(broadcaster.emitterCount()).isEqualTo(1);
     }
 
+    // A servlet write to a client that never reads blocks, so one stuck client must not hold up
+    // the others.
+    @Test
+    void aClientWhoseSendBlocksDoesNotDelayDeliveryToAnotherClient() throws InterruptedException {
+        var run = aRun();
+        when(runRepository.findById(run.id())).thenReturn(Optional.of(run));
+        var stuck = new FakeEmitter(releaseBlockedSends);
+        var healthy = new FakeEmitter(null);
+        broadcaster.register(stuck);
+        broadcaster.register(healthy);
+        stuck.awaitSendStarted();
+
+        broadcaster.runChanged(run.id());
+
+        Awaitility.await()
+                .atMost(TEST_TIMEOUT)
+                .until(() -> healthy.hasReceived(run.id().toString()));
+    }
+
+    // The scheduler thread that sends keep-alives also runs the lease sweep, so it must never
+    // wait on a client.
+    @Test
+    void aClientWhoseSendBlocksDoesNotDelayAKeepAliveTick() throws InterruptedException {
+        var stuck = new FakeEmitter(releaseBlockedSends);
+        var healthy = new FakeEmitter(null);
+        broadcaster.register(stuck);
+        broadcaster.register(healthy);
+        stuck.awaitSendStarted();
+
+        assertTimeoutPreemptively(TEST_TIMEOUT, broadcaster::sendKeepAlive);
+
+        Awaitility.await()
+                .atMost(TEST_TIMEOUT)
+                .until(() -> healthy.hasReceived("keep-alive"));
+    }
+
+    @Test
+    void aClientWhoseOutboxOverflowsIsCompletedAndDroppedWhileOthersStay()
+            throws InterruptedException {
+        var stuck = new FakeEmitter(releaseBlockedSends);
+        var healthy = new FakeEmitter(null);
+        broadcaster.register(stuck);
+        broadcaster.register(healthy);
+        // Its first send is in flight and blocked, so its outbox is empty and then fills up.
+        stuck.awaitSendStarted();
+        for (var i = 0; i < RunStreamBroadcaster.CLIENT_BUFFER_EVENTS; i++) {
+            broadcaster.sendKeepAlive();
+        }
+        assertThat(stuck.isCompleted()).isFalse();
+
+        broadcaster.sendKeepAlive();
+
+        Awaitility.await()
+                .atMost(TEST_TIMEOUT)
+                .until(stuck::isCompleted);
+        assertThat(broadcaster.emitterCount()).isEqualTo(1);
+        assertThat(healthy.isCompleted()).isFalse();
+    }
+
     private Run aRun() {
         var now = Instant.now();
 
         return new Run(UUID.randomUUID(), "task", RunStatus.QUEUED, null, 0, null, null, null,
                 null, now, now);
+    }
+
+    // Blocks every send until the latch opens; a null latch never blocks.
+    private static final class FakeEmitter extends SseEmitter {
+
+        private final CountDownLatch release;
+        private final CountDownLatch sendStarted = new CountDownLatch(1);
+        private final List<String> sent = new CopyOnWriteArrayList<>();
+        private final AtomicBoolean completed = new AtomicBoolean();
+
+        FakeEmitter(final CountDownLatch release) {
+            this.release = release;
+        }
+
+        @Override
+        public void send(final SseEventBuilder builder) throws IOException {
+            sendStarted.countDown();
+            if (release != null) {
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(e);
+                }
+            }
+            sent.add(builder.build()
+                    .stream()
+                    .map((data) -> String.valueOf(data.getData()))
+                    .collect(Collectors.joining()));
+        }
+
+        @Override
+        public void complete() {
+            completed.set(true);
+        }
+
+        void awaitSendStarted() throws InterruptedException {
+            assertThat(sendStarted.await(TEST_TIMEOUT.toMillis(),
+                    TimeUnit.MILLISECONDS)).isTrue();
+        }
+
+        boolean hasReceived(final String text) {
+            return sent.stream().anyMatch((message) -> message.contains(text));
+        }
+
+        boolean isCompleted() {
+            return completed.get();
+        }
     }
 }

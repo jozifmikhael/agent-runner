@@ -3,9 +3,13 @@ package dev.agentrunner.controlplane.run.service;
 import java.io.IOException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,26 +31,35 @@ import jakarta.annotation.PreDestroy;
 
 /**
  * Owns the open {@code /runs/stream} connections and fans database change notifications out to
- * them. A notification carries only an id, so the row is read once here and sent to every client.
+ * them. A notification carries only an id, so the row is read once here and offered to every
+ * client.
  *
- * <p>Reads and sends run on one dispatcher thread, not the caller's: the caller is the
- * notification listener, which must keep polling, and a send can block on a slow client. A
- * failed send drops that emitter only. Nothing is replayed: a client that was disconnected, or
- * connected before a listener reconnect, misses what happened meanwhile and must re-fetch the
- * list.
+ * <p>Reads run on one dispatcher thread, not the caller's: the caller is the notification
+ * listener, which must keep polling. Writing to a client socket blocks for as long as the client
+ * does not read, so no shared thread (listener, dispatcher, the {@code @Scheduled} thread that
+ * also runs the lease sweep) ever does it. Each client has its own bounded outbox, drained by its
+ * own virtual thread; shared threads only {@code offer}, which never blocks. A client whose outbox
+ * is full is dropped and completed: {@code EventSource} reconnects. Nothing is replayed, so a
+ * client that was disconnected, or connected before a listener reconnect, misses what happened
+ * meanwhile and must re-fetch the list.
  */
 @Component
 public class RunStreamBroadcaster {
 
+    static final int CLIENT_BUFFER_EVENTS = 64;
+
     private static final String RUN_EVENT_NAME = "run";
     private static final String RUN_EVENT_APPENDED_EVENT_NAME = "run-event";
+    private static final String CONNECTED_COMMENT = "connected";
+    private static final String KEEP_ALIVE_COMMENT = "keep-alive";
 
     private static final Logger log = LoggerFactory.getLogger(RunStreamBroadcaster.class);
 
     private final RunRepository runRepository;
     private final RunEventRepository runEventRepository;
     private final StreamProperties streamProperties;
-    private final Set<SseEmitter> emitters = ConcurrentHashMap.newKeySet();
+    private final Set<Client> clients = ConcurrentHashMap.newKeySet();
+    private final AtomicLong clientIds = new AtomicLong();
     private final ExecutorService dispatcher = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("run-stream-dispatcher").daemon().factory());
 
@@ -59,14 +72,20 @@ public class RunStreamBroadcaster {
     }
 
     public SseEmitter register() {
-        var emitter = new SseEmitter(streamProperties.timeout().toMillis());
-        emitters.add(emitter);
-        emitter.onCompletion(() -> emitters.remove(emitter));
-        emitter.onTimeout(() -> emitters.remove(emitter));
-        emitter.onError((error) -> emitters.remove(emitter));
+        return register(new SseEmitter(streamProperties.timeout().toMillis()));
+    }
+
+    // Takes the emitter so tests can register one whose send blocks.
+    SseEmitter register(final SseEmitter emitter) {
+        var client = new Client(clientIds.incrementAndGet(), emitter);
+        clients.add(client);
+        emitter.onCompletion(() -> forget(client));
+        emitter.onTimeout(() -> forget(client));
+        emitter.onError((error) -> forget(client));
+        client.start();
         // Commits the response headers now: without a first write, a client would wait for the
         // first change or keep-alive before its connection counts as open.
-        send(emitter, SseEmitter.event().comment("connected"));
+        offer(client, comment(CONNECTED_COMMENT));
 
         return emitter;
     }
@@ -87,29 +106,30 @@ public class RunStreamBroadcaster {
     @Scheduled(fixedDelayString = "${agent-runner.stream.keep-alive-interval}",
             initialDelayString = "${agent-runner.stream.keep-alive-interval}")
     public void sendKeepAlive() {
-        emitters.forEach((emitter) -> send(emitter, SseEmitter.event().comment("keep-alive")));
+        offerToAll(comment(KEEP_ALIVE_COMMENT));
     }
 
     // Lets tests wait until a client is registered instead of sleeping and hoping.
     public int emitterCount() {
-        return emitters.size();
+        return clients.size();
     }
 
     // Spring's graceful shutdown waits for in-flight requests, and an open stream never ends on
     // its own, so the streams are ended when the context starts closing, before that wait.
     @EventListener(ContextClosedEvent.class)
     void completeStreams() {
-        emitters.forEach(SseEmitter::complete);
+        clients.forEach(this::dropAndComplete);
     }
 
     @PreDestroy
     void stopDispatching() {
         dispatcher.shutdownNow();
+        clients.forEach(Client::stop);
     }
 
     // With nobody connected the row read would be wasted, so skip it entirely.
     private void dispatch(final Runnable task) {
-        if (emitters.isEmpty()) {
+        if (clients.isEmpty()) {
             return;
         }
 
@@ -124,18 +144,81 @@ public class RunStreamBroadcaster {
     }
 
     private void broadcast(final String eventName, final Object payload) {
-        emitters.forEach((emitter) -> send(emitter,
-                SseEmitter.event().name(eventName).data(payload, MediaType.APPLICATION_JSON)));
+        offerToAll(() -> SseEmitter.event()
+                .name(eventName)
+                .data(payload, MediaType.APPLICATION_JSON));
     }
 
-    // The container reports a dead client as an IOException, and an emitter that already ended
-    // as an IllegalStateException; either way only this emitter is dropped.
-    private void send(final SseEmitter emitter, final SseEventBuilder event) {
-        try {
-            emitter.send(event);
-        } catch (IOException | IllegalStateException e) {
-            emitters.remove(emitter);
-            log.debug("Dropped a run stream client: {}", e.getMessage());
+    // A builder is single-use, so the outbox holds a supplier and each client's thread builds its
+    // own event.
+    private static Supplier<SseEventBuilder> comment(final String text) {
+        return () -> SseEmitter.event().comment(text);
+    }
+
+    private void offerToAll(final Supplier<SseEventBuilder> event) {
+        clients.forEach((client) -> offer(client, event));
+    }
+
+    private void offer(final Client client, final Supplier<SseEventBuilder> event) {
+        if (!client.outbox.offer(event)) {
+            log.warn("Run stream client {} fell {} events behind, dropping it", client.id,
+                    CLIENT_BUFFER_EVENTS);
+            dropAndComplete(client);
+        }
+    }
+
+    private boolean forget(final Client client) {
+        var wasRegistered = clients.remove(client);
+        client.stop();
+
+        return wasRegistered;
+    }
+
+    // Completing takes the emitter's write lock, which a sender stuck on a socket holds, so it is
+    // done off the calling thread.
+    private void dropAndComplete(final Client client) {
+        if (forget(client)) {
+            Thread.startVirtualThread(client.emitter::complete);
+        }
+    }
+
+    private final class Client {
+
+        private final long id;
+        private final SseEmitter emitter;
+        private final BlockingQueue<Supplier<SseEventBuilder>> outbox = new ArrayBlockingQueue<>(
+                CLIENT_BUFFER_EVENTS);
+        private final Thread sender;
+
+        Client(final long id, final SseEmitter emitter) {
+            this.id = id;
+            this.emitter = emitter;
+            this.sender = Thread.ofVirtual()
+                    .name("run-stream-client-" + id)
+                    .unstarted(this::drain);
+        }
+
+        void start() {
+            sender.start();
+        }
+
+        void stop() {
+            sender.interrupt();
+        }
+
+        // The container reports a dead client as an IOException, and an emitter that already
+        // ended as an IllegalStateException; either way only this client is dropped.
+        private void drain() {
+            try {
+                while (true) {
+                    emitter.send(outbox.take().get());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | IllegalStateException e) {
+                clients.remove(this);
+                log.debug("Dropped run stream client {}: {}", id, e.getMessage());
+            }
         }
     }
 }
