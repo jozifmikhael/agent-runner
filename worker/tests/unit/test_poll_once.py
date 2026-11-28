@@ -27,6 +27,24 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
 
 
 @responses.activate
+def test_poll_once_backs_off_on_read_timeout(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    no_sleep: list[float],
+) -> None:
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/claims",
+        body=requests.ReadTimeout("read timed out"),
+    )
+
+    worker.poll_once(session, base_url, worker_id)
+
+    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+
+
+@responses.activate
 def test_poll_once_sleeps_the_retry_after_on_no_work(
     session: requests.Session,
     base_url: str,

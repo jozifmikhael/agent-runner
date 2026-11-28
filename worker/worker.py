@@ -239,7 +239,7 @@ def process_run(
 def poll_once(session: requests.Session, base_url: str, worker_id: str) -> None:
     try:
         claim = claim_run(session, base_url, worker_id)
-    except requests.ConnectionError:
+    except (requests.ConnectionError, requests.Timeout):
         # Treated as an empty poll, so the worker survives a control plane restart.
         log.warning("control plane unreachable at %s", base_url)
         time.sleep(POLL_INTERVAL_SECONDS)
