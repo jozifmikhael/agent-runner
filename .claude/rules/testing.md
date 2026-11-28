@@ -1,0 +1,51 @@
+---
+paths:
+  - "control-plane/src/test/**"
+  - "control-plane/src/integrationTest/**"
+  - "worker/tests/**"
+  - "dashboard/src/**/*.test.*"
+  - "dashboard/e2e/**"
+---
+
+# Testing conventions
+
+## Layers, defined by what is real
+
+| Layer | What is real | Proves | Where | Command |
+|---|---|---|---|---|
+| Unit | Only our code; no Docker, no network | Decisions and branches | `control-plane/src/test`, `worker/tests/unit` | `./gradlew test`, `pytest` |
+| Slice | Spring MVC + our advice; service mocked | Status mapping, validation, error bodies | `control-plane/src/test` (`@WebMvcTest`) | `./gradlew test` |
+| Integration | Our code plus **one** real dependency (Postgres via Testcontainers) | SQL, concurrency, wiring, serialization | `control-plane/src/integrationTest` (`*IT`) | `./gradlew integrationTest` |
+
+`./gradlew check` runs both Gradle suites; CI runs it on every PR.
+
+## Rules
+
+1. Test at the **lowest layer that can catch the bug**. Every bug fix starts with a failing test there.
+2. Assert **behaviour through the public interface**, not which internal methods were called.
+3. **Mock only at the edge** of the unit under test. Never replace Postgres with H2 or another fake
+   database — the claim depends on Postgres locking semantics.
+4. **Independent:** each test creates its own data; integration tests truncate the tables they use
+   before each test; no order dependence; no shared mutable state.
+5. **Deterministic:** never sleep and hope. Wait on a condition with a timeout; patch sleeps out of
+   unit tests (`monkeypatch` in Python).
+6. **Names state the behaviour** (`completingTwiceReturnsConflict`, `test_claim_returns_none_on_204`);
+   arrange / act / assert visibly separate.
+7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
+   proven by breaking the code once on purpose; the PR body names the break.
+8. Integration test classes end in `IT` and import the one shared container configuration; never
+   start a second Postgres container per class.
+
+## Tools
+
+- Java: JUnit 5, AssertJ, Mockito (`mock`, `when`), `@WebMvcTest` + `@MockitoBean` + `MockMvcTester`
+  for slices, `@SpringBootTest(webEnvironment = RANDOM_PORT)` + `RestTestClient` for HTTP-level ITs.
+  Spring Boot 4 moved slice annotations to `org.springframework.boot.webmvc.test.autoconfigure`;
+  `@MockBean` and `TestRestTemplate` are gone.
+- Testcontainers 2.x (from the Boot 4 BOM): modules are `org.testcontainers:testcontainers-<name>`
+  and the Postgres class is `org.testcontainers.postgresql.PostgreSQLContainer` (not generic). The old
+  `org.testcontainers.containers.PostgreSQLContainer` is deprecated.
+- The shared container is a static singleton started once per JVM, so ITs with different
+  `@SpringBootTest` settings (and therefore different cached contexts) still share one Postgres.
+- Python: pytest, `responses` (fake the control plane at the transport layer so the request code
+  really runs), `caplog`, `monkeypatch`.

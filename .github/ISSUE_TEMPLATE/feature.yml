@@ -1,0 +1,24 @@
+name: Feature
+description: Propose a new feature or capability
+title: "Feature: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    attributes:
+      label: Scope
+      description: What is this feature? One or two sentences.
+      placeholder: |
+        Example: Add a dashboard endpoint that lists all active runs with their current stage.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Done when
+      description: Acceptance criteria—what does "done" look like?
+      placeholder: |
+        Example:
+        - [ ] Dashboard accessible at `/dashboard`
+        - [ ] Shows agent ID, run ID, current stage, start time
+        - [ ] Updates every 2 seconds
+    validations:
+      required: true

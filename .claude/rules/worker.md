@@ -1,0 +1,71 @@
+---
+paths:
+  - "worker/**"
+---
+
+# Worker conventions
+
+Examples below are excerpts from `worker/worker.py`.
+
+- **Keep the worker dumb until milestone 5.** It exists to prove the coordination logic; stages are
+  fake until real LLM calls arrive.
+- **HTTP only.** The worker talks to the control plane's `/api/v1/workers/{workerId}/...`
+  endpoints and nothing else — never the database, never another worker.
+- **One loop iteration lives in `poll_once`**; `run_loop` is only `while True: poll_once(...)`, so
+  every loop decision is a plain, unit-testable function call.
+- **One function per endpoint**, taking the shared `requests.Session`, `base_url`, and
+  `worker_id` explicitly (no globals). Every request carries `timeout=REQUEST_TIMEOUT_SECONDS`.
+- **Map status codes deliberately before `raise_for_status()`.** `204` from a claim means no work;
+  `409` means this worker no longer holds the run, so raise `RunLostError` and stop work on that
+  run — do not retry the same request:
+
+  ```python
+  if response.status_code == 409:
+      raise RunLostError(
+          f"Post run event failed, run {run_id} is not owned by {worker_id}"
+      )
+  response.raise_for_status()
+  ```
+
+- Type hints on every signature, using built-in generics and `|` unions:
+
+  ```python
+  def claim_run(
+      session: requests.Session, base_url: str, worker_id: str
+  ) -> dict[str, Any] | None:
+  ```
+
+- Docstrings (the Python equivalent of Javadoc) follow the comment rule in `CLAUDE.md`: only on
+  complex functions, explaining *why* — the constraint, race, or decision behind the code. Never
+  add one to a simple function whose name and signature say it all. Format per PEP 257: triple
+  double quotes, a one-line summary ending in a period, and a blank line before any detail.
+  Inline `#` comments follow the same rule: only for a non-obvious *why*.
+
+  Redundant — restates the name and signature, so leave it out:
+
+  ```python
+  def complete_run(...) -> None:
+      """Update run status to succeeded/failed."""
+  ```
+
+  The tone to match — says what the code cannot:
+
+  ```python
+  class RunLostError(Exception):
+      """Raised on 409: the control plane no longer counts this worker as the holder.
+
+      Not retried, because the run is already finished or held by another worker; retrying
+      cannot win it back.
+      """
+  ```
+
+  An inline comment in the same tone (illustrative):
+
+  ```python
+  # 204 is the normal idle case, not an error, so check it before raise_for_status().
+  if response.status_code == 204:
+      return None
+  ```
+
+- Runtime dependencies are pinned in `requirements.txt`; test and lint tools in
+  `requirements-dev.txt`, which includes it. Install both inside `worker/.venv`.

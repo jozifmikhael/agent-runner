@@ -1,0 +1,29 @@
+name: Decision
+description: Propose a decision or evaluate options
+title: "Decision: "
+labels: ["decision"]
+body:
+  - type: textarea
+    attributes:
+      label: Question
+      description: What needs to be decided?
+      placeholder: |
+        Example: Should the worker retry failed stages immediately, or should it requeue and wait?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Options
+      description: What are the choices? List pros and cons for each.
+      placeholder: |
+        Example:
+        - **Immediate retry**: Fast for transient failures, but could hammer the network if the failure is persistent.
+        - **Requeue**: Distributes load across multiple workers, but adds latency if the error is transient.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Decision
+      description: Which option was chosen and why?
+      placeholder: |
+        Example: Chosen requeue because transient failures are rare in practice, and distributing load is more important for a production system.

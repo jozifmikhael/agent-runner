@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /control-plane
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
+  - package-ecosystem: pip
+    directory: /worker
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
