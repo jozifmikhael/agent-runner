@@ -127,8 +127,8 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 
 Each one exists because the previous one broke. Do not build ahead.
 
-1. Control plane + worker + atomic claim, with the API conventions — *current*
-2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run)
+1. Control plane + worker + atomic claim, with the API conventions — *done*
+2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run) — *current*
 3. A real queue (triggered by: polling feels wasteful)
 4. Dashboard with live updates (triggered by: cannot see what is happening)
 5. Real LLM calls in the worker (triggered by: fake stages get boring)

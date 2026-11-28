@@ -32,9 +32,13 @@ paths:
 6. **Names state the behaviour** (`completingTwiceReturnsConflict`, `test_claim_returns_none_on_204`);
    arrange / act / assert visibly separate.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
-   proven by breaking the code once on purpose; the PR body names the break.
+   proven by breaking the code once on purpose. The PR body carries a table with one row per new or
+   changed test: `test | break | observed failure` (the assertion message or status you saw).
 8. Integration test classes end in `IT` and import the one shared container configuration; never
    start a second Postgres container per class.
+9. Integration-test settings (short leases, fast sweeps) go in
+   `control-plane/src/integrationTest/resources/config/application.yaml`, which Spring layers over the
+   main `application.yaml`. Never copy the main file into a test resource folder.
 
 ## Tools
 
