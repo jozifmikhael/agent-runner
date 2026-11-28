@@ -1,0 +1,77 @@
+package dev.agentrunner.controlplane.run.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+
+import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
+import dev.agentrunner.controlplane.run.service.RunService;
+
+@WebMvcTest(WorkerController.class)
+class WorkerControllerTest {
+
+    private static final String WORKER_ID = "worker-1";
+    private static final UUID RUN_ID = UUID.randomUUID();
+
+    @Autowired
+    private MockMvcTester mvc;
+
+    @MockitoBean
+    private RunService runService;
+
+    @Test
+    void invalidWorkerIdInPathReturnsBadRequestWithErrors() {
+        assertThat(mvc.post().uri("/api/v1/workers/{workerId}/claims", "bad worker!"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("workerId");
+    }
+
+    @Test
+    void completionWithAnInvalidStatusReturnsBadRequest() {
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"queued\"}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void completingARunNotHeldByTheWorkerReturnsConflict() {
+        when(runService.complete(RUN_ID, WORKER_ID, CompletionStatus.SUCCEEDED))
+                .thenThrow(new RunNotHeldException(RUN_ID, WORKER_ID));
+
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"succeeded\"}"))
+                .hasStatus(HttpStatus.CONFLICT)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void unexpectedExceptionReturnsServerErrorWithNoExceptionDetails() {
+        when(runService.claimNext(WORKER_ID))
+                .thenThrow(new RuntimeException("jdbc:postgresql://secret-host/agent_runner"));
+
+        assertThat(mvc.post().uri("/api/v1/workers/{workerId}/claims", WORKER_ID))
+                .hasStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyText()
+                .doesNotContain("RuntimeException")
+                .doesNotContain("secret-host");
+    }
+}
