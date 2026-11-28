@@ -54,7 +54,7 @@ def claimed_run(
     """
     run_id = submit_run(session, base_url)
     for _ in range(MAX_CLAIMS_PER_RUN):
-        run = worker.claim_run(session, base_url, worker_id)
+        run = worker.claim_run(session, base_url, worker_id).run
         assert run is not None, f"queue empty before run {run_id} was claimed"
         if run["id"] == run_id:
             return run

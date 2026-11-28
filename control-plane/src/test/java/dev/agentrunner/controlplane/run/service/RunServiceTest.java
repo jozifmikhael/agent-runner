@@ -2,6 +2,10 @@ package dev.agentrunner.controlplane.run.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -13,14 +17,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
+import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
+import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
@@ -36,6 +43,10 @@ class RunServiceTest {
     private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
     private static final String IDEMPOTENCY_KEY = "retry-key-1";
     private static final String TASK = "do the thing";
+    private static final int MAX_QUEUE_DEPTH = 5;
+    private static final Duration QUEUE_RETRY_AFTER = Duration.ofSeconds(7);
+    private static final Duration SHORT_WAIT = Duration.ofMillis(100);
+    private static final Duration LONG_WAIT = Duration.ofSeconds(30);
 
     @Mock
     private RunRepository runRepository;
@@ -45,6 +56,13 @@ class RunServiceTest {
 
     @Mock
     private LeaseProperties leaseProperties;
+
+    @Spy
+    private QueueProperties queueProperties = new QueueProperties(MAX_QUEUE_DEPTH,
+            QUEUE_RETRY_AFTER);
+
+    @Spy
+    private ClaimSignal claimSignal = new ClaimSignal();
 
     @InjectMocks
     private RunService runService;
@@ -92,12 +110,60 @@ class RunServiceTest {
     }
 
     @Test
-    void claimNextPassesThroughAnEmptyResultWhenNothingIsQueued() {
+    void claimNextWithNoWaitReturnsEmptyAfterOneAttemptWhenNothingIsQueued() {
         when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
         when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
                 .thenReturn(Optional.empty());
 
-        assertThat(runService.claimNext(WORKER_ID)).isEmpty();
+        assertThat(runService.claimNext(WORKER_ID, Duration.ZERO)).isEmpty();
+        verify(runRepository, times(1)).claimNext(WORKER_ID, LEASE_DURATION.toMillis());
+    }
+
+    @Test
+    void claimNextReturnsEmptyOnceTheWaitElapsesWithNoSignal() {
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.empty());
+
+        var startedAt = System.nanoTime();
+        var claimed = runService.claimNext(WORKER_ID, SHORT_WAIT);
+
+        assertThat(claimed).isEmpty();
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt))
+                .isGreaterThanOrEqualTo(SHORT_WAIT);
+    }
+
+    @Test
+    void claimNextTriesAgainWhenSignalledAndReturnsTheRunWithoutWaitingOutTheDeadline() {
+        var run = aRun();
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
+                .thenAnswer((invocation) -> {
+                    claimSignal.signal();
+                    return Optional.empty();
+                })
+                .thenReturn(Optional.of(run));
+
+        var startedAt = System.nanoTime();
+        var claimed = runService.claimNext(WORKER_ID, LONG_WAIT);
+
+        assertThat(claimed).contains(run);
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(LONG_WAIT);
+    }
+
+    @Test
+    void claimNextStopsWaitingWhenInterrupted() {
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.empty());
+        Thread.currentThread().interrupt();
+
+        try {
+            assertThat(runService.claimNext(WORKER_ID, LONG_WAIT)).isEmpty();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test
@@ -120,6 +186,27 @@ class RunServiceTest {
 
         assertThatThrownBy(() -> runService.heartbeat(RUN_ID, WORKER_ID, ATTEMPT))
                 .isInstanceOf(RunNotHeldException.class);
+    }
+
+    @Test
+    void createRunAtMaxQueueDepthThrowsQueueFullExceptionAndInsertsNothing() {
+        when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH);
+
+        assertThatThrownBy(() -> runService.createRun(TASK, null))
+                .isInstanceOfSatisfying(QueueFullException.class,
+                        (exception) -> assertThat(exception.retryAfter())
+                                .isEqualTo(QUEUE_RETRY_AFTER));
+        verify(runRepository, never()).createRun(anyString());
+        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void createRunJustBelowMaxQueueDepthInsertsTheRun() {
+        var run = aRun();
+        when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH - 1);
+        when(runRepository.createRun(TASK)).thenReturn(run);
+
+        assertThat(runService.createRun(TASK, null).run()).isEqualTo(run);
     }
 
     @Test
@@ -150,8 +237,6 @@ class RunServiceTest {
     void createRunReplayedWithTheSameKeyAndTaskReturnsTheExistingRunUncreated() {
         var existingRun = aRun();
         var requestHash = RequestHash.sha256Hex(TASK);
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
-                .thenReturn(Optional.empty());
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
 
@@ -159,16 +244,68 @@ class RunServiceTest {
 
         assertThat(submission.created()).isFalse();
         assertThat(submission.run()).isEqualTo(existingRun);
+        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
     }
 
     @Test
-    void createRunWithTheSameKeyButADifferentTaskThrowsIdempotencyKeyConflictException() {
+    void createRunReplaysAnExistingKeyEvenWhenTheQueueIsFull() {
+        var existingRun = aRun();
         var requestHash = RequestHash.sha256Hex(TASK);
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
+
+        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(submission.run()).isEqualTo(existingRun);
+        verify(runRepository, never()).countQueued();
+    }
+
+    @Test
+    void createRunWithAnExistingKeyAndADifferentTaskConflictsEvenWhenTheQueueIsFull() {
         var differentHash = RequestHash.sha256Hex("a different task");
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
-                .thenReturn(Optional.empty());
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
+
+        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+                .isInstanceOf(IdempotencyKeyConflictException.class);
+        verify(runRepository, never()).countQueued();
+    }
+
+    @Test
+    void createRunWithANewKeyIsRefusedWhenTheQueueIsFull() {
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH);
+
+        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+                .isInstanceOf(QueueFullException.class);
+        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void createRunThatLosesTheInsertRaceReplaysTheWinner() {
+        var winner = aRun();
+        var requestHash = RequestHash.sha256Hex(TASK);
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ExistingRun(winner, requestHash)));
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.empty());
+
+        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(submission.created()).isFalse();
+        assertThat(submission.run()).isEqualTo(winner);
+    }
+
+    @Test
+    void createRunThatLosesTheInsertRaceToADifferentTaskConflicts() {
+        var requestHash = RequestHash.sha256Hex(TASK);
+        var differentHash = RequestHash.sha256Hex("a different task");
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
                 .isInstanceOf(IdempotencyKeyConflictException.class);

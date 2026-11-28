@@ -32,7 +32,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.flywaydb:flyway-database-postgresql")
-	runtimeOnly("org.postgresql:postgresql")
+	// implementation, not runtimeOnly: RunQueueListener uses PGConnection.getNotifications.
+	implementation("org.postgresql:postgresql")
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	sharedTestDependencies.forEach { testImplementation(it) }
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")

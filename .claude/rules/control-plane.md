@@ -62,6 +62,10 @@ excerpts from the codebase; the named file is the reference to copy from.
   Never return stack traces, SQL, or exception text from outside our own exceptions. Use
   `HttpStatus.UNPROCESSABLE_CONTENT` for `422` (`UNPROCESSABLE_ENTITY` is deprecated in Spring 7).
 - The claim is `POST`, never `PUT`: it is not idempotent.
+- **New work is signalled in one place:** the `trg_runs_notify_queued` trigger (V8) runs
+  `pg_notify` whenever a row becomes `QUEUED` (submit or requeue). Never notify from application code.
+  `RunQueueListener` turns notifications into a `ClaimSignal` that wakes long-polling claims; a
+  notification is a hint, so a lost one costs latency, never correctness.
 - **Log ids, not payloads.**
 
 ## SQL and state

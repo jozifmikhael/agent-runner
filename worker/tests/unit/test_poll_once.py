@@ -27,7 +27,25 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
 
 
 @responses.activate
-def test_poll_once_backs_off_on_no_work(
+def test_poll_once_backs_off_on_read_timeout(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    no_sleep: list[float],
+) -> None:
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/claims",
+        body=requests.ReadTimeout("read timed out"),
+    )
+
+    worker.poll_once(session, base_url, worker_id)
+
+    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+
+
+@responses.activate
+def test_poll_once_sleeps_the_retry_after_on_no_work(
     session: requests.Session,
     base_url: str,
     worker_id: str,
@@ -37,11 +55,33 @@ def test_poll_once_backs_off_on_no_work(
         responses.POST,
         f"{base_url}/api/v1/workers/{worker_id}/claims",
         status=204,
+        headers={"Retry-After": "3"},
     )
 
     worker.poll_once(session, base_url, worker_id)
 
-    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+    assert no_sleep == [3]
+
+
+@responses.activate
+def test_poll_once_does_not_sleep_after_a_full_long_poll(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    readings = iter((0.0, float(worker.CLAIM_WAIT_SECONDS)))
+    monkeypatch.setattr("worker.time.monotonic", lambda: next(readings))
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/claims",
+        status=204,
+    )
+
+    worker.poll_once(session, base_url, worker_id)
+
+    assert no_sleep == []
 
 
 @responses.activate

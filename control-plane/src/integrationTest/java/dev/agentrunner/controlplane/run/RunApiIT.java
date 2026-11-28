@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
+import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
 import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
@@ -23,6 +24,7 @@ import dev.agentrunner.controlplane.run.dto.RunRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.RunStage;
+import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -39,6 +41,12 @@ class RunApiIT {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @Autowired
+    private RunRepository runRepository;
+
+    @Autowired
+    private QueueProperties queueProperties;
 
     @BeforeEach
     void truncateRuns() {
@@ -183,6 +191,82 @@ class RunApiIT {
 
         submitWithIdempotencyKey("do a different thing", idempotencyKey)
                 .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+    }
+
+    @Test
+    void submittingWhenTheQueueIsAtMaxDepthReturnsServiceUnavailableWithRetryAfter() {
+        for (var i = 0; i < queueProperties.maxDepth(); i++) {
+            runRepository.createRun("queued-" + i);
+        }
+
+        restTestClient.post()
+                .uri("/api/v1/runs")
+                .body(new RunRequest("one too many"))
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                .expectHeader().valueEquals("Retry-After", "5");
+
+        assertThat(countRuns()).isEqualTo(queueProperties.maxDepth());
+    }
+
+    @Test
+    void retryingAnExistingIdempotencyKeyReplaysTheRunEvenWhenTheQueueIsFull() {
+        var idempotencyKey = "retry-key-full";
+        var first = submitWithIdempotencyKey("do the thing", idempotencyKey)
+                .expectStatus().isCreated()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+        fillQueueToMaxDepth();
+
+        var replayed = submitWithIdempotencyKey("do the thing", idempotencyKey)
+                .expectStatus().isOk()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(replayed.id()).isEqualTo(first.id());
+    }
+
+    @Test
+    void reusingAnIdempotencyKeyForADifferentTaskReturnsUnprocessableEntityEvenWhenTheQueueIsFull() {
+        var idempotencyKey = "retry-key-full-conflict";
+        submitWithIdempotencyKey("do the thing", idempotencyKey).expectStatus().isCreated();
+        fillQueueToMaxDepth();
+
+        submitWithIdempotencyKey("do a different thing", idempotencyKey)
+                .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+    }
+
+    @Test
+    void aNewIdempotencyKeyIsRefusedWhenTheQueueIsFull() {
+        fillQueueToMaxDepth();
+
+        submitWithIdempotencyKey("do the thing", "brand-new-key")
+                .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    private void fillQueueToMaxDepth() {
+        var queued = countRuns();
+        for (var i = queued; i < queueProperties.maxDepth(); i++) {
+            runRepository.createRun("queued-" + i);
+        }
+    }
+
+    @Test
+    void claimingARunMakesRoomForAnotherSubmission() {
+        for (var i = 0; i < queueProperties.maxDepth(); i++) {
+            runRepository.createRun("queued-" + i);
+        }
+        claimTheOnlyQueuedRun();
+
+        createRun("fits now");
+    }
+
+    private long countRuns() {
+        return jdbcClient.sql("SELECT count(*) FROM runs")
+                .query(Long.class)
+                .single();
     }
 
     private ResponseSpec submitWithIdempotencyKey(final String task, final String idempotencyKey) {

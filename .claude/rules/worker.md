@@ -44,6 +44,9 @@ Examples below are excerpts from `worker/worker.py`.
   `ReadTimeout` is not a `ConnectionError`) and the `HTTPError` from `raise_for_status()`. Give up
   only when no renewal has succeeded for a full lease, measured on `time.monotonic()` from the
   **last successful renewal**, with the lease length read from the claim response.
+- **Values from responses that steer control flow are untrusted** (`Retry-After`, lease times).
+  Parse each in one function that bounds its length, rejects anything malformed as `None`, and
+  clamps the result (`_parse_retry_after`). No path may sleep zero after a fast empty response.
 - Type hints on every signature, using built-in generics and `|` unions:
 
   ```python
