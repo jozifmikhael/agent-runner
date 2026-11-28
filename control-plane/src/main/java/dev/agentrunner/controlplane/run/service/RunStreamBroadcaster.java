@@ -182,10 +182,18 @@ public class RunStreamBroadcaster {
     }
 
     // Completing takes the emitter's write lock, which a sender stuck on a socket holds, so it is
-    // done off the calling thread.
+    // done off the calling thread. The emitter may already have ended, which the container reports
+    // as an IllegalStateException on this bare thread, so it is caught by name.
     private void dropAndComplete(final Client client) {
         if (forget(client)) {
-            Thread.startVirtualThread(client.emitter::complete);
+            Thread.startVirtualThread(() -> {
+                try {
+                    client.emitter.complete();
+                } catch (IllegalStateException e) {
+                    log.debug("Run stream client {} had already ended: {}", client.id,
+                            e.getMessage());
+                }
+            });
         }
     }
 
@@ -213,20 +221,28 @@ public class RunStreamBroadcaster {
             sender.interrupt();
         }
 
-        // The container reports a dead client as an IOException, and an emitter that already
-        // ended as an IllegalStateException; whatever ends the sender, only this client is dropped
-        // and completed, so it is never left registered with nobody draining its outbox.
+        // The container reports a dead client as an IOException and has then already started
+        // ending the stream itself; completing it as well races that and Tomcat throws, so on an
+        // IOException the client is only forgotten. Any other exit is unknown to the container, so
+        // the stream is completed here, and only this client is dropped, so it is never left
+        // registered with nobody draining its outbox. The sender holds no emitter lock here.
         private void drain() {
+            var containerSawFailure = false;
             try {
                 while (true) {
                     emitter.send(outbox.take().get());
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-            } catch (IOException | IllegalStateException e) {
+            } catch (IOException e) {
+                containerSawFailure = true;
+                log.debug("Dropped run stream client {}: {}", id, e.getMessage());
+            } catch (IllegalStateException e) {
                 log.debug("Dropped run stream client {}: {}", id, e.getMessage());
             } finally {
-                dropAndComplete(this);
+                if (forget(this) && !containerSawFailure) {
+                    emitter.complete();
+                }
             }
         }
     }

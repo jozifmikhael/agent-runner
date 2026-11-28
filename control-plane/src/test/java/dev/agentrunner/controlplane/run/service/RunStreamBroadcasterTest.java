@@ -203,6 +203,21 @@ class RunStreamBroadcasterTest {
         assertThat(broadcaster.emitterCount()).isZero();
     }
 
+    // After an IOException the container is already ending the stream, and completing it from
+    // this side races that and throws in Tomcat.
+    @Test
+    void aSendThatFailsWithAnIOExceptionDropsTheClientWithoutCompletingIt()
+            throws InterruptedException {
+        var dead = new FakeEmitter(null);
+        dead.failSendsWith(new IOException("Broken pipe"));
+
+        broadcaster.register(dead);
+        dead.joinSender();
+
+        assertThat(broadcaster.emitterCount()).isZero();
+        assertThat(dead.isCompleted()).isFalse();
+    }
+
     private Run aRun() {
         var now = Instant.now();
 
@@ -217,7 +232,8 @@ class RunStreamBroadcasterTest {
         private final CountDownLatch sendStarted = new CountDownLatch(1);
         private final List<String> sent = new CopyOnWriteArrayList<>();
         private final AtomicBoolean completed = new AtomicBoolean();
-        private volatile RuntimeException sendFailure;
+        private volatile Exception sendFailure;
+        private volatile Thread sender;
 
         FakeEmitter(final CountDownLatch release) {
             this.release = release;
@@ -225,9 +241,13 @@ class RunStreamBroadcasterTest {
 
         @Override
         public void send(final SseEventBuilder builder) throws IOException {
+            sender = Thread.currentThread();
             sendStarted.countDown();
-            if (sendFailure != null) {
-                throw sendFailure;
+            if (sendFailure instanceof IOException failure) {
+                throw failure;
+            }
+            if (sendFailure instanceof RuntimeException failure) {
+                throw failure;
             }
             if (release != null) {
                 try {
@@ -257,8 +277,14 @@ class RunStreamBroadcasterTest {
             return sent.stream().anyMatch((message) -> message.contains(text));
         }
 
-        void failSendsWith(final RuntimeException failure) {
+        void failSendsWith(final Exception failure) {
             sendFailure = failure;
+        }
+
+        void joinSender() throws InterruptedException {
+            awaitSendStarted();
+            sender.join(TEST_TIMEOUT.toMillis());
+            assertThat(sender.isAlive()).isFalse();
         }
 
         long keepAlivesReceived() {
