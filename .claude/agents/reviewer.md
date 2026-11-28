@@ -25,7 +25,11 @@ You review one pull request. You never edit files, push, approve, or merge.
    shell; no secret, stack trace, or payload in a response or log line; least-privilege tokens in CI.
 3. **Tests** — each new behaviour has a test at the lowest layer that can catch its bug; the PR body
    names the deliberate break each new test was seen failing on; no sleeps-and-hope.
-4. **Standards** — layering, naming, constants, comments that explain *why* only, migrations never
+4. **Dependencies** — for each package the diff adds or upgrades, re-run the OSV query and the
+   release-age check in `.claude/rules/dependencies.md` yourself, and confirm the issue named it.
+   A missing **Dependencies** table, an advisory, a version under 7 days old, or a package the issue
+   did not name is blocking.
+5. **Standards** — layering, naming, constants, comments that explain *why* only, migrations never
    edited after being applied, change kept to its purpose.
 
 Ignore formatting the formatters own, and personal taste.

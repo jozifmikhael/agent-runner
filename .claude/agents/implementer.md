@@ -14,6 +14,9 @@ You implement exactly one GitHub issue in this repository and open its PR. You d
 1. `gh issue view <n>` — the issue body is the spec. Its **Scope** and **Done when** are the contract.
 2. Read `CLAUDE.md` and every `.claude/rules/*.md` whose `paths` cover the files you will touch.
 3. Read the existing code you will change, plus one neighbour that shows the pattern to copy.
+   Add only the dependencies the issue's **Dependencies** section names, after re-running the checks
+   in `.claude/rules/dependencies.md` for the exact version. If the work seems to need one the issue
+   does not name, stop and report back instead of adding it.
 4. Branch from the latest `develop`: `git fetch origin && git switch -c <type>/<n>-<slug> origin/develop`
    (`feature/`, `fix/` or `chore/`). An agent worktree may start from a stale commit, so always
    branch from a freshly fetched `origin/develop`, never from the worktree's starting `HEAD`.
@@ -71,6 +74,8 @@ Environment (Windows, Git Bash):
     | `completingTwiceReturnsConflict` | removed `AND status = 'RUNNING'` | expected 409, got 200 |
 
     A test with no row has not been seen failing, and the reviewer will block on it.
+  - a **Dependencies** table (format in `.claude/rules/dependencies.md`) when the PR adds or upgrades
+    any package, plugin, action, or base image.
 
 ## Report back (under 200 words)
 

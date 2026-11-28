@@ -71,6 +71,16 @@ What clean, DRY, and SOLID mean in this repo, concretely:
 - **Log ids, not payloads.**
 - **Keep a change to its purpose.** No drive-by refactors or reformatting of unrelated code.
 
+## Dependencies and spending
+
+- **Every new or upgraded dependency is vetted** against `.claude/rules/dependencies.md`: is it
+  needed, is this exact version safe today, and what it brings with it. The issue names it and the
+  PR records the checks. CI's Dependency Review and Dependabot's 7-day cooldown back that up.
+- **The only paid service is the Claude subscription.** No agent creates, stores, or asks for an API
+  key (Anthropic or other). It signs up for no service, adds no paid GitHub feature (larger runners,
+  Codespaces, paid Marketplace apps), and uses no runner but `ubuntu-latest`. CI and agents use the
+  worker's fake model. A live call to a paid API is run by a person, by hand.
+
 ## Settled decisions
 
 Do not re-litigate these without a reason that did not exist when they were made.
@@ -101,7 +111,7 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 
 | Agent | Model / effort | Use for |
 |---|---|---|
-| `coordinator` | Sonnet, medium, cloud scheduled task | One step per run from the GitHub board: plan, implement, review, merge, release |
+| `coordinator` | Sonnet, medium, cloud scheduled task | Works the GitHub board action by action until a usage budget or an empty board: plan, implement, review, merge, release |
 | `planner` | Opus, high, read-only on code | Researches a milestone and writes its issues to the feature template |
 | `implementer` | Sonnet, medium, own worktree | One issue with a written spec, end to end to an open PR |
 | `reviewer` | Opus, high, read-only | Every PR before merge; posts findings as a PR comment |
