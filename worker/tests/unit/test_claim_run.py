@@ -1,3 +1,6 @@
+import itertools
+from collections.abc import Callable
+
 import pytest
 import requests
 import responses
@@ -5,14 +8,22 @@ import responses
 import worker
 
 SLOW_204_SECONDS = worker.CLAIM_WAIT_SECONDS
+FAST_204_SECONDS = worker.MIN_LONG_POLL_SECONDS - 1
+MALFORMED_RETRY_AFTER = (
+    "1.5",
+    "Wed, 21 Oct 2026 07:28:00 GMT",
+    "",
+    "-5",
+    "9" * 5000,
+)
 
 
 @pytest.fixture
-def claim_takes(monkeypatch: pytest.MonkeyPatch):
+def claim_takes(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
     """Makes the next claim look like it took `seconds`, without actually waiting."""
 
     def set_duration(seconds: float) -> None:
-        readings = iter((0.0, seconds))
+        readings = itertools.chain((0.0,), itertools.repeat(seconds))
         monkeypatch.setattr("worker.time.monotonic", lambda: next(readings))
 
     return set_duration
@@ -20,7 +31,10 @@ def claim_takes(monkeypatch: pytest.MonkeyPatch):
 
 @responses.activate
 def test_claim_returns_no_run_on_204(
-    session: requests.Session, base_url: str, worker_id: str, claim_takes
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
 ) -> None:
     claim_takes(SLOW_204_SECONDS)
     responses.add(
@@ -55,7 +69,10 @@ def test_claim_sends_wait_seconds_and_a_read_timeout_longer_than_it(
 
 @responses.activate
 def test_claim_204_with_retry_after_asks_to_wait_that_long(
-    session: requests.Session, base_url: str, worker_id: str, claim_takes
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
 ) -> None:
     claim_takes(SLOW_204_SECONDS)
     responses.add(
@@ -72,7 +89,10 @@ def test_claim_204_with_retry_after_asks_to_wait_that_long(
 
 @responses.activate
 def test_claim_204_without_retry_after_after_a_full_wait_claims_again_at_once(
-    session: requests.Session, base_url: str, worker_id: str, claim_takes
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
 ) -> None:
     claim_takes(SLOW_204_SECONDS)
     responses.add(
@@ -88,7 +108,10 @@ def test_claim_204_without_retry_after_after_a_full_wait_claims_again_at_once(
 
 @responses.activate
 def test_claim_caps_a_huge_retry_after(
-    session: requests.Session, base_url: str, worker_id: str, claim_takes
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
 ) -> None:
     claim_takes(SLOW_204_SECONDS)
     responses.add(
@@ -105,13 +128,60 @@ def test_claim_caps_a_huge_retry_after(
 
 @responses.activate
 def test_claim_backs_off_on_a_204_that_came_back_too_fast_to_have_waited(
-    session: requests.Session, base_url: str, worker_id: str, claim_takes
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
 ) -> None:
-    claim_takes(worker.MIN_LONG_POLL_SECONDS - 1)
+    claim_takes(FAST_204_SECONDS)
     responses.add(
         responses.POST,
         f"{base_url}/api/v1/workers/{worker_id}/claims",
         status=204,
+    )
+
+    result = worker.claim_run(session, base_url, worker_id)
+
+    assert result.retry_after == worker.POLL_INTERVAL_SECONDS
+
+
+@pytest.mark.parametrize("retry_after", MALFORMED_RETRY_AFTER)
+@responses.activate
+def test_claim_treats_a_malformed_retry_after_as_absent_after_a_full_wait(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
+    retry_after: str,
+) -> None:
+    claim_takes(SLOW_204_SECONDS)
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/claims",
+        status=204,
+        headers={"Retry-After": retry_after},
+    )
+
+    result = worker.claim_run(session, base_url, worker_id)
+
+    assert result.retry_after == 0
+
+
+@pytest.mark.parametrize("retry_after", ("0", *MALFORMED_RETRY_AFTER))
+@responses.activate
+def test_claim_backs_off_on_a_fast_204_whatever_retry_after_says(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claim_takes: Callable[[float], None],
+    retry_after: str,
+) -> None:
+    claim_takes(FAST_204_SECONDS)
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/claims",
+        status=204,
+        headers={"Retry-After": retry_after},
     )
 
     result = worker.claim_run(session, base_url, worker_id)

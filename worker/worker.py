@@ -17,6 +17,7 @@ REQUEST_TIMEOUT_SECONDS = 5
 POLL_INTERVAL_SECONDS = 2
 CLAIM_WAIT_SECONDS = 20
 MAX_RETRY_AFTER_SECONDS = 30
+MAX_RETRY_AFTER_DIGITS = 9
 # A 204 that returns faster than this was not a long poll: a control plane that predates
 # `waitSeconds` ignores it and answers at once, which would otherwise be a tight loop.
 MIN_LONG_POLL_SECONDS = CLAIM_WAIT_SECONDS // 2
@@ -69,12 +70,23 @@ def claim_run(session: requests.Session, base_url: str, worker_id: str) -> Claim
 
 
 def _retry_delay(response: requests.Response, waited_seconds: float) -> float:
-    retry_after = response.headers.get("Retry-After")
-    if retry_after is not None:
-        return min(int(retry_after), MAX_RETRY_AFTER_SECONDS)
+    parsed = _parse_retry_after(response.headers.get("Retry-After"))
+    delay = 0 if parsed is None else min(parsed, MAX_RETRY_AFTER_SECONDS)
     if waited_seconds < MIN_LONG_POLL_SECONDS:
-        return POLL_INTERVAL_SECONDS
-    return 0
+        return max(delay, POLL_INTERVAL_SECONDS)
+    return delay
+
+
+def _parse_retry_after(value: str | None) -> int | None:
+    """Return whole seconds, or None for anything but a plain non-negative integer.
+
+    The header is untrusted input. The HTTP-date form is deliberately treated as absent.
+    """
+    if value is None or len(value) > MAX_RETRY_AFTER_DIGITS:
+        return None
+    if not (value.isascii() and value.isdigit()):
+        return None
+    return int(value)
 
 
 def post_event(
