@@ -70,6 +70,16 @@ Errors use Problem Details (RFC 9457).
 | `POST /runs` | `201` + `Location` | Submit a task |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 
+`POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
+underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
+
+- First request with a key: creates the run, `201` + `Location`.
+- Same key, same `task`: `200` with the existing run and the same `Location`; no new row.
+- Same key, a different `task`: `422` Problem Details.
+- No key: unchanged behaviour.
+
+Keys never expire yet.
+
 ### Worker
 
 | Method & path | Success | Purpose |

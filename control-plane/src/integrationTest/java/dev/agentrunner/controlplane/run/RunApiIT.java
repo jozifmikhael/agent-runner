@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
 import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
@@ -153,6 +154,50 @@ class RunApiIT {
                 .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void retryingSubmissionWithTheSameIdempotencyKeyAndTaskReturnsTheExistingRunWithNoNewRow() {
+        var idempotencyKey = "retry-key-1";
+
+        var first = submitWithIdempotencyKey("do the thing", idempotencyKey)
+                .expectStatus().isCreated()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        var second = submitWithIdempotencyKey("do the thing", idempotencyKey)
+                .expectStatus().isOk()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(countRunsWithIdempotencyKey(idempotencyKey)).isEqualTo(1L);
+    }
+
+    @Test
+    void submittingTheSameIdempotencyKeyWithADifferentTaskReturnsUnprocessableEntity() {
+        var idempotencyKey = "retry-key-2";
+        submitWithIdempotencyKey("do the thing", idempotencyKey).expectStatus().isCreated();
+
+        submitWithIdempotencyKey("do a different thing", idempotencyKey)
+                .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+    }
+
+    private ResponseSpec submitWithIdempotencyKey(final String task, final String idempotencyKey) {
+        return restTestClient.post()
+                .uri("/api/v1/runs")
+                .header("Idempotency-Key", idempotencyKey)
+                .body(new RunRequest(task))
+                .exchange();
+    }
+
+    private long countRunsWithIdempotencyKey(final String idempotencyKey) {
+        return jdbcClient.sql("SELECT count(*) FROM runs WHERE idempotency_key = :key")
+                .param("key", idempotencyKey)
+                .query(Long.class)
+                .single();
     }
 
     private RunResponse createRun(final String task) {

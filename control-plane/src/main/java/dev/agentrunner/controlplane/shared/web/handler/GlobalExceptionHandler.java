@@ -4,6 +4,7 @@ import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -13,11 +14,13 @@ import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.shared.web.model.FieldViolation;
@@ -35,6 +38,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(RunNotHeldException.class)
     public ProblemDetail handleRunNotHeldException(final RunNotHeldException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(IdempotencyKeyConflictException.class)
+    public ProblemDetail handleIdempotencyKeyConflictException(
+            final IdempotencyKeyConflictException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                exception.getMessage());
     }
 
     @Override
@@ -72,7 +82,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     // A validated @RequestBody carries nested field names via ParameterErrors; a validated
-    // scalar parameter, like @WorkerId, has none, so the parameter's own name is the field.
+    // scalar parameter, like @WorkerId, has none, so the parameter's own name is the field,
+    // except a header parameter, which should be named after the header the client sent.
     private static Stream<FieldViolation> fieldViolations(final ParameterValidationResult result) {
         if (result instanceof ParameterErrors parameterErrors) {
             return parameterErrors.getFieldErrors()
@@ -83,8 +94,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
         return result.getResolvableErrors()
                 .stream()
-                .map((error) -> new FieldViolation(result.getMethodParameter().getParameterName(),
+                .map((error) -> new FieldViolation(fieldName(result.getMethodParameter()),
                         error.getDefaultMessage()));
+    }
+
+    private static String fieldName(final MethodParameter parameter) {
+        var requestHeader = parameter.getParameterAnnotation(RequestHeader.class);
+
+        return requestHeader != null && !requestHeader.name().isEmpty()
+                ? requestHeader.name()
+                : parameter.getParameterName();
     }
 
     @ExceptionHandler(Exception.class)
