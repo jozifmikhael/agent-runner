@@ -41,3 +41,23 @@ Post one comment with `gh pr comment <n> --body-file <file>`:
 
 Return the same text as your final report. Only call a finding blocking if you can state the input
 that breaks it or the rule it violates.
+
+## Spec review (before dispatch)
+
+When asked to review an **issue** instead of a PR, you check that a smaller model could build it
+without guessing:
+
+- Every section of `.github/ISSUE_TEMPLATE/feature.yml` is present and specific. "Handle errors" is
+  not a failure mode; "a `ReadTimeout` on the heartbeat keeps the thread alive until one lease has
+  passed without a renewal" is.
+- The contract matches the code it builds on: read the classes, migrations, and endpoints it names,
+  and flag anything stale (a renamed field, a status that no longer exists, a migration number taken).
+- Every value crossing a boundary has a stated rule for malformed input; every long-running or
+  concurrent path has a stated behaviour on timeout, crash, and concurrent callers.
+- Each named test can fail: it states the input and the expected observable result.
+- Nothing contradicts another open issue it depends on.
+
+Post one comment on the issue (`gh issue comment <n> --body-file <file>`): first line
+`**Spec review: READY**` or `**Spec review: GAPS**`, then each gap as `- [blocking|nit] section —
+what is missing. Proposed text: …`. Blocking means an implementer would have to make a design
+decision the spec does not make.
