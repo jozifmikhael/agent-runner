@@ -14,6 +14,8 @@ public record RunResponse(UUID id,
         int attempt,
         String workerId,
         Instant claimedAt,
+        Instant leaseExpiresAt,
+        Instant finishedAt,
         Instant createdAt,
         Instant updatedAt) {
     public static RunResponse from(final Run run) {
@@ -25,6 +27,8 @@ public record RunResponse(UUID id,
                 run.attempt(),
                 run.workerId(),
                 run.claimedAt(),
+                run.leaseExpiresAt(),
+                run.finishedAt(),
                 run.createdAt(),
                 run.updatedAt());
     }

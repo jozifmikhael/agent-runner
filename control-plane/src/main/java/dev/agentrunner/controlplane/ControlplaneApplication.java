@@ -2,8 +2,14 @@ package dev.agentrunner.controlplane;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+import dev.agentrunner.controlplane.run.config.LeaseProperties;
 
 @SpringBootApplication
+@EnableConfigurationProperties(LeaseProperties.class)
+@EnableScheduling
 public class ControlplaneApplication {
 
 	public static void main(String[] args) {

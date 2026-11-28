@@ -74,9 +74,15 @@ Errors use Problem Details (RFC 9457).
 
 | Method & path | Success | Purpose |
 |---|---|---|
-| `POST /workers/{workerId}/claims` | `200` / `204` | Claim the next queued run |
+| `POST /workers/{workerId}/claims` | `200` / `204` | Claim the next queued run, with a lease |
 | `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report progress on a stage |
 | `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status |
+| `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
+
+Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
+with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the
+old attempt with `409`. A lapsed lease is swept back to `queued` (or `failed`, at the attempt
+limit) by a background job — see `agent-runner.lease.*` in `application.yaml`.
 
 ## Project structure
 

@@ -10,6 +10,8 @@ public record Run(UUID id,
     int attempt,
     String workerId,
     Instant claimedAt,
+    Instant leaseExpiresAt,
+    Instant finishedAt,
     Instant createdAt,
     Instant updatedAt
 ){}
