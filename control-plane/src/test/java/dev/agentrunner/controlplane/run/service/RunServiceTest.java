@@ -237,8 +237,6 @@ class RunServiceTest {
     void createRunReplayedWithTheSameKeyAndTaskReturnsTheExistingRunUncreated() {
         var existingRun = aRun();
         var requestHash = RequestHash.sha256Hex(TASK);
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
-                .thenReturn(Optional.empty());
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
 
@@ -246,16 +244,68 @@ class RunServiceTest {
 
         assertThat(submission.created()).isFalse();
         assertThat(submission.run()).isEqualTo(existingRun);
+        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
     }
 
     @Test
-    void createRunWithTheSameKeyButADifferentTaskThrowsIdempotencyKeyConflictException() {
+    void createRunReplaysAnExistingKeyEvenWhenTheQueueIsFull() {
+        var existingRun = aRun();
         var requestHash = RequestHash.sha256Hex(TASK);
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
+
+        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(submission.run()).isEqualTo(existingRun);
+        verify(runRepository, never()).countQueued();
+    }
+
+    @Test
+    void createRunWithAnExistingKeyAndADifferentTaskConflictsEvenWhenTheQueueIsFull() {
         var differentHash = RequestHash.sha256Hex("a different task");
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
-                .thenReturn(Optional.empty());
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
+
+        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+                .isInstanceOf(IdempotencyKeyConflictException.class);
+        verify(runRepository, never()).countQueued();
+    }
+
+    @Test
+    void createRunWithANewKeyIsRefusedWhenTheQueueIsFull() {
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH);
+
+        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+                .isInstanceOf(QueueFullException.class);
+        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void createRunThatLosesTheInsertRaceReplaysTheWinner() {
+        var winner = aRun();
+        var requestHash = RequestHash.sha256Hex(TASK);
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ExistingRun(winner, requestHash)));
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.empty());
+
+        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(submission.created()).isFalse();
+        assertThat(submission.run()).isEqualTo(winner);
+    }
+
+    @Test
+    void createRunThatLosesTheInsertRaceToADifferentTaskConflicts() {
+        var requestHash = RequestHash.sha256Hex(TASK);
+        var differentHash = RequestHash.sha256Hex("a different task");
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
+        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+                .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
                 .isInstanceOf(IdempotencyKeyConflictException.class);

@@ -210,6 +210,50 @@ class RunApiIT {
     }
 
     @Test
+    void retryingAnExistingIdempotencyKeyReplaysTheRunEvenWhenTheQueueIsFull() {
+        var idempotencyKey = "retry-key-full";
+        var first = submitWithIdempotencyKey("do the thing", idempotencyKey)
+                .expectStatus().isCreated()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+        fillQueueToMaxDepth();
+
+        var replayed = submitWithIdempotencyKey("do the thing", idempotencyKey)
+                .expectStatus().isOk()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(replayed.id()).isEqualTo(first.id());
+    }
+
+    @Test
+    void reusingAnIdempotencyKeyForADifferentTaskReturnsUnprocessableEntityEvenWhenTheQueueIsFull() {
+        var idempotencyKey = "retry-key-full-conflict";
+        submitWithIdempotencyKey("do the thing", idempotencyKey).expectStatus().isCreated();
+        fillQueueToMaxDepth();
+
+        submitWithIdempotencyKey("do a different thing", idempotencyKey)
+                .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+    }
+
+    @Test
+    void aNewIdempotencyKeyIsRefusedWhenTheQueueIsFull() {
+        fillQueueToMaxDepth();
+
+        submitWithIdempotencyKey("do the thing", "brand-new-key")
+                .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    private void fillQueueToMaxDepth() {
+        var queued = countRuns();
+        for (var i = queued; i < queueProperties.maxDepth(); i++) {
+            runRepository.createRun("queued-" + i);
+        }
+    }
+
+    @Test
     void claimingARunMakesRoomForAnotherSubmission() {
         for (var i = 0; i < queueProperties.maxDepth(); i++) {
             runRepository.createRun("queued-" + i);

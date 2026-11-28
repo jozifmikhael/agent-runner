@@ -5,6 +5,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -15,6 +16,7 @@ import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
+import dev.agentrunner.controlplane.run.config.ClaimProperties;
 import dev.agentrunner.controlplane.run.service.ClaimSignal;
 
 /**
@@ -23,13 +25,17 @@ import dev.agentrunner.controlplane.run.service.ClaimSignal;
  * it would be lent out and returned, and notifications only reach the session that listens.
  * Connection details come from {@link JdbcConnectionDetails}, so they follow whatever the
  * application's datasource is configured with, including a Testcontainers service connection.
+ *
+ * <p>An idle listener writes nothing, so a connection that dies without a FIN or RST (a NAT or
+ * firewall timeout, a suspended VM) looks exactly like an empty queue. It is therefore probed
+ * every {@code listener-health-interval}, and TCP keepalive is on as a second net.
  */
 @Component
 public class RunQueueListener implements SmartLifecycle {
 
     // Must match the channel in V8__AddNotifyOnRunQueued.sql.
     static final String CHANNEL = "run_queued";
-    static final String APPLICATION_NAME = "agent-runner-queue-listener";
+    static final String APPLICATION_NAME_PREFIX = "agent-runner-queue-listener";
 
     private static final Logger log = LoggerFactory.getLogger(RunQueueListener.class);
 
@@ -37,21 +43,37 @@ public class RunQueueListener implements SmartLifecycle {
     // loop checks for a stop request between polls. A notification still returns at once.
     private static final int NOTIFICATION_POLL_MILLIS = 500;
     private static final int CONNECT_TIMEOUT_SECONDS = 10;
+    private static final int LIVENESS_TIMEOUT_SECONDS = 5;
     private static final Duration INITIAL_RECONNECT_DELAY = Duration.ofMillis(100);
     private static final Duration MAX_RECONNECT_DELAY = Duration.ofSeconds(10);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(15);
 
+    // Below Boot's web server lifecycles (DEFAULT_PHASE and DEFAULT_PHASE - 1024), so the listener
+    // starts before requests arrive and stops only after graceful shutdown has drained them:
+    // parked claims keep getting wake-ups while they finish.
+    private static final int LIFECYCLE_PHASE = SmartLifecycle.DEFAULT_PHASE - 4096;
+
     private final JdbcConnectionDetails connectionDetails;
     private final ClaimSignal claimSignal;
+    private final Duration healthInterval;
+    private final String applicationName = APPLICATION_NAME_PREFIX + "-"
+            + UUID.randomUUID().toString().substring(0, 8);
 
     private volatile boolean running;
     private volatile CountDownLatch stopRequested = new CountDownLatch(1);
     private Thread listenerThread;
 
     public RunQueueListener(final JdbcConnectionDetails connectionDetails,
-            final ClaimSignal claimSignal) {
+            final ClaimSignal claimSignal, final ClaimProperties claimProperties) {
         this.connectionDetails = connectionDetails;
         this.claimSignal = claimSignal;
+        this.healthInterval = claimProperties.listenerHealthInterval();
+    }
+
+    // Unique per instance so a test, or an operator, can tell this listener's backend from the
+    // listeners of other application contexts sharing one database.
+    String applicationName() {
+        return applicationName;
     }
 
     @Override
@@ -59,7 +81,7 @@ public class RunQueueListener implements SmartLifecycle {
         stopRequested = new CountDownLatch(1);
         running = true;
         listenerThread = Thread.ofPlatform()
-                .name(APPLICATION_NAME)
+                .name(APPLICATION_NAME_PREFIX)
                 .daemon()
                 .start(this::listenUntilStopped);
     }
@@ -80,6 +102,11 @@ public class RunQueueListener implements SmartLifecycle {
         return running;
     }
 
+    @Override
+    public int getPhase() {
+        return LIFECYCLE_PHASE;
+    }
+
     private void listenUntilStopped() {
         var delay = INITIAL_RECONNECT_DELAY;
 
@@ -94,6 +121,11 @@ public class RunQueueListener implements SmartLifecycle {
             } catch (SQLException e) {
                 log.warn("Run queue listener lost its connection, reconnecting in {} ms: {}",
                         delay.toMillis(), e.getMessage());
+            } catch (RuntimeException e) {
+                // Anything unexpected must not end the thread: with no listener, every claim
+                // would silently wait out its deadline.
+                log.error("Run queue listener failed unexpectedly, reconnecting in {} ms",
+                        delay.toMillis(), e);
             }
 
             if (awaitStopFor(delay)) {
@@ -105,10 +137,15 @@ public class RunQueueListener implements SmartLifecycle {
 
     private Connection connect() throws SQLException {
         var properties = new Properties();
-        properties.setProperty("user", connectionDetails.getUsername());
-        properties.setProperty("password", connectionDetails.getPassword());
-        properties.setProperty("ApplicationName", APPLICATION_NAME);
+        if (connectionDetails.getUsername() != null) {
+            properties.setProperty("user", connectionDetails.getUsername());
+        }
+        if (connectionDetails.getPassword() != null) {
+            properties.setProperty("password", connectionDetails.getPassword());
+        }
+        properties.setProperty("ApplicationName", applicationName);
         properties.setProperty("connectTimeout", String.valueOf(CONNECT_TIMEOUT_SECONDS));
+        properties.setProperty("tcpKeepAlive", "true");
 
         return DriverManager.getConnection(connectionDetails.getJdbcUrl(), properties);
     }
@@ -119,14 +156,28 @@ public class RunQueueListener implements SmartLifecycle {
         }
     }
 
-    private void signalOnNotifications(final Connection connection) throws SQLException {
+    void signalOnNotifications(final Connection connection) throws SQLException {
         var pgConnection = connection.unwrap(PGConnection.class);
+        var lastHealthCheck = System.nanoTime();
 
         while (running) {
             var notifications = pgConnection.getNotifications(NOTIFICATION_POLL_MILLIS);
             if (notifications != null && notifications.length > 0) {
                 claimSignal.signal();
             }
+
+            if (System.nanoTime() - lastHealthCheck >= healthInterval.toNanos()) {
+                requireAlive(connection);
+                lastHealthCheck = System.nanoTime();
+            }
+        }
+    }
+
+    // isValid round-trips to the server under a network timeout, so it fails on a half-open
+    // connection where getNotifications would just keep returning nothing.
+    private void requireAlive(final Connection connection) throws SQLException {
+        if (!connection.isValid(LIVENESS_TIMEOUT_SECONDS)) {
+            throw new SQLException("Liveness check failed");
         }
     }
 

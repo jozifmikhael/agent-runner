@@ -24,6 +24,7 @@ import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictExceptio
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
+import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
 import dev.agentrunner.controlplane.shared.web.model.FieldViolation;
 
 @RestControllerAdvice
@@ -55,8 +56,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 exception.getMessage());
 
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .header(HttpHeaders.RETRY_AFTER,
-                        String.valueOf(exception.retryAfter().toSeconds()))
+                .header(HttpHeaders.RETRY_AFTER, RetryAfter.headerValue(exception.retryAfter()))
                 .body(problemDetail);
     }
 

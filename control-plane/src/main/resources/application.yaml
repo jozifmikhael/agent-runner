@@ -22,6 +22,7 @@ agent-runner:
     max-attempts: 3
   claim:
     retry-after: 2s
+    listener-health-interval: 30s
   queue:
     max-depth: 1000
     retry-after: 5s

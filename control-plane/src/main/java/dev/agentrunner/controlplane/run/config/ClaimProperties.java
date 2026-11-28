@@ -6,5 +6,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 // Defaults live only in application.yaml, like LeaseProperties.
 @ConfigurationProperties("agent-runner.claim")
-public record ClaimProperties(Duration retryAfter) {
+public record ClaimProperties(Duration retryAfter, Duration listenerHealthInterval) {
 }

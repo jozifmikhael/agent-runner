@@ -22,6 +22,7 @@ import dev.agentrunner.controlplane.run.dto.RunEventResponse;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.validation.WorkerId;
+import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -55,7 +56,7 @@ public class WorkerController {
         var response = ResponseEntity.noContent();
         if (waitSeconds == 0) {
             response.header(HttpHeaders.RETRY_AFTER,
-                    String.valueOf(claimProperties.retryAfter().toSeconds()));
+                    RetryAfter.headerValue(claimProperties.retryAfter()));
         }
 
         return response.build();

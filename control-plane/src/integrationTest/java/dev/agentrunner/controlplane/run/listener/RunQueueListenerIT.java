@@ -28,10 +28,12 @@ import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 class RunQueueListenerIT {
 
     private static final String WORKER_ID = "worker-1";
-    private static final String LISTENER_APPLICATION_NAME = "agent-runner-queue-listener";
     private static final Duration LONG_WAIT = Duration.ofSeconds(5);
     private static final Duration WAKE_BOUND = Duration.ofSeconds(2);
     private static final Duration TEST_TIMEOUT = Duration.ofSeconds(10);
+
+    @Autowired
+    private RunQueueListener runQueueListener;
 
     @Autowired
     private RunService runService;
@@ -70,6 +72,21 @@ class RunQueueListenerIT {
         assertThat(elapsed).isLessThan(WAKE_BOUND);
     }
 
+    @Test
+    void reconnectingWakesWaitersEvenWhenNoNotificationWasSent() {
+        awaitListenerListening(Set.of());
+        var generationBefore = claimSignal.currentGeneration();
+        var killedBackendPids = terminateListenerConnections();
+
+        awaitListenerListening(killedBackendPids);
+
+        Awaitility.await()
+                .atMost(TEST_TIMEOUT)
+                .until(() -> claimSignal.currentGeneration() > generationBefore);
+    }
+
+    // The application name is unique to this context's listener, so this never touches the
+    // listeners of other cached contexts sharing the container.
     // A listener backend's last statement stays visible in pg_stat_activity once it is idle, so
     // "LISTEN run_queued" there means the subscription is in place, not just the connection.
     private void awaitListenerListening(final Set<Integer> excludedBackendPids) {
@@ -82,7 +99,7 @@ class RunQueueListenerIT {
     private Set<Integer> listeningBackendPids() {
         return new HashSet<>(jdbcClient.sql("SELECT pid FROM pg_stat_activity "
                 + "WHERE application_name = :name AND query = 'LISTEN run_queued'")
-                .param("name", LISTENER_APPLICATION_NAME)
+                .param("name", runQueueListener.applicationName())
                 .query(Integer.class)
                 .list());
     }
