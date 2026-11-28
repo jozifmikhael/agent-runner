@@ -2,7 +2,9 @@ package dev.agentrunner.controlplane.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -97,6 +99,22 @@ class RunListIT {
     void aMalformedCursorReturnsABadRequestProblemNamingTheCursor() {
         restTestClient.get()
                 .uri("/api/v1/runs?cursor=not-a-cursor")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody()
+                .jsonPath("$.type").isEqualTo("urn:agent-runner:problem:validation-failed")
+                .jsonPath("$.errors[0].field").isEqualTo("cursor");
+    }
+
+    @Test
+    void aCursorWithATimestampThePostgresCannotStoreReturnsABadRequestProblem() {
+        var tampered = Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString("+300000-01-01T00:00:00Z|00000000-0000-0000-0000-000000000000"
+                        .getBytes(StandardCharsets.UTF_8));
+
+        restTestClient.get()
+                .uri("/api/v1/runs?cursor=" + tampered)
                 .exchange()
                 .expectStatus().isBadRequest()
                 .expectBody()

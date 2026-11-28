@@ -1,8 +1,8 @@
 package dev.agentrunner.controlplane.run.entity;
 
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.UUID;
 
@@ -15,6 +15,9 @@ import dev.agentrunner.controlplane.run.exception.InvalidCursorException;
 public record RunCursor(Instant createdAt, UUID id) {
 
     private static final String SEPARATOR = "|";
+    private static final Instant EARLIEST_CREATED_AT = Instant.parse("0001-01-01T00:00:00Z");
+    private static final Instant LATEST_CREATED_AT = Instant.parse("9999-12-31T23:59:59.999999Z");
+    private static final int NANOS_PER_MICRO = 1000;
 
     public static RunCursor of(final Run run) {
         return new RunCursor(run.createdAt(), run.id());
@@ -29,10 +32,23 @@ public record RunCursor(Instant createdAt, UUID id) {
                 throw new InvalidCursorException();
             }
 
-            return new RunCursor(Instant.parse(parts[0]), UUID.fromString(parts[1]));
-        } catch (IllegalArgumentException | DateTimeParseException e) {
+            var cursor = new RunCursor(Instant.parse(parts[0]), UUID.fromString(parts[1]));
+            if (!cursor.isStorable()) {
+                throw new InvalidCursorException();
+            }
+
+            return cursor;
+        } catch (IllegalArgumentException | DateTimeException e) {
             throw new InvalidCursorException();
         }
+    }
+
+    // A parsed timestamp can still be one Postgres timestamptz cannot store, or would round to the
+    // microsecond; every real cursor comes from a microsecond column.
+    private boolean isStorable() {
+        return !createdAt.isBefore(EARLIEST_CREATED_AT)
+                && !createdAt.isAfter(LATEST_CREATED_AT)
+                && createdAt.getNano() % NANOS_PER_MICRO == 0;
     }
 
     public String encode() {

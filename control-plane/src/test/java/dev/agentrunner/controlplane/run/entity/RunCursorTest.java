@@ -64,6 +64,33 @@ class RunCursorTest {
                 .isInstanceOf(InvalidCursorException.class);
     }
 
+    // Instant.parse accepts these, but Postgres timestamptz cannot store them.
+    @ParameterizedTest
+    @ValueSource(strings = { "+1000000000-01-01T00:00:00Z", "+300000-01-01T00:00:00Z",
+            "10000-01-01T00:00:00Z", "0000-12-31T23:59:59.999999Z", "-0001-01-01T00:00:00Z" })
+    void aCursorWithATimestampOutsideWhatTheDatabaseCanStoreIsRejected(final String timestamp) {
+        var encoded = encodeRaw(timestamp + "|" + ID);
+
+        assertThatThrownBy(() -> RunCursor.decode(encoded))
+                .isInstanceOf(InvalidCursorException.class);
+    }
+
+    @Test
+    void aCursorWithMoreThanMicrosecondPrecisionIsRejected() {
+        var encoded = encodeRaw("2026-01-02T03:04:05.123456789Z|" + ID);
+
+        assertThatThrownBy(() -> RunCursor.decode(encoded))
+                .isInstanceOf(InvalidCursorException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "0001-01-01T00:00:00Z", "9999-12-31T23:59:59.999999Z" })
+    void aCursorAtTheEdgeOfWhatTheDatabaseCanStoreIsAccepted(final String timestamp) {
+        var encoded = encodeRaw(timestamp + "|" + ID);
+
+        assertThat(RunCursor.decode(encoded).createdAt()).isEqualTo(Instant.parse(timestamp));
+    }
+
     private static String encodeRaw(final String plain) {
         return Base64.getUrlEncoder()
                 .withoutPadding()
