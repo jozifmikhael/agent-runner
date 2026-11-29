@@ -101,7 +101,12 @@ Paging is keyset-based, so a deep page costs as much as the first, and runs subm
 page never shift or repeat the rows you have not reached yet. They sort ahead of your cursor, so
 you will not see them until you start again from the first page.
 
-Each event in a run's `events` carries its own `id` (a number that grows with every event).
+Each event in a run's `events` carries its own `id` (a number that grows with every event), and
+its `output` and `usage` when a worker reported them. The run itself carries `result` (the final
+answer a worker sent on completion, `null` until then) and `usage`: the sum of `inputTokens`,
+`outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` over every event of every
+attempt, or `null` when no event reported usage. `result` and `output` are model text: stored and
+returned as data, never interpreted. The stream's `run-event` carries `usage` but never `output`.
 
 #### Live stream
 
@@ -166,8 +171,8 @@ to browsers.
 | Method & path | Success | Purpose |
 |---|---|---|
 | `POST /workers/{workerId}/claims?waitSeconds=N` | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work |
-| `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report progress on a stage |
-| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status |
+| `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report a stage starting or completing, with its output and token usage |
+| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status, with an optional message and result |
 | `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
 
 `waitSeconds` is `0` to `30` (`400` outside that range) and defaults to `0`, a short poll. A claim
@@ -176,6 +181,15 @@ once `N` seconds pass. A short poll's `204` carries `Retry-After` (`agent-runner
 default `2s`); after a long poll no header is sent, because the wait already happened and the
 worker should claim again at once. Postgres `LISTEN/NOTIFY` wakes waiting claims; see
 [ADR 0001](adr/0001-long-poll-claims-over-listen-notify.md).
+
+An event's `kind` is `stage_started` (the default) or `stage_completed`; any other value is a `400`.
+Only `stage_completed` may carry `output` (a string) and `usage`
+(`{model, inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens}`: `model` up to
+64 characters, all five required, counts `>= 0`). `output` and the completion's `result` are each
+limited to 100,000 UTF-16 code units (a Java `String.length()`, not bytes). Completion also takes
+an optional `message` (up to 256 characters), stored on the `completed` event. The NUL character
+is rejected in `output`, `result` and `message`. A `stage_completed` retried after a timeout is
+stored twice; there is no deduplication yet.
 
 Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
 with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the

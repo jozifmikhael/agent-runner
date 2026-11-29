@@ -82,8 +82,8 @@ public class WorkerController {
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunEventRequest request) {
-        var event = runService.recordEvent(runId, workerId, request.attempt(), request.stage(),
-                request.message());
+        var event = runService.recordEvent(runId, workerId, request.attempt(),
+                request.toNewEvent());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(RunEventResponse.from(event));
     }
@@ -98,7 +98,8 @@ public class WorkerController {
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunCompletionRequest request) {
-        var run = runService.complete(runId, workerId, request.attempt(), request.status());
+        var run = runService.complete(runId, workerId, request.attempt(), request.status(),
+                request.message(), request.result());
 
         return ResponseEntity.ok(RunResponse.from(run));
     }

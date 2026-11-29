@@ -227,11 +227,12 @@ public class RunRepository {
     // "completed" event in the same statement, so there is no window where one exists without
     // the other.
     public Optional<Run> complete(final UUID runId, final String workerId, final int attempt,
-            final CompletionStatus status) {
+            final CompletionStatus status, final String message, final String result) {
         var sql = """
                 WITH completed AS (
                     UPDATE runs
                     SET status = :status::run_status,
+                        result = :result,
                         finished_at = now(),
                         updated_at = now()
                     WHERE id = :runId
@@ -242,7 +243,7 @@ public class RunRepository {
                 ),
                 logged AS (
                     INSERT INTO run_events (run_id, kind, stage, message)
-                    SELECT id, 'COMPLETED', NULL, NULL
+                    SELECT id, 'COMPLETED', NULL, :message
                     FROM completed
                     RETURNING run_id
                 )
@@ -251,10 +252,28 @@ public class RunRepository {
 
         return client.sql(sql)
                 .param("status", status.name())
+                .param("result", result)
+                .param("message", message)
                 .param("runId", runId)
                 .param("workerId", workerId)
                 .param("attempt", attempt)
                 .query(Run.class)
+                .optional();
+    }
+
+    // Kept out of RUN_COLUMNS: up to 100,000 characters per run would ride along on every list,
+    // claim and stream read.
+    public Optional<String> findResultById(final UUID runId) {
+        var sql = """
+                SELECT result
+                FROM runs
+                WHERE id = :runId
+                    AND result IS NOT NULL
+                """;
+
+        return client.sql(sql)
+                .param("runId", runId)
+                .query(String.class)
                 .optional();
     }
 
