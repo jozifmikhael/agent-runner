@@ -1,0 +1,68 @@
+import type { Run, RunEvent, RunStatus } from '../api/types';
+
+export type StatusFilter = RunStatus | null;
+
+function time(iso: string): number {
+  return Date.parse(iso);
+}
+
+/** Newest first, then by id descending: the order `GET /runs` returns. */
+export function compareRuns(a: Run, b: Run): number {
+  const byCreated = time(b.createdAt) - time(a.createdAt);
+  if (byCreated !== 0) return byCreated;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+export function isNewerOrSame(incoming: Run, stored: Run): boolean {
+  return time(incoming.updatedAt) >= time(stored.updatedAt);
+}
+
+function matchesFilter(run: Run, filter: StatusFilter): boolean {
+  return filter === null || run.status === filter;
+}
+
+/** Applies a run the stream (or a submit) delivered to the loaded page of the list. */
+export function upsertRun(
+  runs: readonly Run[],
+  incoming: Run,
+  filter: StatusFilter,
+  hasMorePages: boolean,
+): readonly Run[] {
+  const index = runs.findIndex((run) => run.id === incoming.id);
+  const inFilter = matchesFilter(incoming, filter);
+
+  if (index >= 0) {
+    const stored = runs[index]!;
+    if (!isNewerOrSame(incoming, stored)) return runs;
+    if (!inFilter) return runs.filter((run) => run.id !== incoming.id);
+    return runs.map((run) => (run.id === incoming.id ? incoming : run));
+  }
+
+  if (!inFilter) return runs;
+  const last = runs.at(-1);
+  // Beyond the last loaded row it belongs to a page not loaded yet.
+  if (hasMorePages && last && compareRuns(incoming, last) > 0) return runs;
+  const position = runs.findIndex((run) => compareRuns(incoming, run) < 0);
+  if (position < 0) return [...runs, incoming];
+  return [...runs.slice(0, position), incoming, ...runs.slice(position)];
+}
+
+/** Adds events, ignoring ids already present, kept sorted by id. */
+export function mergeEvents(
+  events: readonly RunEvent[],
+  incoming: readonly RunEvent[],
+): readonly RunEvent[] {
+  const known = new Set(events.map((event) => event.id));
+  const fresh = incoming.filter((event) => !known.has(event.id));
+  if (fresh.length === 0) return events;
+  return [...events, ...fresh].sort((a, b) => a.id - b.id);
+}
+
+/** Appends a page, skipping runs the stream already inserted. */
+export function appendPage(
+  runs: readonly Run[],
+  page: readonly Run[],
+): readonly Run[] {
+  const known = new Set(runs.map((run) => run.id));
+  return [...runs, ...page.filter((run) => !known.has(run.id))];
+}

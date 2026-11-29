@@ -1,0 +1,21 @@
+const SECOND_MS = 1000;
+const MINUTE_S = 60;
+const HOUR_S = 3600;
+const DAY_S = 86_400;
+export const TASK_PREVIEW_CHARS = 80;
+
+export function formatAge(iso: string, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - Date.parse(iso)) / SECOND_MS));
+  if (seconds < MINUTE_S) return `${seconds}s`;
+  if (seconds < HOUR_S) return `${Math.floor(seconds / MINUTE_S)}m`;
+  if (seconds < DAY_S) return `${Math.floor(seconds / HOUR_S)}h`;
+  return `${Math.floor(seconds / DAY_S)}d`;
+}
+
+export function truncate(text: string, limit: number = TASK_PREVIEW_CHARS) {
+  return text.length <= limit ? text : `${text.slice(0, limit)}…`;
+}
+
+export function formatTime(iso: string | undefined | null): string {
+  return iso ? new Date(iso).toLocaleString() : '—';
+}

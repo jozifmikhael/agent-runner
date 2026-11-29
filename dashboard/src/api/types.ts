@@ -1,0 +1,32 @@
+import type { components } from './schema';
+
+type Schemas = components['schemas'];
+
+// The generated schema marks every response field optional; these are the ones the
+// server always sends, which the client verifies before trusting them.
+export type Run = Schemas['RunResponse'] &
+  Required<
+    Pick<
+      Schemas['RunResponse'],
+      'id' | 'task' | 'status' | 'attempt' | 'createdAt' | 'updatedAt'
+    >
+  >;
+
+export type RunEvent = Schemas['RunEventResponse'] &
+  Required<
+    Pick<Schemas['RunEventResponse'], 'id' | 'runId' | 'kind' | 'createdAt'>
+  >;
+
+export type RunStatus = Run['status'];
+export type ProblemType = NonNullable<Schemas['ProblemResponse']['type']>;
+export type FieldViolation = Schemas['FieldViolation'];
+
+export interface RunPage {
+  items: Run[];
+  nextCursor: string | null;
+}
+
+export interface RunDetail {
+  run: Run;
+  events: RunEvent[];
+}
