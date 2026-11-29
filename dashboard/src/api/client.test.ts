@@ -79,7 +79,7 @@ describe('client errors', () => {
   });
 
   it('turnsAJsonErrorBodyWithoutATypeIntoAnUntypedError', async () => {
-    const client = clientReturning(json({ message: 'nope' }, 500));
+    const client = clientReturning(json({ type: 42 }, 500));
 
     expect(await failureOf(client.listRuns(LIST))).toMatchObject({
       status: 500,

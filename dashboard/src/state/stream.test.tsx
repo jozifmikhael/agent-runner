@@ -104,11 +104,15 @@ describe('stream connection', () => {
   });
 
   it('doesNotRecreateAStreamThatTheBrowserIsReconnecting', async () => {
+    vi.useFakeTimers();
     const { streams } = renderApp(detailFetch());
+    await act(async () => {});
 
     act(() => streams[0]!.fail(0));
+    act(() => vi.advanceTimersByTime(STREAM_RETRY_MAX_MS));
 
     expect(streams).toHaveLength(1);
+    expect(streams[0]!.closed).toBe(false);
   });
 
   it('dropsAMalformedMessageAndWarnsWithTheEventTypeOnly', async () => {

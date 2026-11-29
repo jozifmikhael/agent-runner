@@ -137,4 +137,31 @@ describe('runs list', () => {
       within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('link'),
     ).toHaveLength(2);
   });
+
+  it('discardsAPageThatArrivesAfterTheFilterChanged', async () => {
+    let releaseMore: (response: Response) => void = () => {};
+    const mock = vi.fn<typeof fetch>().mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('cursor=')) {
+        return new Promise<Response>((resolve) => (releaseMore = resolve));
+      }
+      return Promise.resolve(
+        json(url.includes('status=queued') ? page([B]) : page([A], 'cursor-1')),
+      );
+    });
+    renderApp(mock);
+    await rows();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByLabelText('Status'), {
+      target: { value: 'queued' },
+    });
+    await screen.findByRole('link', { name: 'task b' });
+
+    await act(async () => releaseMore(json(page([makeRun({ id: 'late' })]))));
+
+    expect(
+      within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('link'),
+    ).toHaveLength(1);
+  });
 });
