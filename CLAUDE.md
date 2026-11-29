@@ -139,7 +139,7 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   and reviewers report. An implementer does not rewrite the rules it is being held to.
 - **Coordination state lives on GitHub**, so any session (a person's, or the scheduled coordinator) can
   pick up where another stopped: `agent:ready` -> `agent:in-progress` (with a `held-by:` comment) ->
-  PR `agent:needs-review` -> `agent:changes-requested` -> merged. A hold older than 4 hours is stale.
+  PR `agent:needs-review` -> `agent:changes-requested` -> merged. A coordinator's hold lapses when its run ends; anyone else's hold is stale after 4 hours.
   Issue #64 is the coordination log and its `agent:pause` label stops all agents. A local session that
   works an item takes the same hold first.
 - **Done** means: the ticket's *Done when* holds, every check in *Before opening a PR* passes, CI is
