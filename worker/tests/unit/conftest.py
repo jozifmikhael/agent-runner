@@ -1,6 +1,8 @@
 import pytest
 import requests
 
+from llm import ChatModel, FakeModel
+
 BASE_URL = "http://control-plane.test"
 WORKER_ID = "worker-1"
 
@@ -8,6 +10,11 @@ WORKER_ID = "worker-1"
 @pytest.fixture
 def session() -> requests.Session:
     return requests.Session()
+
+
+@pytest.fixture
+def model() -> ChatModel:
+    return FakeModel()
 
 
 @pytest.fixture

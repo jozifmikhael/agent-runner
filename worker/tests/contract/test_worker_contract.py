@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 import requests
 
+import control_plane
 import worker
 
 STALE_ATTEMPT_OFFSET = 1
@@ -21,12 +22,17 @@ def test_event_heartbeat_and_completion_succeed_with_claimed_attempt(
 ) -> None:
     run_id, attempt = claimed_run["id"], claimed_run["attempt"]
 
-    worker.post_event(session, base_url, worker_id, run_id, attempt, "plan", "hello")
-    worker.send_heartbeat(session, base_url, worker_id, run_id, attempt)
-    worker.complete_run(session, base_url, worker_id, run_id, attempt, "succeeded")
+    control_plane.post_event(
+        session, base_url, worker_id, run_id, attempt, "plan", "hello"
+    )
+    control_plane.send_heartbeat(session, base_url, worker_id, run_id, attempt)
+    control_plane.complete_run(
+        session, base_url, worker_id, run_id, attempt, "succeeded"
+    )
 
     detail = session.get(
-        f"{base_url}/api/v1/runs/{run_id}", timeout=worker.REQUEST_TIMEOUT_SECONDS
+        f"{base_url}/api/v1/runs/{run_id}",
+        timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
     ).json()
     assert detail["status"] == "succeeded"
 
@@ -40,12 +46,16 @@ def test_stale_attempt_raises_run_lost(
     run_id = claimed_run["id"]
     stale = claimed_run["attempt"] + STALE_ATTEMPT_OFFSET
 
-    with pytest.raises(worker.RunLostError):
-        worker.post_event(session, base_url, worker_id, run_id, stale, "plan", "x")
-    with pytest.raises(worker.RunLostError):
-        worker.send_heartbeat(session, base_url, worker_id, run_id, stale)
-    with pytest.raises(worker.RunLostError):
-        worker.complete_run(session, base_url, worker_id, run_id, stale, "succeeded")
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.post_event(
+            session, base_url, worker_id, run_id, stale, "plan", "x"
+        )
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.send_heartbeat(session, base_url, worker_id, run_id, stale)
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.complete_run(
+            session, base_url, worker_id, run_id, stale, "succeeded"
+        )
 
 
 def test_completing_twice_raises_run_lost(
@@ -55,7 +65,11 @@ def test_completing_twice_raises_run_lost(
     claimed_run: dict[str, Any],
 ) -> None:
     run_id, attempt = claimed_run["id"], claimed_run["attempt"]
-    worker.complete_run(session, base_url, worker_id, run_id, attempt, "succeeded")
+    control_plane.complete_run(
+        session, base_url, worker_id, run_id, attempt, "succeeded"
+    )
 
-    with pytest.raises(worker.RunLostError):
-        worker.complete_run(session, base_url, worker_id, run_id, attempt, "succeeded")
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.complete_run(
+            session, base_url, worker_id, run_id, attempt, "succeeded"
+        )

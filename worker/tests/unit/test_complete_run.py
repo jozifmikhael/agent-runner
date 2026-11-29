@@ -4,7 +4,7 @@ import pytest
 import requests
 import responses
 
-import worker
+import control_plane
 
 RUN_ID = "run-1"
 ATTEMPT = 1
@@ -20,8 +20,10 @@ def test_complete_run_raises_run_lost_error_on_409(
         status=409,
     )
 
-    with pytest.raises(worker.RunLostError):
-        worker.complete_run(session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded")
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.complete_run(
+            session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded"
+        )
 
 
 @responses.activate
@@ -35,7 +37,9 @@ def test_complete_run_raises_http_error_on_400(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.complete_run(session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded")
+        control_plane.complete_run(
+            session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded"
+        )
 
 
 @responses.activate
@@ -48,6 +52,8 @@ def test_complete_run_sends_attempt_in_body(
         status=200,
     )
 
-    worker.complete_run(session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded")
+    control_plane.complete_run(
+        session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded"
+    )
 
     assert json.loads(responses.calls[0].request.body)["attempt"] == ATTEMPT

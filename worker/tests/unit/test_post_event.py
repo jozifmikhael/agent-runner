@@ -4,7 +4,7 @@ import pytest
 import requests
 import responses
 
-import worker
+import control_plane
 
 RUN_ID = "run-1"
 ATTEMPT = 1
@@ -20,8 +20,8 @@ def test_post_event_raises_run_lost_error_on_409(
         status=409,
     )
 
-    with pytest.raises(worker.RunLostError):
-        worker.post_event(
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.post_event(
             session, base_url, worker_id, RUN_ID, ATTEMPT, "plan", "Started plan"
         )
 
@@ -37,7 +37,7 @@ def test_post_event_raises_http_error_on_400(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.post_event(
+        control_plane.post_event(
             session, base_url, worker_id, RUN_ID, ATTEMPT, "plan", "Started plan"
         )
 
@@ -52,7 +52,7 @@ def test_post_event_sends_attempt_in_body(
         status=200,
     )
 
-    worker.post_event(
+    control_plane.post_event(
         session, base_url, worker_id, RUN_ID, ATTEMPT, "plan", "Started plan"
     )
 

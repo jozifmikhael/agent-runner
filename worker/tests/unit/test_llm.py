@@ -1,0 +1,293 @@
+from types import SimpleNamespace
+from typing import Any
+
+import anthropic
+import httpx2
+import pytest
+
+import llm
+from llm import AnthropicModel, FakeModel, ModelCallError, ModelUnavailableError
+
+REQUEST = httpx2.Request("POST", "http://api.test/v1/messages")
+
+
+def _status_error(
+    error_class: type[anthropic.APIStatusError],
+    status: int,
+    body: object = None,
+) -> anthropic.APIStatusError:
+    response = httpx2.Response(status, request=REQUEST)
+    return error_class("failed", response=response, body=body)
+
+
+def _usage(**fields: Any) -> SimpleNamespace:
+    values = {
+        "input_tokens": 1,
+        "output_tokens": 2,
+        "cache_read_input_tokens": 3,
+        "cache_creation_input_tokens": 4,
+        "iterations": None,
+    }
+    return SimpleNamespace(**(values | fields))
+
+
+def _response(**fields: Any) -> SimpleNamespace:
+    values = {
+        "content": [SimpleNamespace(type="text", text="hello")],
+        "stop_reason": "end_turn",
+        "model": "claude-test",
+        "usage": _usage(),
+    }
+    return SimpleNamespace(**(values | fields))
+
+
+class _RecordingClient:
+    """Records what the SDK would send; the real SDK is never called."""
+
+    def __init__(self, response: Any = None, error: Exception | None = None) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.retrieved: list[str] = []
+        self._response = response if response is not None else _response()
+        self._error = error
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.models = SimpleNamespace(retrieve=self._retrieve)
+
+    def _create(self, **request: Any) -> Any:
+        self.requests.append(request)
+        if self._error is not None:
+            raise self._error
+        return self._response
+
+    def _retrieve(self, model_id: str) -> None:
+        self.retrieved.append(model_id)
+        if self._error is not None:
+            raise self._error
+
+
+def _call(client: _RecordingClient, schema: dict | None = None) -> llm.ModelReply:
+    return AnthropicModel(client, "claude-test").reply(  # type: ignore[arg-type]
+        system="SYS", user="USER", effort="medium", max_tokens=100, json_schema=schema
+    )
+
+
+def test_request_carries_system_cache_control_fallbacks_and_effort() -> None:
+    client = _RecordingClient()
+
+    _call(client)
+
+    assert client.requests == [
+        {
+            "model": "claude-test",
+            "max_tokens": 100,
+            "betas": ["server-side-fallback-2026-07-01"],
+            "fallbacks": "default",
+            "system": [
+                {
+                    "type": "text",
+                    "text": "SYS",
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            "messages": [{"role": "user", "content": "USER"}],
+            "output_config": {"effort": "medium"},
+        }
+    ]
+
+
+def test_request_never_sets_sampling_thinking_or_top_level_cache_control() -> None:
+    client = _RecordingClient()
+
+    _call(client)
+
+    for forbidden in ("temperature", "top_p", "top_k", "thinking", "cache_control"):
+        assert forbidden not in client.requests[0]
+
+
+def test_json_schema_goes_inside_output_config_unchanged() -> None:
+    client = _RecordingClient()
+    schema = {"type": "object"}
+
+    _call(client, schema)
+
+    assert client.requests[0]["output_config"] == {
+        "effort": "medium",
+        "format": {"type": "json_schema", "schema": schema},
+    }
+
+
+def test_text_concatenates_text_blocks_in_order_and_ignores_the_rest() -> None:
+    content = [
+        SimpleNamespace(type="thinking", thinking="secret reasoning"),
+        SimpleNamespace(type="text", text="one "),
+        SimpleNamespace(type="fallback"),
+        SimpleNamespace(type="text", text="two"),
+    ]
+
+    reply = _call(_RecordingClient(_response(content=content)))
+
+    assert reply.text == "one two"
+
+
+def test_reply_reports_stop_reason_and_model_and_usage() -> None:
+    reply = _call(_RecordingClient(_response(stop_reason="refusal")))
+
+    assert reply.stop_reason == "refusal"
+    assert reply.model == "claude-test"
+    assert reply.usage == llm.Usage(1, 2, 3, 4)
+
+
+def test_none_cache_fields_count_as_zero() -> None:
+    usage = _usage(cache_read_input_tokens=None, cache_creation_input_tokens=None)
+
+    reply = _call(_RecordingClient(_response(usage=usage)))
+
+    assert reply.usage == llm.Usage(1, 2, 0, 0)
+
+
+def test_usage_sums_both_attempts_when_a_fallback_served_the_reply() -> None:
+    declined = SimpleNamespace(
+        type="message",
+        input_tokens=10,
+        output_tokens=20,
+        cache_read_input_tokens=30,
+        cache_creation_input_tokens=40,
+    )
+    served = SimpleNamespace(
+        type="fallback_message",
+        input_tokens=1,
+        output_tokens=2,
+        cache_read_input_tokens=3,
+        cache_creation_input_tokens=4,
+    )
+
+    reply = _call(
+        _RecordingClient(_response(usage=_usage(iterations=[declined, served])))
+    )
+
+    assert reply.usage == llm.Usage(11, 22, 33, 44)
+
+
+def test_usage_ignores_iterations_when_no_fallback_served() -> None:
+    only_message = SimpleNamespace(
+        type="message",
+        input_tokens=99,
+        output_tokens=99,
+        cache_read_input_tokens=99,
+        cache_creation_input_tokens=99,
+    )
+
+    reply = _call(_RecordingClient(_response(usage=_usage(iterations=[only_message]))))
+
+    assert reply.usage == llm.Usage(1, 2, 3, 4)
+
+
+def test_model_name_is_cut_and_stripped_of_nul() -> None:
+    long_name = "m\x00" + "x" * 200
+
+    reply = _call(_RecordingClient(_response(model=long_name)))
+
+    assert reply.model == "m" + "x" * (llm.MAX_MODEL_LENGTH - 1)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _status_error(anthropic.AuthenticationError, 401),
+        _status_error(anthropic.PermissionDeniedError, 403),
+        _status_error(anthropic.NotFoundError, 404),
+        _status_error(anthropic.PaymentRequiredError, 402),
+        anthropic.CredentialsError("no credential"),
+        _status_error(
+            anthropic.RateLimitError,
+            429,
+            {"error": {"details": {"error_code": "enforced_spend_limit_reached"}}},
+        ),
+    ],
+)
+def test_account_level_errors_are_fatal(error: Exception) -> None:
+    with pytest.raises(ModelUnavailableError) as raised:
+        _call(_RecordingClient(error=error))
+
+    assert str(raised.value) == type(error).__name__
+
+
+def test_an_ordinary_rate_limit_fails_only_the_run() -> None:
+    error = _status_error(anthropic.RateLimitError, 429, {"error": {}})
+
+    with pytest.raises(ModelCallError) as raised:
+        _call(_RecordingClient(error=error))
+
+    assert raised.value.error_class == "RateLimitError"
+    assert not raised.value.overloaded
+
+
+def test_a_529_is_marked_overloaded() -> None:
+    error = _status_error(anthropic.OverloadedError, 529)
+
+    with pytest.raises(ModelCallError) as raised:
+        _call(_RecordingClient(error=error))
+
+    assert raised.value.error_class == "OverloadedError"
+    assert raised.value.overloaded
+
+
+def test_a_connection_error_carries_only_its_class_name() -> None:
+    error = anthropic.APIConnectionError(request=REQUEST)
+
+    with pytest.raises(ModelCallError) as raised:
+        _call(_RecordingClient(error=error))
+
+    assert str(raised.value) == "APIConnectionError"
+
+
+def test_check_available_retrieves_the_model() -> None:
+    client = _RecordingClient()
+
+    AnthropicModel(client, "claude-test").check_available()  # type: ignore[arg-type]
+
+    assert client.retrieved == ["claude-test"]
+
+
+def test_check_available_raises_unavailable_for_an_unknown_model() -> None:
+    client = _RecordingClient(error=_status_error(anthropic.NotFoundError, 404))
+
+    with pytest.raises(ModelUnavailableError):
+        AnthropicModel(client, "nope").check_available()  # type: ignore[arg-type]
+
+
+def _fake_reply(user: str, schema: dict | None = None) -> llm.ModelReply:
+    return FakeModel().reply(
+        system="s", user=user, effort="low", max_tokens=1, json_schema=schema
+    )
+
+
+def test_fake_plan_is_numbered_first_fifty_characters_of_the_task() -> None:
+    task = "t" * 80
+
+    reply = _fake_reply(f"<task>\n{task}\n</task>\n\nnotice")
+
+    assert reply.text == "1. " + "t" * 50
+    assert (reply.stop_reason, reply.model) == ("end_turn", "fake")
+    assert reply.usage == llm.ZERO_USAGE
+
+
+def test_fake_result_echoes_the_task() -> None:
+    user = "<task>\ndo it\n</task>\n\n<plan>\n1. x\n</plan>"
+
+    assert _fake_reply(user).text == "Result for: do it"
+
+
+def test_fake_verify_passes() -> None:
+    reply = _fake_reply("<task>\nx\n</task>", {"type": "object"})
+
+    assert reply.text == '{"passed": true, "score": 1, "reasons": ["fake"]}'
+
+
+def test_build_model_requires_an_explicit_backend() -> None:
+    for backend in (None, "", "openai", "FAKE"):
+        with pytest.raises(llm.ModelConfigError, match="anthropic or fake"):
+            llm.build_model(backend, None)
+
+
+def test_build_model_returns_the_fake_without_any_credential() -> None:
+    assert isinstance(llm.build_model("fake", None), FakeModel)

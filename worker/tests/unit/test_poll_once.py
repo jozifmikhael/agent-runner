@@ -2,7 +2,9 @@ import pytest
 import requests
 import responses
 
+import control_plane
 import worker
+from llm import ChatModel
 
 
 @responses.activate
@@ -10,6 +12,7 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
     session: requests.Session,
     base_url: str,
     worker_id: str,
+    model: ChatModel,
     caplog: pytest.LogCaptureFixture,
     no_sleep: list[float],
 ) -> None:
@@ -20,10 +23,10 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
     )
 
     with caplog.at_level("WARNING"):
-        worker.poll_once(session, base_url, worker_id)
+        worker.poll_once(session, base_url, worker_id, model)
 
     assert "unreachable" in caplog.text
-    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+    assert no_sleep == [control_plane.POLL_INTERVAL_SECONDS]
 
 
 @responses.activate
@@ -31,6 +34,7 @@ def test_poll_once_backs_off_on_read_timeout(
     session: requests.Session,
     base_url: str,
     worker_id: str,
+    model: ChatModel,
     no_sleep: list[float],
 ) -> None:
     responses.add(
@@ -39,9 +43,9 @@ def test_poll_once_backs_off_on_read_timeout(
         body=requests.ReadTimeout("read timed out"),
     )
 
-    worker.poll_once(session, base_url, worker_id)
+    worker.poll_once(session, base_url, worker_id, model)
 
-    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+    assert no_sleep == [control_plane.POLL_INTERVAL_SECONDS]
 
 
 @responses.activate
@@ -49,6 +53,7 @@ def test_poll_once_sleeps_the_retry_after_on_no_work(
     session: requests.Session,
     base_url: str,
     worker_id: str,
+    model: ChatModel,
     no_sleep: list[float],
 ) -> None:
     responses.add(
@@ -58,7 +63,7 @@ def test_poll_once_sleeps_the_retry_after_on_no_work(
         headers={"Retry-After": "3"},
     )
 
-    worker.poll_once(session, base_url, worker_id)
+    worker.poll_once(session, base_url, worker_id, model)
 
     assert no_sleep == [3]
 
@@ -68,10 +73,11 @@ def test_poll_once_does_not_sleep_after_a_full_long_poll(
     session: requests.Session,
     base_url: str,
     worker_id: str,
+    model: ChatModel,
     no_sleep: list[float],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    readings = iter((0.0, float(worker.CLAIM_WAIT_SECONDS)))
+    readings = iter((0.0, float(control_plane.CLAIM_WAIT_SECONDS)))
     monkeypatch.setattr("worker.time.monotonic", lambda: next(readings))
     responses.add(
         responses.POST,
@@ -79,7 +85,7 @@ def test_poll_once_does_not_sleep_after_a_full_long_poll(
         status=204,
     )
 
-    worker.poll_once(session, base_url, worker_id)
+    worker.poll_once(session, base_url, worker_id, model)
 
     assert no_sleep == []
 
@@ -89,10 +95,12 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     session: requests.Session,
     base_url: str,
     worker_id: str,
+    model: ChatModel,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     run = {
         "id": "run-1",
+        "task": "do it",
         "attempt": 1,
         "claimedAt": "2026-11-28T15:56:00Z",
         "leaseExpiresAt": "2026-11-28T15:56:30Z",
@@ -110,7 +118,7 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     )
 
     with caplog.at_level("WARNING"):
-        worker.poll_once(session, base_url, worker_id)
+        worker.poll_once(session, base_url, worker_id, model)
 
     assert "abandoning" in caplog.text
     # Only the claim and the 409'd event ran; a later completion call would be caught.
@@ -119,7 +127,7 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
 
 @responses.activate
 def test_poll_once_propagates_errors_other_than_run_lost(
-    session: requests.Session, base_url: str, worker_id: str
+    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
 ) -> None:
     responses.add(
         responses.POST,
@@ -128,4 +136,4 @@ def test_poll_once_propagates_errors_other_than_run_lost(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.poll_once(session, base_url, worker_id)
+        worker.poll_once(session, base_url, worker_id, model)

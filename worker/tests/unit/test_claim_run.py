@@ -5,10 +5,10 @@ import pytest
 import requests
 import responses
 
-import worker
+import control_plane
 
-SLOW_204_SECONDS = worker.CLAIM_WAIT_SECONDS
-FAST_204_SECONDS = worker.MIN_LONG_POLL_SECONDS - 1
+SLOW_204_SECONDS = control_plane.CLAIM_WAIT_SECONDS
+FAST_204_SECONDS = control_plane.MIN_LONG_POLL_SECONDS - 1
 MALFORMED_RETRY_AFTER = (
     "1.5",
     "Wed, 21 Oct 2026 07:28:00 GMT",
@@ -43,7 +43,7 @@ def test_claim_returns_no_run_on_204(
         status=204,
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
     assert result.run is None
 
@@ -58,13 +58,13 @@ def test_claim_sends_wait_seconds_and_a_read_timeout_longer_than_it(
         status=204,
     )
 
-    worker.claim_run(session, base_url, worker_id)
+    control_plane.claim_run(session, base_url, worker_id)
 
     call = responses.calls[0]
-    assert f"waitSeconds={worker.CLAIM_WAIT_SECONDS}" in call.request.url
+    assert f"waitSeconds={control_plane.CLAIM_WAIT_SECONDS}" in call.request.url
     connect_timeout, read_timeout = call.request.req_kwargs["timeout"]
-    assert connect_timeout == worker.REQUEST_TIMEOUT_SECONDS
-    assert read_timeout > worker.CLAIM_WAIT_SECONDS
+    assert connect_timeout == control_plane.REQUEST_TIMEOUT_SECONDS
+    assert read_timeout > control_plane.CLAIM_WAIT_SECONDS
 
 
 @responses.activate
@@ -82,7 +82,7 @@ def test_claim_204_with_retry_after_asks_to_wait_that_long(
         headers={"Retry-After": "3"},
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
     assert result.retry_after == 3
 
@@ -101,7 +101,7 @@ def test_claim_204_without_retry_after_after_a_full_wait_claims_again_at_once(
         status=204,
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
     assert result.retry_after == 0
 
@@ -121,9 +121,9 @@ def test_claim_caps_a_huge_retry_after(
         headers={"Retry-After": "3600"},
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
-    assert result.retry_after == worker.MAX_RETRY_AFTER_SECONDS
+    assert result.retry_after == control_plane.MAX_RETRY_AFTER_SECONDS
 
 
 @responses.activate
@@ -140,9 +140,9 @@ def test_claim_backs_off_on_a_204_that_came_back_too_fast_to_have_waited(
         status=204,
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
-    assert result.retry_after == worker.POLL_INTERVAL_SECONDS
+    assert result.retry_after == control_plane.POLL_INTERVAL_SECONDS
 
 
 @pytest.mark.parametrize("retry_after", MALFORMED_RETRY_AFTER)
@@ -162,7 +162,7 @@ def test_claim_treats_a_malformed_retry_after_as_absent_after_a_full_wait(
         headers={"Retry-After": retry_after},
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
     assert result.retry_after == 0
 
@@ -184,9 +184,9 @@ def test_claim_backs_off_on_a_fast_204_whatever_retry_after_says(
         headers={"Retry-After": retry_after},
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
-    assert result.retry_after == worker.POLL_INTERVAL_SECONDS
+    assert result.retry_after == control_plane.POLL_INTERVAL_SECONDS
 
 
 @responses.activate
@@ -201,7 +201,7 @@ def test_claim_returns_run_on_200(
         status=200,
     )
 
-    result = worker.claim_run(session, base_url, worker_id)
+    result = control_plane.claim_run(session, base_url, worker_id)
 
     assert result.run == run
     assert result.retry_after == 0
@@ -218,4 +218,4 @@ def test_claim_raises_http_error_on_500(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.claim_run(session, base_url, worker_id)
+        control_plane.claim_run(session, base_url, worker_id)
