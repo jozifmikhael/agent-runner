@@ -100,5 +100,8 @@ Every PR that adds or upgrades a dependency outside Dependabot carries this tabl
 
 - Dependency Review fails on an advisory of any severity and on a licence outside the allowlist,
   and shows each new package's OpenSSF Scorecard.
+- Dependency Review enforces `allow-licenses` plus the named single-package exceptions in
+  `allow-dependencies-licenses`; an exception is added only by a standards PR with the reason
+  recorded next to it.
 - Dependabot waits 7 days after a release before proposing it (`cooldown` in `.github/dependabot.yml`).
   Security updates skip the wait.
