@@ -176,13 +176,13 @@ describe('submit form', () => {
     const { mock } = setup();
     mock.mockImplementation(async (_input, init) =>
       init?.method === 'POST'
-        ? new Response('<html>', { status: 502 })
+        ? new Response('<html>', { status: 500 })
         : json(page([])),
     );
     type('x');
     submit();
 
-    expect(await screen.findByText('Request failed (HTTP 502)')).toBeTruthy();
+    expect(await screen.findByText('Request failed (HTTP 500)')).toBeTruthy();
   });
 
   it('abortsASubmitThatTakesLongerThanTheTimeoutAndKeepsTheDraftAndKey', async () => {
@@ -212,5 +212,69 @@ describe('submit form', () => {
     submit();
     await act(async () => {});
     expect(keyOf(posts(mock)[1])).toBe(keyOf(posts(mock)[0]));
+  });
+
+  it('showsUnexpectedResponseAndKeepsTheDraftAndKeyForAMalformed201', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST' ? json({ nope: 1 }, 201) : json(page([])),
+    );
+    type('do it');
+
+    submit();
+
+    expect(await screen.findByText('Unexpected response')).toBeTruthy();
+    expect((screen.getByLabelText('Task') as HTMLTextAreaElement).value).toBe(
+      'do it',
+    );
+    submit();
+    await waitFor(() => expect(posts(mock)).toHaveLength(2));
+    expect(keyOf(posts(mock)[1])).toBe(keyOf(posts(mock)[0]));
+  });
+
+  it('showsTheQueueFullMessageForA503WithProblemDetails', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST' ? problem(QUEUE_FULL, 503) : json(page([])),
+    );
+    type('x');
+    submit();
+
+    expect(await screen.findByText(/Queue is full/)).toBeTruthy();
+  });
+
+  it('releasesTheGuardWhenGeneratingTheKeyThrows', async () => {
+    const { mock } = setup();
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementationOnce(() => {
+      throw new Error('no entropy');
+    });
+    type('do it');
+
+    submit();
+    await screen.findByRole('alert');
+    submit();
+
+    await waitFor(() => expect(posts(mock)).toHaveLength(1));
+    uuid.mockRestore();
+  });
+
+  it('disablesTheTextareaWhileSubmitting', async () => {
+    const { mock } = setup();
+    let release: (response: Response) => void = () => {};
+    mock.mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((resolve) => {
+          if (init?.method !== 'POST') return resolve(json(page([])));
+          release = resolve;
+        }),
+    );
+    type('do it');
+
+    submit();
+
+    const textarea = screen.getByLabelText('Task') as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea.disabled).toBe(true));
+    await act(async () => release(json(makeRun(), 201)));
+    expect(textarea.disabled).toBe(false);
   });
 });

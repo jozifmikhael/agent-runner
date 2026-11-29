@@ -3,6 +3,7 @@ import {
   appendPage,
   isNewerOrSame,
   mergeEvents,
+  mergeSnapshot,
   upsertRun,
   type StatusFilter,
 } from './merge';
@@ -79,7 +80,7 @@ export function reducer(state: State, action: Action): State {
     case 'listLoaded':
       return {
         ...state,
-        runs: action.runs,
+        runs: mergeSnapshot(state.runs, action.runs, state.filter),
         nextCursor: action.nextCursor,
         list: { kind: 'ready' },
         loadingMore: false,

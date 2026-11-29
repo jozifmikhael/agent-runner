@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import {
   ApiError,
   QUEUE_FULL,
+  UnexpectedResponseError,
   VALIDATION_FAILED,
   describeError,
 } from '../api/errors';
@@ -33,7 +34,8 @@ function toFailure(error: unknown): Failure {
         : `try again in ${error.retryAfterSeconds} s`;
     return { general: `Queue is full, ${wait}`, taskMessages: [] };
   }
-  if (error instanceof ApiError) {
+  // A 2xx we cannot read: the run may exist, so the draft and key stay for a safe replay.
+  if (error instanceof ApiError || error instanceof UnexpectedResponseError) {
     return { general: describeError(error), taskMessages: [] };
   }
   return {
@@ -60,10 +62,10 @@ export function SubmitForm() {
     inFlight.current = true;
     setSubmitting(true);
     setFailure(null);
-    draftKey.current ??= crypto.randomUUID();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SUBMIT_TIMEOUT_MS);
     try {
+      draftKey.current ??= crypto.randomUUID();
       const run = await client.createRun(
         task,
         draftKey.current,
@@ -91,6 +93,7 @@ export function SubmitForm() {
         value={task}
         maxLength={TASK_MAX_LENGTH}
         rows={4}
+        disabled={submitting}
         aria-invalid={taskErrors.length > 0}
         aria-describedby={taskErrors.length > 0 ? 'task-errors' : undefined}
         onChange={(event) => {
@@ -100,8 +103,8 @@ export function SubmitForm() {
       />
       {taskErrors.length > 0 && (
         <ul id="task-errors" className={styles.error}>
-          {taskErrors.map((message) => (
-            <li key={message}>{message}</li>
+          {taskErrors.map((message, index) => (
+            <li key={index}>{message}</li>
           ))}
         </ul>
       )}

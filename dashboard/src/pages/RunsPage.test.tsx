@@ -6,7 +6,8 @@ import {
   within,
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { json, makeRun, page, renderApp } from '../test/support';
+import { QUEUE_FULL } from '../api/errors';
+import { json, makeRun, page, problem, renderApp } from '../test/support';
 
 const A = makeRun({
   id: '00000000-0000-4000-8000-00000000000a',
@@ -163,5 +164,48 @@ describe('runs list', () => {
     expect(
       within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('link'),
     ).toHaveLength(1);
+  });
+
+  it.each([502, 504])(
+    'showsUnreachableWithRetryForANonJson%sGatewayBody',
+    async (status) => {
+      const mock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('<html>', { status }));
+      mock.mockResolvedValueOnce(json(page([A])));
+      renderApp(mock);
+
+      expect(
+        await screen.findByText('Cannot reach the control plane'),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await rows()).toHaveLength(1);
+    },
+  );
+
+  it('keepsTheStatusForANonJson500', async () => {
+    renderApp(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response('<html>', { status: 500 })),
+    );
+
+    expect(await screen.findByText('Request failed (HTTP 500)')).toBeTruthy();
+  });
+
+  it('keepsTheStatusForA502ThatCarriesProblemDetails', async () => {
+    renderApp(
+      vi.fn<typeof fetch>().mockResolvedValue(problem(QUEUE_FULL, 502)),
+    );
+
+    expect(await screen.findByText('Request failed (HTTP 502)')).toBeTruthy();
+  });
+
+  it('keepsTheStatusForA503WithProblemDetails', async () => {
+    renderApp(
+      vi.fn<typeof fetch>().mockResolvedValue(problem(QUEUE_FULL, 503)),
+    );
+
+    expect(await screen.findByText('Request failed (HTTP 503)')).toBeTruthy();
   });
 });

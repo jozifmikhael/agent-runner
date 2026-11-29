@@ -66,3 +66,22 @@ export function appendPage(
   const known = new Set(runs.map((run) => run.id));
   return [...runs, ...page.filter((run) => !known.has(run.id))];
 }
+
+/**
+ * A fresh list snapshot replaces the loaded rows, but a row the stream updated while
+ * the request was in flight is kept when it is newer than the snapshot's copy (the
+ * same rule as the detail refetch). The snapshot is authoritative for membership: a
+ * stored row it does not contain is dropped.
+ */
+export function mergeSnapshot(
+  stored: readonly Run[],
+  snapshot: readonly Run[],
+  filter: StatusFilter,
+): readonly Run[] {
+  const byId = new Map(stored.map((run) => [run.id, run]));
+  return snapshot.flatMap((run) => {
+    const current = byId.get(run.id);
+    if (!current || isNewerOrSame(run, current)) return [run];
+    return matchesFilter(current, filter) ? [current] : [];
+  });
+}

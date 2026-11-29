@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeEvent, makeRun } from '../test/support';
-import { appendPage, mergeEvents, upsertRun } from './merge';
+import { appendPage, mergeEvents, mergeSnapshot, upsertRun } from './merge';
 
 const OLDER = makeRun({ id: 'a', createdAt: '2026-01-01T00:00:00Z' });
 const NEWER = makeRun({ id: 'b', createdAt: '2026-01-02T00:00:00Z' });
@@ -113,5 +113,31 @@ describe('appendPage', () => {
     const result = appendPage([NEWER], [NEWER, OLDER]);
 
     expect(result.map((run) => run.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('mergeSnapshot', () => {
+  const stale = makeRun({ id: 'a', updatedAt: '2026-01-01T00:00:00Z' });
+  const fresh = makeRun({
+    id: 'a',
+    status: 'running',
+    updatedAt: '2026-01-01T00:00:09Z',
+  });
+
+  it('keepsAStoredRunThatIsNewerThanTheSnapshotCopy', () => {
+    expect(mergeSnapshot([fresh], [stale], null)).toEqual([fresh]);
+  });
+
+  it('takesTheSnapshotCopyWhenItIsNewerOrSame', () => {
+    expect(mergeSnapshot([stale], [fresh], null)).toEqual([fresh]);
+    expect(mergeSnapshot([fresh], [fresh], null)).toEqual([fresh]);
+  });
+
+  it('dropsAStoredRunTheSnapshotDoesNotContain', () => {
+    expect(mergeSnapshot([fresh], [], null)).toEqual([]);
+  });
+
+  it('dropsANewerStoredRunThatLeftTheFilter', () => {
+    expect(mergeSnapshot([fresh], [stale], 'queued')).toEqual([]);
   });
 });

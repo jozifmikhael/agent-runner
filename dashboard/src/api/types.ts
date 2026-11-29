@@ -21,10 +21,14 @@ export type RunStatus = Run['status'];
 export type ProblemType = NonNullable<Schemas['ProblemResponse']['type']>;
 export type FieldViolation = Schemas['FieldViolation'];
 
-export interface RunPage {
+// The client verifies every item and normalizes an absent cursor to null.
+export type RunPage = Omit<
+  Schemas['RunPageResponse'],
+  'items' | 'nextCursor'
+> & {
   items: Run[];
   nextCursor: string | null;
-}
+};
 
 export interface RunDetail {
   run: Run;

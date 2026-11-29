@@ -40,6 +40,20 @@ afterEach(() => {
 });
 
 describe('stream connection', () => {
+  it('createsTheStreamBeforeTheFirstListFetch', async () => {
+    const order: string[] = [];
+    const mock = detailFetch();
+    const tracked = vi.fn<typeof fetch>(async (input, init) => {
+      order.push(String(input).includes('/runs?') ? 'list' : 'other');
+      return mock(input, init);
+    });
+
+    renderApp(tracked, '/', () => order.push('stream'));
+    await screen.findByRole('table', { name: 'Runs' });
+
+    expect(order.slice(0, 2)).toEqual(['stream', 'list']);
+  });
+
   it('readsReconnectingUntilTheStreamOpensThenLive', async () => {
     const { streams } = renderApp(detailFetch());
     expect(screen.getByRole('status').textContent).toBe('reconnecting');

@@ -91,9 +91,11 @@ export function page(items: Run[], nextCursor: string | null = null) {
 export function renderApp(
   fetchMock: ReturnType<typeof vi.fn<typeof fetch>>,
   route = '/',
+  onCreateStream: () => void = () => {},
 ) {
   const streams: FakeStream[] = [];
   const createStream = () => {
+    onCreateStream();
     const stream = new FakeStream();
     streams.push(stream);
     return stream;
