@@ -78,6 +78,16 @@
             "format": "int32",
             "type": "integer"
           },
+          "message": {
+            "maxLength": 256,
+            "minLength": 0,
+            "type": "string"
+          },
+          "result": {
+            "maxLength": 100000,
+            "minLength": 0,
+            "type": "string"
+          },
           "status": {
             "enum": [
               "succeeded",
@@ -108,7 +118,7 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/RunEventResponse"
+              "$ref": "#/components/schemas/RunEventDetailResponse"
             },
             "type": "array"
           },
@@ -122,6 +132,9 @@
           },
           "leaseExpiresAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "result": {
             "type": "string"
           },
           "stage": {
@@ -148,8 +161,54 @@
             "format": "date-time",
             "type": "string"
           },
+          "usage": {
+            "$ref": "#/components/schemas/RunUsageResponse"
+          },
           "workerId": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunEventDetailResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "stage_started",
+              "stage_completed",
+              "completed",
+              "lease_expired"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "plan",
+              "implement",
+              "verify"
+            ],
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/StageUsageResponse"
           }
         },
         "type": "object"
@@ -161,8 +220,20 @@
             "format": "int32",
             "type": "integer"
           },
+          "kind": {
+            "enum": [
+              "stage_started",
+              "stage_completed"
+            ],
+            "type": "string"
+          },
           "message": {
             "maxLength": 256,
+            "minLength": 0,
+            "type": "string"
+          },
+          "output": {
+            "maxLength": 100000,
             "minLength": 0,
             "type": "string"
           },
@@ -173,6 +244,9 @@
               "verify"
             ],
             "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/StageUsageRequest"
           }
         },
         "required": [
@@ -194,6 +268,7 @@
           "kind": {
             "enum": [
               "stage_started",
+              "stage_completed",
               "completed",
               "lease_expired"
             ],
@@ -213,6 +288,9 @@
               "verify"
             ],
             "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/StageUsageResponse"
           }
         },
         "type": "object"
@@ -296,6 +374,88 @@
           },
           "workerId": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunUsageResponse": {
+        "properties": {
+          "cacheCreationInputTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cacheReadInputTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "outputTokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "StageUsageRequest": {
+        "properties": {
+          "cacheCreationInputTokens": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cacheReadInputTokens": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inputTokens": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "model": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "outputTokens": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cacheCreationInputTokens",
+          "cacheReadInputTokens",
+          "inputTokens",
+          "model",
+          "outputTokens"
+        ],
+        "type": "object"
+      },
+      "StageUsageResponse": {
+        "properties": {
+          "cacheCreationInputTokens": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "cacheReadInputTokens": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "outputTokens": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
