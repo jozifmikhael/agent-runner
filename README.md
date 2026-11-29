@@ -58,6 +58,32 @@ For a persistent dev database:
 
    It binds to `http://127.0.0.1:8080` and applies Flyway migrations on startup.
 
+## Running a worker
+
+From `worker/`, with a virtualenv (`python -m venv .venv`, then
+`.venv/bin/python -m pip install -r requirements-dev.txt`; `.venv/Scripts/python.exe` on Windows):
+
+```sh
+AGENT_LLM=fake .venv/bin/python worker.py worker-1
+```
+
+| Variable | Meaning |
+|---|---|
+| `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential) or `anthropic` (real model calls). Unset or anything else exits `3` before claiming a run. |
+| `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. |
+| `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
+
+`AGENT_LLM=anthropic` makes paid calls. The SDK reads its credential from the environment
+(`ANTHROPIC_API_KEY`) or an `ant auth login` profile; it is never passed on a command line or
+logged. Tests, CI and agents always use `fake`. A run goes through three stages, `plan`,
+`implement` and `verify`; each reports its output and token usage, and the run's `result` is the
+implement text. A run whose verification does not pass, or whose model reply is refused or
+truncated, ends `failed`.
+
+Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid, a
+rejected credential, no access to the model, the spend limit reached). In the last cases the
+claimed run is not completed: its lease lapses and the run is requeued.
+
 ## API
 
 All paths are under `/api/v1`. Client endpoints manage runs; worker endpoints claim and report.
