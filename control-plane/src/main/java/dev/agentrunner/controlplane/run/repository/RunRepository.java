@@ -1,6 +1,10 @@
 package dev.agentrunner.controlplane.run.repository;
 
+import static java.time.ZoneOffset.UTC;
+
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,6 +15,7 @@ import org.springframework.stereotype.Repository;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 
@@ -50,6 +55,39 @@ public class RunRepository {
                 .param("id", runId)
                 .query(Run.class)
                 .optional();
+    }
+
+    // Keyset, never OFFSET: the row comparison walks idx_runs_created_at_id from the cursor, so a
+    // deep page costs the same as the first and rows inserted meanwhile cannot shift it. Both
+    // optional predicates are fixed fragments; every value is still a bound parameter.
+    public List<Run> findPage(final RunStatus status, final RunCursor cursor, final int limit) {
+        var predicates = new ArrayList<String>();
+        if (status != null) {
+            predicates.add("status = :status::run_status");
+        }
+        if (cursor != null) {
+            predicates.add("(created_at, id) < (:cursorCreatedAt, :cursorId)");
+        }
+        var where = predicates.isEmpty() ? "" : "WHERE " + String.join(" AND ", predicates);
+        var sql = """
+                SELECT %s
+                FROM runs
+                %s
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit
+                """.formatted(RUN_COLUMNS, where);
+
+        var statement = client.sql(sql).param("limit", limit);
+        if (status != null) {
+            statement = statement.param("status", status.name());
+        }
+        if (cursor != null) {
+            statement = statement
+                    .param("cursorCreatedAt", OffsetDateTime.ofInstant(cursor.createdAt(), UTC))
+                    .param("cursorId", cursor.id());
+        }
+
+        return statement.query(Run.class).list();
     }
 
     // Concurrent requests with the same key must yield one row; ON CONFLICT DO NOTHING lets

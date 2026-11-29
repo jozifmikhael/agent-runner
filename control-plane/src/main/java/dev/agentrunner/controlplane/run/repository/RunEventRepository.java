@@ -1,6 +1,7 @@
 package dev.agentrunner.controlplane.run.repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +37,19 @@ public class RunEventRepository {
                 .param("message", message)
                 .query(RunEvent.class)
                 .single();
+    }
+
+    public Optional<RunEvent> findById(final long eventId) {
+        var sql = """
+                SELECT %s
+                FROM run_events
+                WHERE id = :id
+                """.formatted(RUN_EVENT_COLUMNS);
+
+        return client.sql(sql)
+                .param("id", eventId)
+                .query(RunEvent.class)
+                .optional();
     }
 
     public List<RunEvent> findByRunId(final UUID runId) {

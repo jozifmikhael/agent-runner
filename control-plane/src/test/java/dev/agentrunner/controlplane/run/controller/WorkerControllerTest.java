@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
+import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.service.RunService;
 
@@ -158,6 +159,76 @@ class WorkerControllerTest {
                 .bodyJson()
                 .extractingPath("$.errors[0].field")
                 .isEqualTo("attempt");
+    }
+
+    @Test
+    void aRunNotHeldProblemCarriesTheRunNotHeldType() {
+        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED))
+                .thenThrow(new RunNotHeldException(RUN_ID, WORKER_ID));
+
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"attempt\":1,\"status\":\"succeeded\"}"))
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:run-not-held");
+    }
+
+    @Test
+    void aRunNotFoundProblemOnTheWorkerPathCarriesTheRunNotFoundType() {
+        when(runService.heartbeat(RUN_ID, WORKER_ID, 1))
+                .thenThrow(new RunNotFoundException(RUN_ID));
+
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"attempt\":1}"))
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:run-not-found");
+    }
+
+    @Test
+    void anUnexpectedErrorProblemCarriesTheInternalErrorType() {
+        when(runService.claimNext(WORKER_ID, Duration.ZERO))
+                .thenThrow(new RuntimeException("boom"));
+
+        assertThat(mvc.post().uri("/api/v1/workers/{workerId}/claims", WORKER_ID))
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:internal-error");
+    }
+
+    @Test
+    void aPathVariableViolationCarriesTheValidationFailedType() {
+        assertThat(mvc.post().uri("/api/v1/workers/{workerId}/claims", "bad worker!"))
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+    }
+
+    @Test
+    void aBodyFieldViolationCarriesTheValidationFailedType() {
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+    }
+
+    @Test
+    void anUnreadableBodyCarriesTheValidationFailedType() {
+        assertThat(mvc.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{not json"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
     }
 
     @Test

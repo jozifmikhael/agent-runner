@@ -68,6 +68,8 @@ Errors use Problem Details (RFC 9457).
 | Method & path | Success | Purpose |
 |---|---|---|
 | `POST /runs` | `201` + `Location` | Submit a task |
+| `GET /runs` | `200` | List runs, newest first, one page at a time |
+| `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
@@ -85,6 +87,79 @@ underscore, or hyphen) so a client can safely retry after a timeout without crea
 - No key: unchanged behaviour.
 
 Keys never expire yet.
+
+#### Listing runs
+
+`GET /runs?status=<status>&limit=<1..100>&cursor=<cursor>` returns
+`{"items": [<run>...], "nextCursor": "..." | null}`, newest first (`created_at`, then `id`, both
+descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`; `limit`
+defaults to `20`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
+together with the same `status`, to get the next page. A cursor is opaque: only ever send back one
+the server gave you. A bad `status`, `limit`, or `cursor` is a `400` (`validation-failed`).
+
+Paging is keyset-based, so a deep page costs as much as the first, and runs submitted while you
+page never shift or repeat the rows you have not reached yet. They sort ahead of your cursor, so
+you will not see them until you start again from the first page.
+
+Each event in a run's `events` carries its own `id` (a number that grows with every event).
+
+#### Live stream
+
+`GET /runs/stream` is a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+stream (`Accept: text/event-stream`; `curl -N` shows it). It sends:
+
+| Event | Data | When |
+|---|---|---|
+| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, requeue, failure |
+| `run-event` | The event, with its `runId` and `id` | An event is appended |
+| `: keep-alive` (comment) | none | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
+
+A heartbeat renewing a lease is not a change and sends nothing. A `run` event always carries the
+run's state at the moment it was sent, which can already be newer than the change that triggered
+it; treat each one as "this is the run now".
+
+The stream sends only what happens while you are connected. **After a reconnect, nothing missed is
+replayed: re-fetch `GET /runs` and carry on from the stream.** A connection also ends after
+`agent-runner.stream.timeout` (default `30m`); a browser's `EventSource` reconnects by itself, so
+treat every reconnect as a reason to re-fetch. A client that reads too slowly to keep up (more than 64 events behind) is disconnected the same way.
+
+#### Errors
+
+Every error is a Problem Details (RFC 9457) body whose `type` is stable. Branch on `type`, never
+on `detail`:
+
+| `type` | Status | Meaning |
+|---|---|---|
+| `urn:agent-runner:problem:validation-failed` | `400` | A path, query, header, or body value is invalid; `errors` lists each `field` |
+| `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
+| `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
+| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different `task` |
+| `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
+| `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
+
+Errors raised by the web layer itself for other reasons (an unknown path, a wrong method) keep the
+default `about:blank` type.
+
+#### API description
+
+OpenAPI 3.1 is served at `/v3/api-docs`, with operations tagged `client` and `worker`. Swagger UI
+is off unless `agent-runner.api-docs.ui-enabled` is `true` (then at `/swagger-ui.html`).
+
+The same description is committed as `control-plane/openapi.json`, and the dashboard generates its
+types from that file. A test fails when the API and the file disagree; after changing the API,
+regenerate it and commit the diff:
+
+```sh
+cd control-plane
+./gradlew integrationTest -PupdateOpenApi
+```
+
+#### Browser access (CORS)
+
+Browsers may call `/api/v1/runs/**` (`GET` and `POST`) only from the origins listed in
+`agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
+explicit (`http://localhost:5173`); a wildcard is rejected at startup. Worker paths are never open
+to browsers.
 
 ### Worker
 

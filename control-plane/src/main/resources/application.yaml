@@ -15,7 +15,22 @@ spring:
     virtual:
       enabled: true
 
+springdoc:
+  default-produces-media-type: application/json
+  api-docs:
+    version: openapi_3_1
+  swagger-ui:
+    enabled: ${agent-runner.api-docs.ui-enabled}
+
 agent-runner:
+  api-docs:
+    ui-enabled: false
+  # Browser origins allowed to call /api/v1/runs/**. Empty means no cross-origin access.
+  cors:
+    allowed-origins: []
+  stream:
+    timeout: 30m
+    keep-alive-interval: 15s
   lease:
     duration: 30s
     sweep-interval: 5s

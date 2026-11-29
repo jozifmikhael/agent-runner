@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,6 +25,7 @@ import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
@@ -311,9 +313,38 @@ class RunServiceTest {
                 .isInstanceOf(IdempotencyKeyConflictException.class);
     }
 
+    @Test
+    void listRunsWithAnExtraRowReturnsTheFirstLimitRowsAndACursorAtTheLastOfThem() {
+        var rows = List.of(aRunWithId(), aRunWithId(), aRunWithId());
+        when(runRepository.findPage(null, null, 3)).thenReturn(rows);
+
+        var page = runService.listRuns(null, 2, null);
+
+        assertThat(page.items()).containsExactly(rows.get(0), rows.get(1));
+        assertThat(page.next()).isEqualTo(RunCursor.of(rows.get(1)));
+    }
+
+    @Test
+    void listRunsWithNoExtraRowReturnsEveryRowAndNoCursor() {
+        var rows = List.of(aRunWithId(), aRunWithId());
+        when(runRepository.findPage(RunStatus.QUEUED, null, 3)).thenReturn(rows);
+
+        var page = runService.listRuns(RunStatus.QUEUED, 2, null);
+
+        assertThat(page.items()).isEqualTo(rows);
+        assertThat(page.next()).isNull();
+    }
+
     private Run aRun() {
         var now = Instant.now();
 
         return new Run(RUN_ID, TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now, now);
+    }
+
+    private Run aRunWithId() {
+        var now = Instant.now();
+
+        return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
+                now, now);
     }
 }
