@@ -64,9 +64,17 @@ or a person adds, or upgrades outside Dependabot.
      it gets the same checks.
    - **Exit.** Keep its use behind one small class or module, so swapping it out is a one-file change.
 
-If OSV, deps.dev, or a registry cannot be reached from where you run, say so in the table. CI's
-Dependency Review runs the vulnerability and licence checks against GitHub's advisory database
-either way.
+If OSV or deps.dev cannot be reached (the cloud sandbox's proxy may refuse them), use what can be
+reached and name the source in the table:
+- **Vulnerabilities:** PyPI's JSON API returns OSV data under `vulnerabilities`
+  (`https://pypi.org/pypi/<name>/<v>/json`); `npm audit` against the lockfile; and GitHub's advisory
+  database, which the coordinator searches with the GitHub MCP tools and passes in.
+- **Release date and licence:** the registry, as above.
+- **Scorecard:** if deps.dev is unreachable, record `n/a (unreachable)`. The CI Dependency Review
+  shows it on the PR.
+
+A source that could not be reached is never a reason to stop. CI's Dependency Review runs the
+vulnerability and licence checks against GitHub's advisory database either way.
 
 ## Pinning
 
