@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
@@ -130,9 +131,11 @@ public class RunService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RunWithEvents getRunWithEvents(final UUID runId) {
         var run = findById(runId);
+        var result = runRepository.findResultById(runId).orElse(null);
+        var usage = runEventRepository.sumUsageByRunId(runId).orElse(null);
         var events = runEventRepository.findByRunId(runId);
 
-        return new RunWithEvents(run, events);
+        return new RunWithEvents(run, result, usage, events);
     }
 
     // Each attempt is its own statement and no database connection is held while waiting. The
@@ -160,19 +163,19 @@ public class RunService {
 
     @Transactional
     public RunEvent recordEvent(final UUID runId, final String workerId, final int attempt,
-            final RunStage stage, final String message) {
-        var rowsAffected = runRepository.updateStage(runId, workerId, attempt, stage);
+            final NewStageEvent event) {
+        var rowsAffected = runRepository.updateStage(runId, workerId, attempt, event.stage());
         if (rowsAffected == 0) {
             throw notHeldOrNotFound(runId, workerId);
         }
 
-        return runEventRepository.createRunEvent(runId, stage, message);
+        return runEventRepository.createRunEvent(runId, event);
     }
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
     public Run complete(final UUID runId, final String workerId, final int attempt,
-            final CompletionStatus status) {
-        return runRepository.complete(runId, workerId, attempt, status)
+            final CompletionStatus status, final String message, final String result) {
+        return runRepository.complete(runId, workerId, attempt, status, message, result)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
     }
 

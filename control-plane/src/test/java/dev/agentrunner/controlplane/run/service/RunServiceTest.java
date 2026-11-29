@@ -24,9 +24,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
+import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
@@ -69,13 +71,16 @@ class RunServiceTest {
     @InjectMocks
     private RunService runService;
 
+    private final NewStageEvent event = new NewStageEvent(WorkerEventKind.STAGE_STARTED,
+            RunStage.PLAN, "msg", null, null);
+
     @Test
     void recordEventOnMissingRunThrowsRunNotFoundException() {
         when(runRepository.updateStage(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN)).thenReturn(0);
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
         assertThatThrownBy(
-                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN, "msg"))
+                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, event))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
@@ -85,29 +90,33 @@ class RunServiceTest {
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
         assertThatThrownBy(
-                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN, "msg"))
+                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, event))
                 .isInstanceOf(RunNotHeldException.class);
     }
 
     @Test
     void completeOnMissingRunThrowsRunNotFoundException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                CompletionStatus.SUCCEEDED, null, null))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
         assertThatThrownBy(
-                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                        CompletionStatus.SUCCEEDED, null, null))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
     @Test
     void completeOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                CompletionStatus.SUCCEEDED, null, null))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
         assertThatThrownBy(
-                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                        CompletionStatus.SUCCEEDED, null, null))
                 .isInstanceOf(RunNotHeldException.class);
     }
 
