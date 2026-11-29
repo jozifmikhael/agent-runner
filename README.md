@@ -58,6 +58,27 @@ For a persistent dev database:
 
    It binds to `http://127.0.0.1:8080` and applies Flyway migrations on startup.
 
+## Dashboard
+
+`dashboard/` is a Vite + React + TypeScript app that lists runs, shows a run's event timeline,
+lets you submit a task, and updates live from `GET /runs/stream`. It needs Node 22 and a control
+plane on `http://127.0.0.1:8080` (the dev and preview servers proxy `/api` there).
+
+```sh
+cd dashboard
+npm ci --ignore-scripts   # install exactly what package-lock.json says, without running install scripts
+npm run dev               # http://localhost:5173
+npm run build             # type-check and build into dist/
+npm run preview           # serve dist/ with the same /api proxy
+npm test                  # Vitest + Testing Library, no control plane needed
+npm run lint && npm run format:check
+```
+
+The API types in `src/api/schema.ts` are generated from `control-plane/openapi.json`; after the API
+changes, regenerate the OpenAPI file (see "API description") and then run `npm run gen:api` and
+commit both. The package lock must be written by npm 11 (`npx npm@11 install --ignore-scripts`):
+Node 22's bundled npm 10 cannot resolve it, though it installs from the lock fine.
+
 ## API
 
 All paths are under `/api/v1`. Client endpoints manage runs; worker endpoints claim and report.

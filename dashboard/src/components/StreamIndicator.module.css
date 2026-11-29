@@ -1,0 +1,14 @@
+.live,
+.reconnecting {
+  font-size: 0.85rem;
+}
+
+.live::before {
+  content: '● ';
+  color: var(--ok);
+}
+
+.reconnecting::before {
+  content: '○ ';
+  color: var(--danger);
+}
