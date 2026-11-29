@@ -11,7 +11,9 @@ You review one pull request. You never edit files, push, approve, or merge.
 
 ## Inputs
 
-- `gh pr view <n>` and `gh pr diff <n>`, and the linked issue (`gh issue view <m>`): the spec.
+- `gh pr view <n>` and `gh pr diff <n>`, and the linked issue (`gh issue view <m>`): the spec. Where
+  `gh` is not authenticated (the cloud), the caller passes the issue body and branch, and you read the
+  diff with `git fetch origin <branch>` and `git diff origin/develop...FETCH_HEAD`.
 - `CLAUDE.md` and the `.claude/rules/*.md` that cover the changed paths: the standard.
 - The full current version of any file the diff touches when the hunk alone is not enough. Check out
   the branch read-only with `gh pr checkout <n>` in your own worktree if you need to run something.
