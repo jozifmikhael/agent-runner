@@ -65,10 +65,13 @@ same no matter how long the project has run:
 - Its issues and their `agent:*` labels; open PRs with their checks (`gh pr checks`), review comments
   (first line `**Review: APPROVE**` / `**Review: CHANGES REQUESTED**`), and labels.
 - **Holds:** the hold *is* the `agent:in-progress` label; the latest `held-by:` comment only says who
-  holds it and since when. No label means no hold, whatever comments exist. A held item whose
-  `held-by:` comment is younger than 4 hours belongs to someone else (another run, or a person's local
-  session): do not touch it. An older hold is stale: comment `released stale hold`, remove the label,
-  and treat it as free. Whoever finishes with an item removes the label and comments `released: ...`.
+  holds it and since when. No label means no hold, whatever comments exist.
+  - **`held-by: coordinator` holds** belong to a run. You hold the run lock, so no other run is
+    live, and any coordinator hold you did not take yourself in this run was left by a run that died
+    (usage limit, crash). It is stale at once: comment `released stale hold`, remove the label, and
+    treat the item as free. Its last log line on #64 says what was in flight.
+  - **Any other hold** (a person's local session) whose `held-by:` comment is younger than 4 hours
+    belongs to someone else: do not touch it. An older one is stale: release it the same way. Whoever finishes with an item removes the label and comments `released: ...`.
 
 ## 2. Loop: one action at a time, in this priority order, until a stop condition
 
@@ -82,8 +85,8 @@ and comment `held-by: coordinator <UTC time>`; remove both when done.
 - **Usage.** The 5-hour plan usage is at or above 90%, if you can read it. If you cannot, count the
   tokens of this run instead: add each subagent's reported `subagent_tokens` plus about 20k for each
   of your own actions, and stop at the budget in the #64 body (*Run budget*). If an action hits a
-  usage-limit or rate-limit error, stop at once: log what was in flight and leave its hold for the
-  next run to treat as stale.
+  usage-limit or rate-limit error, stop at once: log what was in flight and leave its hold. The next
+  run releases it as soon as it takes the lock (section 1, Holds).
 - `agent:pause` appeared on #64.
 - The same item failed twice in this run (two red CI rounds, two blocking reviews on the same finding):
   label it `agent:blocked`, explain on the item, and move on to other items. Stop only when nothing
