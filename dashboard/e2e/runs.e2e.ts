@@ -1,0 +1,107 @@
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
+import { CONTROL_PLANE_URL } from './control-plane';
+
+// Mirrors `claimed_run` in worker/tests/contract/conftest.py.
+const MAX_CLAIMS_PER_RUN = 50;
+const SUCCEEDED = 'succeeded';
+const STAGES = ['plan', 'implement', 'verify'] as const;
+
+interface ClaimedRun {
+  id: string;
+  task: string;
+  attempt: number;
+}
+
+async function submitTask(page: Page): Promise<{ task: string; row: Locator }> {
+  const task = `e2e-${crypto.randomUUID()}`;
+  await page.goto('/');
+  // Wait for the stream so the row can only arrive through it or the submit response.
+  await expect(page.getByRole('status')).toHaveText('live');
+  await page.getByLabel('Task').fill(task);
+  await page.getByRole('button', { name: 'Submit' }).click();
+  const row = page
+    .getByRole('table', { name: 'Runs' })
+    .getByRole('row')
+    .filter({ hasText: task });
+  return { task, row };
+}
+
+async function postWorker(
+  request: APIRequestContext,
+  workerId: string,
+  run: ClaimedRun,
+  path: 'events' | 'completion',
+  body: Record<string, unknown>,
+): Promise<void> {
+  const response = await request.post(
+    `${CONTROL_PLANE_URL}/api/v1/workers/${workerId}/runs/${run.id}/${path}`,
+    { data: { attempt: run.attempt, ...body } },
+  );
+  expect(response.ok(), `${path} rejected: ${response.status()}`).toBe(true);
+}
+
+async function claimRunWithTask(
+  request: APIRequestContext,
+  task: string,
+  workerId: string,
+): Promise<ClaimedRun> {
+  for (let claims = 0; claims < MAX_CLAIMS_PER_RUN; claims++) {
+    const response = await request.post(
+      `${CONTROL_PLANE_URL}/api/v1/workers/${workerId}/claims?waitSeconds=0`,
+    );
+    expect(response.status(), 'queue empty before the run was claimed').toBe(
+      200,
+    );
+    const run = (await response.json()) as ClaimedRun;
+    if (run.task === task) return run;
+    // Left by other tests or earlier suite runs: finish it so it cannot block ours.
+    await postWorker(request, workerId, run, 'completion', {
+      status: SUCCEEDED,
+    });
+  }
+  throw new Error(`run not claimed within ${MAX_CLAIMS_PER_RUN} claims`);
+}
+
+test('submittedTaskAppearsQueuedWithoutReload', async ({ page }) => {
+  const { row } = await submitTask(page);
+
+  await expect(row.getByRole('cell', { name: 'queued' })).toBeVisible();
+});
+
+test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
+  page,
+  request,
+}) => {
+  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
+  const { task, row } = await submitTask(page);
+  await expect(row.getByRole('cell', { name: 'queued' })).toBeVisible();
+
+  const run = await claimRunWithTask(request, task, workerId);
+
+  await expect(row.getByRole('cell', { name: 'running' })).toBeVisible();
+  await row.getByRole('link').click();
+  const items = page
+    .getByRole('list', { name: 'Events' })
+    .getByRole('listitem');
+  await expect(items.first()).toBeVisible();
+  let seen = await items.count();
+  for (const stage of STAGES) {
+    await postWorker(request, workerId, run, 'events', {
+      stage,
+      message: `Started ${stage}`,
+    });
+    seen += 1;
+    await expect(items).toHaveCount(seen);
+    await expect(items.last()).toContainText(`Started ${stage}`);
+  }
+  await postWorker(request, workerId, run, 'completion', {
+    status: SUCCEEDED,
+  });
+  await expect(page.getByText(SUCCEEDED, { exact: true })).toBeVisible();
+});
