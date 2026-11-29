@@ -26,7 +26,6 @@ import dev.agentrunner.controlplane.run.entity.RunEvent;
 import dev.agentrunner.controlplane.run.entity.RunEventKind;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
-import dev.agentrunner.controlplane.run.validation.TextLimits;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
@@ -326,7 +325,7 @@ class WorkerControllerTest {
         when(runService.recordEvent(eq(RUN_ID), eq(WORKER_ID), eq(1), any()))
                 .thenReturn(new RunEvent(1, RUN_ID, RunEventKind.STAGE_COMPLETED, RunStage.PLAN,
                         null, null, null, null, null, null, null, Instant.now()));
-        var output = "a".repeat(TextLimits.MAX_OUTPUT_LENGTH);
+        var output = "a".repeat(100_000);
 
         assertThat(postEvent("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","
                 + "\"output\":\"" + output + "\"}")).hasStatus(HttpStatus.CREATED);
@@ -334,7 +333,7 @@ class WorkerControllerTest {
 
     @Test
     void outputOneOverTheLimitReturnsBadRequest() {
-        var output = "a".repeat(TextLimits.MAX_OUTPUT_LENGTH + 1);
+        var output = "a".repeat(100_001);
 
         assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","
                 + "\"output\":\"" + output + "\"}", "output");
@@ -354,7 +353,7 @@ class WorkerControllerTest {
 
     @Test
     void oversizeResultReturnsBadRequest() {
-        var result = "a".repeat(TextLimits.MAX_OUTPUT_LENGTH + 1);
+        var result = "a".repeat(100_001);
 
         assertThat(mvc.post()
                 .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
