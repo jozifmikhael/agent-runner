@@ -18,6 +18,12 @@ public class RunEventRepository {
             + "input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, "
             + "created_at";
 
+    // The stream never carries output, so it is not read for it: up to 100k characters per event
+    // would be loaded only to be dropped. The record still maps an output column, hence NULL.
+    private static final String RUN_EVENT_STREAM_COLUMNS = "id, run_id, kind, stage, message, "
+            + "NULL AS output, model, input_tokens, output_tokens, cache_read_input_tokens, "
+            + "cache_creation_input_tokens, created_at";
+
     private final JdbcClient client;
 
     public RunEventRepository(final JdbcClient client) {
@@ -73,12 +79,13 @@ public class RunEventRepository {
                 .optional();
     }
 
+    // Without output, for the stream (RUN_EVENT_STREAM_COLUMNS).
     public Optional<RunEvent> findById(final long eventId) {
         var sql = """
                 SELECT %s
                 FROM run_events
                 WHERE id = :id
-                """.formatted(RUN_EVENT_COLUMNS);
+                """.formatted(RUN_EVENT_STREAM_COLUMNS);
 
         return client.sql(sql)
                 .param("id", eventId)

@@ -22,6 +22,7 @@ import dev.agentrunner.controlplane.run.dto.StageUsageRequest;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
+import dev.agentrunner.controlplane.run.service.LeaseSweepService;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -31,10 +32,14 @@ class RunOutputUsageIT {
 
     private static final String WORKER_ID = "worker-1";
     private static final int FIRST_ATTEMPT = 1;
+    private static final int SECOND_ATTEMPT = 2;
     private static final int STALE_ATTEMPT = 99;
 
     @Autowired
     private RestTestClient restTestClient;
+
+    @Autowired
+    private LeaseSweepService leaseSweepService;
 
     @Autowired
     private JdbcClient jdbcClient;
@@ -62,6 +67,30 @@ class RunOutputUsageIT {
                 .jsonPath("$.events[0].kind").isEqualTo("stage_completed")
                 .jsonPath("$.events[0].output").isEqualTo("the plan")
                 .jsonPath("$.events[0].usage.model").isEqualTo("test-model");
+    }
+
+    // Tokens spent by an attempt that lost its lease were still spent, so the total covers them.
+    @Test
+    void runUsageTotalCoversEveryAttemptNotOnlyTheCurrentOne() {
+        var runId = submitAndClaim();
+        postStageCompleted(runId, FIRST_ATTEMPT, RunStage.PLAN, "first", usage(10, 20, 30, 40));
+        jdbcClient.sql("UPDATE runs SET lease_expires_at = now() - interval '1 second' "
+                + "WHERE id = :id")
+                .param("id", runId)
+                .update();
+        leaseSweepService.sweepExpiredLeases();
+        claim();
+        postStageCompleted(runId, SECOND_ATTEMPT, RunStage.PLAN, "second", usage(1, 2, 3, 4));
+
+        restTestClient.get()
+                .uri("/api/v1/runs/{runId}", runId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.usage.inputTokens").isEqualTo(11)
+                .jsonPath("$.usage.outputTokens").isEqualTo(22)
+                .jsonPath("$.usage.cacheReadInputTokens").isEqualTo(33)
+                .jsonPath("$.usage.cacheCreationInputTokens").isEqualTo(44);
     }
 
     @Test
@@ -163,11 +192,15 @@ class RunOutputUsageIT {
                 .expectBody(RunResponse.class)
                 .returnResult()
                 .getResponseBody();
+        claim();
+
+        return created.id();
+    }
+
+    private void claim() {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
                 .exchange()
                 .expectStatus().isOk();
-
-        return created.id();
     }
 }

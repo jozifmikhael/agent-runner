@@ -26,14 +26,17 @@ import dev.agentrunner.controlplane.run.dto.RunEventRequest;
 import dev.agentrunner.controlplane.run.dto.RunEventResponse;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
+import dev.agentrunner.controlplane.run.dto.StageUsageRequest;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
+import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
 import dev.agentrunner.controlplane.run.service.LeaseSweepService;
 import dev.agentrunner.controlplane.run.service.RunStreamBroadcaster;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 import dev.agentrunner.controlplane.support.SseTestClient;
 import dev.agentrunner.controlplane.support.SseTestClient.Message;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -111,6 +114,32 @@ class RunStreamIT {
         assertThat(streamed.runId()).isEqualTo(created.id());
         assertThat(streamed.id()).isPositive();
         assertThat(streamed.message()).isEqualTo("planning");
+    }
+
+    // Raw JSON on purpose: dataAs(RunEventResponse.class) drops unknown fields, so a leaked
+    // output would pass unseen.
+    @Test
+    void aStageCompletedEventIsStreamedWithUsageButWithoutOutput() throws Exception {
+        var created = submit("do the thing");
+        claim();
+        var event = new RunEventRequest(FIRST_ATTEMPT, WorkerEventKind.STAGE_COMPLETED,
+                RunStage.PLAN, null, "secret plan",
+                new StageUsageRequest("test-model", 1, 2, 3, 4));
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .body(event)
+                .exchange()
+                .expectStatus().isCreated();
+
+        var message = stream.await(
+                (candidate) -> candidate.event().equals("run-event")
+                        && candidate.data().contains(created.id().toString()),
+                DELIVERY_BOUND);
+
+        var json = JsonMapper.builder().build().readTree(message.data());
+        assertThat(json.at("/usage/inputTokens").asInt()).isEqualTo(1);
+        assertThat(json.has("output")).isFalse();
+        assertThat(message.data()).doesNotContain("secret plan");
     }
 
     @Test

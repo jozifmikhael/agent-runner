@@ -7,6 +7,8 @@ public final class TextLimits {
 
     public static final int MAX_MESSAGE_LENGTH = 256;
 
+    public static final int MAX_MODEL_LENGTH = 64;
+
     private TextLimits() {
     }
 }

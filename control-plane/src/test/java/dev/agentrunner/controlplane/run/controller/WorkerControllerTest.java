@@ -36,6 +36,12 @@ class WorkerControllerTest {
 
     private static final String WORKER_ID = "worker-1";
     private static final UUID RUN_ID = UUID.randomUUID();
+    private static final String EVENTS_URI = "/api/v1/workers/{workerId}/runs/{runId}/events";
+    private static final String COMPLETION_URI =
+            "/api/v1/workers/{workerId}/runs/{runId}/completion";
+    private static final String USAGE =
+            "{\"model\":\"m\",\"inputTokens\":1,\"outputTokens\":2,"
+                    + "\"cacheReadInputTokens\":3,\"cacheCreationInputTokens\":4}";
 
     @Autowired
     private MockMvcTester mvc;
@@ -252,13 +258,6 @@ class WorkerControllerTest {
                 .doesNotContain("secret-host");
     }
 
-    private static final String EVENTS_URI = "/api/v1/workers/{workerId}/runs/{runId}/events";
-    private static final String COMPLETION_URI =
-            "/api/v1/workers/{workerId}/runs/{runId}/completion";
-    private static final String USAGE =
-            "{\"model\":\"m\",\"inputTokens\":1,\"outputTokens\":2,"
-                    + "\"cacheReadInputTokens\":3,\"cacheCreationInputTokens\":4}";
-
     private MockMvcTester.MockMvcRequestBuilder postEvent(final String body) {
         return mvc.post()
                 .uri(EVENTS_URI, WORKER_ID, RUN_ID)
@@ -272,15 +271,17 @@ class WorkerControllerTest {
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .bodyJson()
                 .extractingPath("$.errors[0].field")
-                .asString()
-                .contains(field);
+                .isEqualTo(field);
     }
 
     @Test
     void eventKindOtherThanTheWorkerKindsReturnsBadRequest() {
         assertThat(postEvent("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"lease_expired\"}"))
                 .hasStatus(HttpStatus.BAD_REQUEST)
-                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
     }
 
     @Test
@@ -297,27 +298,28 @@ class WorkerControllerTest {
 
     @Test
     void outputOnAStageStartedEventReturnsBadRequestNamingTheField() {
-        assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"output\":\"x\"}", "output");
+        assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"output\":\"x\"}",
+                "outputOnlyOnStageCompleted");
     }
 
     @Test
     void usageOnAStageStartedEventReturnsBadRequestNamingTheField() {
         assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"usage\":" + USAGE + "}",
-                "usage");
+                "usageOnlyOnStageCompleted");
     }
 
     @Test
     void usageWithoutOutputTokensReturnsBadRequest() {
         assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","
                 + "\"usage\":{\"model\":\"m\",\"inputTokens\":1,"
-                + "\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}", "outputTokens");
+                + "\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}", "usage.outputTokens");
     }
 
     @Test
     void negativeTokenCountReturnsBadRequest() {
         assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","
                 + "\"usage\":{\"model\":\"m\",\"inputTokens\":-1,\"outputTokens\":0,"
-                + "\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}", "inputTokens");
+                + "\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}", "usage.inputTokens");
     }
 
     @Test
@@ -372,5 +374,12 @@ class WorkerControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"attempt\":1,\"status\":\"failed\",\"message\":\"a\\u0000\"}"))
                 .hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void usageModelContainingNulReturnsBadRequest() {
+        assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","
+                + "\"usage\":{\"model\":\"a\\u0000b\",\"inputTokens\":1,\"outputTokens\":0,"
+                + "\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}", "usage.model");
     }
 }
