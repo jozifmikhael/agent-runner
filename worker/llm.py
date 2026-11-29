@@ -216,8 +216,8 @@ def _usage_of(usage: Any) -> Usage:
     else:
         attempts = [usage]
     return Usage(
-        sum(item.input_tokens or 0 for item in attempts),
-        sum(item.output_tokens or 0 for item in attempts),
+        sum(item.input_tokens for item in attempts),
+        sum(item.output_tokens for item in attempts),
         sum(item.cache_read_input_tokens or 0 for item in attempts),
         sum(item.cache_creation_input_tokens or 0 for item in attempts),
     )

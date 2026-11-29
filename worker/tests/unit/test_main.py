@@ -40,7 +40,11 @@ def test_main_exits_3_without_claiming_when_the_startup_check_finds_the_model_un
         def check_available(self) -> None:
             raise llm.ModelUnavailableError("NotFoundError")
 
+    def claim_loop(*_: object) -> None:
+        pytest.fail("the worker started claiming before the startup check passed")
+
     monkeypatch.setattr(llm, "build_model", lambda *_: UnusableModel())
+    monkeypatch.setattr(worker, "run_loop", claim_loop)
 
     exit_code = _run_main(monkeypatch, AGENT_LLM="fake")
 
