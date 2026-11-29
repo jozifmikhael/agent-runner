@@ -18,10 +18,18 @@ repeat, until a stop condition in section 2 holds.
    neither works, stop. Issue #64 must exist and be open; if not, stop and say so in your final
    message.
 2. Issue #64 has the label `agent:pause` -> comment "Paused, no action." on #64 and stop.
-3. **Run lock.** If #64 has the label `agent:running` and its latest `run-lock:` comment is younger
-   than 5 hours, another run is working: stop without commenting. Otherwise add `agent:running` and
-   comment `run-lock: coordinator <UTC time>`. Remove the label when the run ends, however it ends
-   (stop condition, error, or nothing to do).
+3. **Run lock.** The lock is the `agent:running` label on #64, kept alive by the run's comments
+   there: its `run-lock:` comment, then a log line after every action.
+   - If #64 has `agent:running` and its newest comment is younger than **2 hours**, another run is
+     working: stop without commenting. A run that dies (usage limit, crash) stops commenting, so
+     its lock goes stale after 2 hours rather than idling the board for longer.
+   - Otherwise comment `run-lock: coordinator <UTC time>`, add `agent:running` if it is missing, then
+     re-read the #64 comments. If a different `run-lock:` comment was posted after the newest
+     `Run ended` comment and before yours, a run that started at the same moment holds the lock:
+     stop without further comments. The earlier comment wins.
+   - Any action expected to take over an hour (a large implementer task) gets a one-line `still
+     working on <item>` comment on #64 before it starts, so the lock stays fresh.
+   - Remove the label when the run ends, however it ends (stop condition, error, or nothing to do).
 4. Read `CLAUDE.md` and the role files in `.claude/agents/`. They are the rules; this file only routes.
 
 ## Memory: what to read, what to write
