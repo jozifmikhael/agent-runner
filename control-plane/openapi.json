@@ -418,7 +418,7 @@
           },
           "model": {
             "maxLength": 64,
-            "minLength": 1,
+            "minLength": 0,
             "type": "string"
           },
           "outputTokens": {
