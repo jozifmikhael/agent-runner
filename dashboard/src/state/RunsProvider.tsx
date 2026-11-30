@@ -169,7 +169,7 @@ export function RunsProvider({
       });
       current.addEventListener('run-event', (event) => {
         const parsed = parseMessage('run-event', event, isRunEvent);
-        void parsed; // BREAK 2: no dispatch
+        if (parsed) dispatch({ type: 'eventReceived', event: parsed });
       });
     };
 
