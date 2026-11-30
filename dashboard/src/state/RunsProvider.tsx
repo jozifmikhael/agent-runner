@@ -173,7 +173,7 @@ export function RunsProvider({
       });
     };
 
-    // BREAK 1: connect();
+    connect();
     return () => {
       clearTimeout(timer);
       source?.close();
