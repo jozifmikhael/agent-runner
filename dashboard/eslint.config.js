@@ -2,7 +2,9 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'src/api/schema.ts'] },
+  {
+    ignores: ['dist', 'src/api/schema.ts', 'playwright-report', 'test-results'],
+  },
   tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
   {

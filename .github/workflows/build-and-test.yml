@@ -155,3 +155,133 @@ jobs:
         with:
           name: contract-control-plane-log
           path: control-plane.log
+
+  dashboard:
+    name: "Dashboard: lint, test, build"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  e2e:
+    name: "End-to-end: Playwright"
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: agent_runner
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d agent_runner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Throwaway values for the service container above; not secrets.
+      DATABASE: agent_runner
+      DATABASE_USER: e2e
+      DATABASE_PASSWORD: e2e
+      CONTROL_PLANE_URL: http://127.0.0.1:8080
+      APP_LOG: ${{ github.workspace }}/control-plane.log
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Build control plane jar
+        working-directory: control-plane
+        run: ./gradlew bootJar --no-daemon
+
+      - name: Start control plane
+        working-directory: ${{ github.workspace }}
+        run: nohup java -jar control-plane/build/libs/control-plane-0.0.1-SNAPSHOT.jar > "$APP_LOG" 2>&1 &
+
+      - name: Wait for control plane
+        run: |
+          # An unknown run id answers 404 only once the app and its database are up.
+          for _ in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' \
+              "$CONTROL_PLANE_URL/api/v1/runs/$(cat /proc/sys/kernel/random/uuid)" || true)
+            [ "$status" = "404" ] && exit 0
+            sleep 2
+          done
+          echo "control plane not ready after 120s" >&2
+          cat "$APP_LOG" >&2
+          exit 1
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build dashboard
+        run: npm run build
+
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Run end-to-end tests
+        run: npm run test:e2e
+
+      - name: Print control plane log
+        if: failure()
+        run: cat "$APP_LOG"
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            dashboard/playwright-report/
+            dashboard/test-results/
+
+      - name: Upload control plane log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-control-plane-log
+          path: control-plane.log
