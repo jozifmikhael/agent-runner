@@ -89,8 +89,9 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
   const items = page
     .getByRole('list', { name: 'Events' })
     .getByRole('listitem');
-  await expect(items.first()).toBeVisible();
-  let seen = await items.count();
+  // A claim appends no event, so the timeline starts empty.
+  await expect(page.getByText('No events yet.')).toBeVisible();
+  let seen = 0;
   for (const stage of STAGES) {
     await postWorker(request, workerId, run, 'events', {
       stage,
