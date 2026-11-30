@@ -106,7 +106,7 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
   });
   await expect(
     page
-      .locator('div')
+      .locator('dl > div')
       .filter({ has: page.getByText('Status', { exact: true }) })
       .locator('dd'),
   ).toHaveText(SUCCEEDED);
