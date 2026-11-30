@@ -74,6 +74,12 @@ npm test                  # Vitest + Testing Library, no control plane needed
 npm run lint && npm run format:check
 ```
 
+End-to-end tests (`npm run test:e2e`, Playwright) drive the built app against a live control plane.
+Run `npm run build` first and `npx playwright install chromium` once, then start a control plane
+with `./gradlew bootTestRun` in `control-plane/` (a throwaway database; prefer it to `bootRun`, which
+uses the dev database). For a control plane on another port set `CONTROL_PLANE_URL` for both the
+preview proxy and the tests, e.g. `CONTROL_PLANE_URL=http://127.0.0.1:8081 npm run test:e2e`.
+
 The API types in `src/api/schema.ts` are generated from `control-plane/openapi.json`; after the API
 changes, regenerate the OpenAPI file (see "API description") and then run `npm run gen:api` and
 commit both. The package lock must be written by npm 11 (`npx npm@11 install --ignore-scripts`):

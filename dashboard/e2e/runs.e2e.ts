@@ -104,5 +104,10 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
   await postWorker(request, workerId, run, 'completion', {
     status: SUCCEEDED,
   });
-  await expect(page.getByText(SUCCEEDED, { exact: true })).toBeVisible();
+  await expect(
+    page
+      .locator('div')
+      .filter({ has: page.getByText('Status', { exact: true }) })
+      .locator('dd'),
+  ).toHaveText(SUCCEEDED);
 });

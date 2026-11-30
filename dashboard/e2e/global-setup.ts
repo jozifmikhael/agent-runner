@@ -4,13 +4,15 @@ import { CONTROL_PLANE_URL } from './control-plane';
 // a suite that cannot reach the control plane must fail, not pass by doing nothing.
 export default async function globalSetup(): Promise<void> {
   const url = `${CONTROL_PLANE_URL}/api/v1/runs/${crypto.randomUUID()}`;
-  let status: number | null = null;
+  let outcome: string;
   try {
-    status = (await fetch(url)).status;
-  } catch {
-    // Reported below with the wrong-status case.
+    const { status } = await fetch(url);
+    if (status === 404) return;
+    outcome = `got ${status}`;
+  } catch (error) {
+    outcome = String(error instanceof Error ? (error.cause ?? error) : error);
   }
-  if (status !== 404) {
-    throw new Error(`control plane not reachable at ${CONTROL_PLANE_URL}`);
-  }
+  throw new Error(
+    `control plane not reachable at ${CONTROL_PLANE_URL} (${outcome})`,
+  );
 }

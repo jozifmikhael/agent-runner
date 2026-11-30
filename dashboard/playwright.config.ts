@@ -5,7 +5,7 @@ const DASHBOARD_START_TIMEOUT_MS = 60_000;
 const EXPECT_TIMEOUT_MS = 5000;
 
 // Playwright never starts the control plane: CI runs the jar, locally use `./gradlew bootRun`
-// or `bootTestRun` in control-plane/. The preview server proxies /api to 127.0.0.1:8080.
+// or `bootTestRun` in control-plane/. The preview server proxies /api to CONTROL_PLANE_URL (control-plane-url.ts).
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '**/*.e2e.ts',
@@ -14,6 +14,7 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: 0,
+  reporter: [['list'], ['html', { open: 'never' }]],
   expect: { timeout: EXPECT_TIMEOUT_MS },
   use: {
     baseURL: DASHBOARD_URL,
