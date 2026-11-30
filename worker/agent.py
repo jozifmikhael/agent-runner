@@ -7,7 +7,7 @@ every branch here without a paid call.
 import json
 from typing import Any, NamedTuple
 
-from llm import ChatModel, ModelReply
+from llm import STOP_END_TURN, ChatModel, ModelReply
 
 STAGE_PLAN = "plan"
 STAGE_IMPLEMENT = "implement"
@@ -23,7 +23,6 @@ MAX_TOKENS_PLAN = 4_000
 MAX_TOKENS_IMPLEMENT = 21_333
 MAX_TOKENS_VERIFY = 2_000
 
-STOP_END_TURN = "end_turn"
 STOP_REFUSAL = "refusal"
 STOP_MAX_TOKENS = "max_tokens"
 MESSAGE_REFUSED = "model declined the task"

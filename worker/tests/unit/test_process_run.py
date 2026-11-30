@@ -223,6 +223,27 @@ def test_process_run_fails_only_that_run_on_a_model_call_error(
 
 
 @responses.activate
+def test_process_run_keeps_the_implement_result_when_verify_raises_a_model_call_error(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_heartbeat(monkeypatch)
+    _add_endpoints(base_url, worker_id)
+    model = ScriptedModel(
+        reply("1. plan"), reply("the poem"), llm.ModelCallError("BadRequestError")
+    )
+
+    _run(session, base_url, worker_id, model)
+
+    completion = _bodies("/completion")[0]
+    assert completion["status"] == "failed"
+    assert completion["message"] == "BadRequestError"
+    assert completion["result"] == "the poem"
+
+
+@responses.activate
 def test_process_run_fails_the_run_then_reraises_an_overload(
     session: requests.Session,
     base_url: str,

@@ -5,10 +5,12 @@ from typing import Any, NamedTuple, Protocol
 
 import anthropic
 
+from control_plane import truncate_utf16
+
 MODEL_MAX_RETRIES = 2
 MODEL_TIMEOUT_SECONDS = 600
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-# Mirrors TextLimits.MAX_MODEL_LENGTH on the control plane.
+# Mirrors TextLimits.MAX_MODEL_LENGTH on the control plane (UTF-16 code units).
 MAX_MODEL_LENGTH = 64
 UNKNOWN_MODEL = "unknown"
 SPEND_LIMIT_ERROR_CODE = "enforced_spend_limit_reached"
@@ -198,8 +200,8 @@ def _text_of(response: Any) -> str:
 
 
 def _model_name(model: str) -> str:
-    # Cut to TextLimits.MAX_MODEL_LENGTH on the control plane; NUL is not storable.
-    cleaned = model.replace("\x00", "")[:MAX_MODEL_LENGTH]
+    # The control plane counts UTF-16 units and rejects a blank name.
+    cleaned = truncate_utf16(model, MAX_MODEL_LENGTH).strip()
     return cleaned or UNKNOWN_MODEL
 
 

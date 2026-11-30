@@ -130,7 +130,7 @@ def _check_lease(context: RunContext) -> None:
         raise RunLostError(f"run {context.run_id}: lease lost while heartbeating")
 
 
-def _usage_of(reply: ModelReply) -> StageUsage:
+def _stage_usage(reply: ModelReply) -> StageUsage:
     usage = reply.usage
     return StageUsage(
         reply.model,
@@ -183,7 +183,7 @@ def _run_stage(context: RunContext, stage: str, call: Callable[[], ModelReply]) 
         f"Completed {stage}" if failure is None else f"Failed {stage}: {failure}",
         kind=KIND_STAGE_COMPLETED,
         output=reply.text if failure is None else None,
-        usage=_usage_of(reply),
+        usage=_stage_usage(reply),
     )
     if failure is not None:
         raise agent.StageFailedError(stage, failure, reply.text)
@@ -254,7 +254,7 @@ def process_run(
             result = error.text
         _finish(context, agent.STATUS_FAILED, result, error.message)
     except ModelCallError as error:
-        _finish(context, agent.STATUS_FAILED, None, error.error_class)
+        _finish(context, agent.STATUS_FAILED, result, error.error_class)
         if error.overloaded:
             raise
     finally:
@@ -328,7 +328,8 @@ def main() -> int:
         run_loop(session, base_url, args.worker_id, model)
     except KeyboardInterrupt:
         log.info("worker %s shutting down", args.worker_id)
-    except ModelUnavailableError as error:
+    except (ModelUnavailableError, ModelCallError) as error:
+        # A ModelCallError gets here only from the startup check.
         log.error(
             "worker %s stopping: %s (%s)",
             args.worker_id,

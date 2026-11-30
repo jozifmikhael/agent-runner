@@ -189,6 +189,19 @@ def test_model_name_is_cut_and_stripped_of_nul() -> None:
     assert reply.model == "m" + "x" * (llm.MAX_MODEL_LENGTH - 1)
 
 
+def test_model_name_is_cut_by_utf16_units_not_code_points() -> None:
+    reply = _call(_RecordingClient(_response(model="\U0001f600" * 100)))
+
+    assert reply.model == "\U0001f600" * (llm.MAX_MODEL_LENGTH // 2)
+
+
+@pytest.mark.parametrize("blank", ["", " \t", "\x00"])
+def test_a_blank_model_name_becomes_unknown(blank: str) -> None:
+    reply = _call(_RecordingClient(_response(model=blank)))
+
+    assert reply.model == llm.UNKNOWN_MODEL
+
+
 @pytest.mark.parametrize(
     "error",
     [

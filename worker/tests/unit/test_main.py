@@ -53,6 +53,21 @@ def test_main_exits_3_without_claiming_when_the_startup_check_finds_the_model_un
     assert len(responses.calls) == 0
 
 
+def test_main_exits_3_when_the_startup_check_cannot_reach_the_model(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class UnreachableModel(ScriptedModel):
+        def check_available(self) -> None:
+            raise llm.ModelCallError("APIConnectionError")
+
+    monkeypatch.setattr(llm, "build_model", lambda *_: UnreachableModel())
+
+    exit_code = _run_main(monkeypatch, AGENT_LLM="fake")
+
+    assert exit_code == 3
+    assert "stopping: ModelCallError (APIConnectionError)" in caplog.text
+
+
 def test_main_exits_3_when_the_model_becomes_unavailable_mid_loop(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

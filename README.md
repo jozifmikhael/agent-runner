@@ -81,7 +81,8 @@ implement text. A run whose verification does not pass, or whose model reply is 
 truncated, ends `failed`.
 
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid, a
-rejected credential, no access to the model, the spend limit reached). In the last cases the
+rejected credential, no access to the model, the spend limit reached, or the model unreachable
+at startup). When it happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
 ## Dashboard
