@@ -6,23 +6,31 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, NamedTuple
 
 import requests
 
+import agent
+import llm
+from control_plane import (
+    KIND_STAGE_COMPLETED,
+    POLL_INTERVAL_SECONDS,
+    RunLostError,
+    StageUsage,
+    claim_run,
+    complete_run,
+    post_event,
+    send_heartbeat,
+)
+from llm import ChatModel, ModelCallError, ModelReply, ModelUnavailableError
+
 DEFAULT_BASE_URL = "http://127.0.0.1:8080"
-REQUEST_TIMEOUT_SECONDS = 5
-# Only the back-off after a connection error or a 204 that clearly did not wait.
-POLL_INTERVAL_SECONDS = 2
-CLAIM_WAIT_SECONDS = 20
-MAX_RETRY_AFTER_SECONDS = 30
-MAX_RETRY_AFTER_DIGITS = 9
-# A 204 that returns faster than this was not a long poll: a control plane that predates
-# `waitSeconds` ignores it and answers at once, which would otherwise be a tight loop.
-MIN_LONG_POLL_SECONDS = CLAIM_WAIT_SECONDS // 2
-STAGE_PAUSE_SECONDS = 3
-STAGES = ("plan", "implement", "verify")
+# A 529 means the whole service is overloaded, so claiming the next run at once would
+# only fail it too.
+MODEL_ERROR_BACKOFF_SECONDS = 60
+EXIT_MODEL_CONFIG = 3
 
 # A third of the control plane's default 30s lease (`agent-runner.lease.duration`), so a
 # run survives two missed beats. The lease length itself is read from the claim.
@@ -31,125 +39,20 @@ HEARTBEAT_INTERVAL_SECONDS = 10
 log = logging.getLogger(__name__)
 
 
-class RunLostError(Exception):
-    """Raised on 409: the control plane no longer counts this worker as the holder.
-
-    Not retried, because the run is already finished or held by another worker; retrying
-    cannot win it back.
-    """
-
-
 class HeartbeatHandle(NamedTuple):
     thread: threading.Thread
     stop: threading.Event
     lost: threading.Event
 
 
-class ClaimResult(NamedTuple):
-    run: dict[str, Any] | None
-    retry_after: float
-
-
-def claim_run(session: requests.Session, base_url: str, worker_id: str) -> ClaimResult:
-    """Claim the next queued run, waiting server-side up to CLAIM_WAIT_SECONDS.
-
-    `retry_after` is how long to sleep before claiming again; 0 after a full long poll,
-    because the wait already happened on the control plane.
-    """
-    started = time.monotonic()
-    response = session.post(
-        f"{base_url}/api/v1/workers/{worker_id}/claims",
-        params={"waitSeconds": CLAIM_WAIT_SECONDS},
-        # The read timeout must outlast the server's wait, or every idle poll times out.
-        timeout=(REQUEST_TIMEOUT_SECONDS, CLAIM_WAIT_SECONDS + REQUEST_TIMEOUT_SECONDS),
-    )
-    if response.status_code == 204:
-        return ClaimResult(None, _retry_delay(response, time.monotonic() - started))
-    response.raise_for_status()
-    return ClaimResult(response.json(), 0)
-
-
-def _retry_delay(response: requests.Response, waited_seconds: float) -> float:
-    parsed = _parse_retry_after(response.headers.get("Retry-After"))
-    delay = 0 if parsed is None else min(parsed, MAX_RETRY_AFTER_SECONDS)
-    if waited_seconds < MIN_LONG_POLL_SECONDS:
-        return max(delay, POLL_INTERVAL_SECONDS)
-    return delay
-
-
-def _parse_retry_after(value: str | None) -> int | None:
-    """Return whole seconds, or None for anything but a plain non-negative integer.
-
-    The header is untrusted input. The HTTP-date form is deliberately treated as absent.
-    """
-    if value is None or len(value) > MAX_RETRY_AFTER_DIGITS:
-        return None
-    if not (value.isascii() and value.isdigit()):
-        return None
-    return int(value)
-
-
-def post_event(
-    session: requests.Session,
-    base_url: str,
-    worker_id: str,
-    run_id: str,
-    attempt: int,
-    stage: str,
-    message: str,
-) -> None:
-    event_body = {"attempt": attempt, "stage": stage, "message": message}
-    response = session.post(
-        f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/events",
-        json=event_body,
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    if response.status_code == 409:
-        raise RunLostError(
-            f"Post run event failed, run {run_id} is not owned by {worker_id}"
-        )
-    response.raise_for_status()
-
-
-def complete_run(
-    session: requests.Session,
-    base_url: str,
-    worker_id: str,
-    run_id: str,
-    attempt: int,
-    status: str,
-) -> None:
-    completion_body = {"attempt": attempt, "status": status}
-    response = session.post(
-        f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/completion",
-        json=completion_body,
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    if response.status_code == 409:
-        raise RunLostError(
-            f"Complete run failed, run {run_id} is not owned by {worker_id}"
-        )
-    response.raise_for_status()
-
-
-def send_heartbeat(
-    session: requests.Session,
-    base_url: str,
-    worker_id: str,
-    run_id: str,
-    attempt: int,
-) -> None:
-    heartbeat_body = {"attempt": attempt}
-    response = session.post(
-        f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/heartbeat",
-        json=heartbeat_body,
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    if response.status_code == 409:
-        raise RunLostError(
-            f"Heartbeat failed, run {run_id} is not owned by {worker_id}"
-        )
-    response.raise_for_status()
+class RunContext(NamedTuple):
+    session: requests.Session
+    base_url: str
+    worker_id: str
+    run_id: str
+    attempt: int
+    heartbeat: HeartbeatHandle
+    model: ChatModel
 
 
 def _heartbeat_until_stopped(
@@ -222,33 +125,145 @@ def lease_length_seconds(run: dict[str, Any]) -> float:
     return (lease_expires_at - claimed_at).total_seconds()
 
 
+def _check_lease(context: RunContext) -> None:
+    if context.heartbeat.lost.is_set():
+        raise RunLostError(f"run {context.run_id}: lease lost while heartbeating")
+
+
+def _stage_usage(reply: ModelReply) -> StageUsage:
+    usage = reply.usage
+    return StageUsage(
+        reply.model,
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_read_input_tokens,
+        usage.cache_creation_input_tokens,
+    )
+
+
+def _run_stage(context: RunContext, stage: str, call: Callable[[], ModelReply]) -> str:
+    """Post a stage's start and completion around one model call; return its text.
+
+    A reply is reported whatever its stop reason, because the tokens were spent, but its
+    text is posted only when the stage can proceed. The lease is checked after the call:
+    a call can outlast the heartbeat, and a lost run must not report its usage.
+    """
+    _check_lease(context)
+    post_event(
+        context.session,
+        context.base_url,
+        context.worker_id,
+        context.run_id,
+        context.attempt,
+        stage,
+        f"Started {stage}",
+    )
+    reply = call()
+    _check_lease(context)
+    usage = reply.usage
+    log.info(
+        "run %s: %s model=%s in=%d out=%d cache_read=%d cache_write=%d stop=%s",
+        context.run_id,
+        stage,
+        reply.model,
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_read_input_tokens,
+        usage.cache_creation_input_tokens,
+        reply.stop_reason,
+    )
+    failure = agent.failure_message(reply)
+    post_event(
+        context.session,
+        context.base_url,
+        context.worker_id,
+        context.run_id,
+        context.attempt,
+        stage,
+        f"Completed {stage}" if failure is None else f"Failed {stage}: {failure}",
+        kind=KIND_STAGE_COMPLETED,
+        output=reply.text if failure is None else None,
+        usage=_stage_usage(reply),
+    )
+    if failure is not None:
+        raise agent.StageFailedError(stage, failure, reply.text)
+    return reply.text
+
+
+def _finish(
+    context: RunContext,
+    status: str,
+    result: str | None = None,
+    message: str | None = None,
+) -> None:
+    _check_lease(context)
+    complete_run(
+        context.session,
+        context.base_url,
+        context.worker_id,
+        context.run_id,
+        context.attempt,
+        status,
+        result,
+        message,
+    )
+    log.info("run %s: %s", context.run_id, status)
+
+
 def process_run(
-    session: requests.Session, base_url: str, worker_id: str, run: dict[str, Any]
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    run: dict[str, Any],
+    model: ChatModel,
 ) -> None:
     run_id = run["id"]
     attempt = run["attempt"]
+    task = run["task"]
     heartbeat = start_heartbeat(
         base_url, worker_id, run_id, attempt, lease_length_seconds(run)
     )
+    context = RunContext(
+        session, base_url, worker_id, run_id, attempt, heartbeat, model
+    )
+    result: str | None = None
     try:
-        for stage in STAGES:
-            if heartbeat.lost.is_set():
-                raise RunLostError(f"run {run_id}: lease lost while heartbeating")
-            post_event(
-                session, base_url, worker_id, run_id, attempt, stage, f"Started {stage}"
-            )
-            log.info("run %s: %s", run_id, stage)
-            time.sleep(STAGE_PAUSE_SECONDS)
-
-        if heartbeat.lost.is_set():
-            raise RunLostError(f"run {run_id}: lease lost while heartbeating")
-        complete_run(session, base_url, worker_id, run_id, attempt, "succeeded")
-        log.info("run %s: succeeded", run_id)
+        plan_text = _run_stage(
+            context, agent.STAGE_PLAN, lambda: agent.plan(model, task)
+        )
+        result = _run_stage(
+            context,
+            agent.STAGE_IMPLEMENT,
+            lambda: agent.implement(model, task, plan_text),
+        )
+        verdict = _run_stage(
+            context, agent.STAGE_VERIFY, lambda: agent.verify(model, task, result)
+        )
+        evaluation = agent.parse_evaluation(verdict)
+        log.info(
+            "run %s: evaluation passed=%s score=%s",
+            run_id,
+            evaluation.passed,
+            evaluation.score,
+        )
+        _finish(context, agent.completion_for(evaluation), result)
+    except agent.StageFailedError as error:
+        # A failed implement still has whatever text the model produced; a failed verify
+        # keeps the implement result it was judging.
+        if error.stage == agent.STAGE_IMPLEMENT and error.text:
+            result = error.text
+        _finish(context, agent.STATUS_FAILED, result, error.message)
+    except ModelCallError as error:
+        _finish(context, agent.STATUS_FAILED, result, error.error_class)
+        if error.overloaded:
+            raise
     finally:
         stop_heartbeat(heartbeat)
 
 
-def poll_once(session: requests.Session, base_url: str, worker_id: str) -> None:
+def poll_once(
+    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
+) -> None:
     try:
         claim = claim_run(session, base_url, worker_id)
     except (requests.ConnectionError, requests.Timeout):
@@ -266,14 +281,20 @@ def poll_once(session: requests.Session, base_url: str, worker_id: str) -> None:
 
     log.info("claimed run %s", run["id"])
     try:
-        process_run(session, base_url, worker_id, run)
+        process_run(session, base_url, worker_id, run, model)
     except RunLostError as error:
         log.warning("%s; abandoning it", error)
+    except ModelCallError as error:
+        # Only an overload gets here: that run is already failed.
+        log.warning("model overloaded (%s); backing off", error.error_class)
+        time.sleep(MODEL_ERROR_BACKOFF_SECONDS)
 
 
-def run_loop(session: requests.Session, base_url: str, worker_id: str) -> None:
+def run_loop(
+    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
+) -> None:
     while True:
-        poll_once(session, base_url, worker_id)
+        poll_once(session, base_url, worker_id, model)
 
 
 def main() -> int:
@@ -291,11 +312,31 @@ def main() -> int:
     base_url = os.environ.get("CONTROL_PLANE_URL", DEFAULT_BASE_URL)
     session = requests.Session()
 
-    log.info("worker %s starting against %s", args.worker_id, base_url)
     try:
-        run_loop(session, base_url, args.worker_id)
+        model = llm.build_model(
+            os.environ.get(llm.BACKEND_ENV), os.environ.get(llm.MODEL_ENV)
+        )
+    except llm.ModelConfigError as error:
+        log.error("%s", error)
+        return EXIT_MODEL_CONFIG
+
+    log.info(
+        "worker %s starting against %s with %s", args.worker_id, base_url, model.name
+    )
+    try:
+        model.check_available()
+        run_loop(session, base_url, args.worker_id, model)
     except KeyboardInterrupt:
         log.info("worker %s shutting down", args.worker_id)
+    except (ModelUnavailableError, ModelCallError) as error:
+        # A ModelCallError gets here only from the startup check.
+        log.error(
+            "worker %s stopping: %s (%s)",
+            args.worker_id,
+            type(error).__name__,
+            error,
+        )
+        return EXIT_MODEL_CONFIG
 
     return 0
 

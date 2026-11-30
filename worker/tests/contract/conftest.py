@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import requests
 
-import worker
+import control_plane
 
 MAX_CLAIMS_PER_RUN = 50
 SUCCEEDED = "succeeded"
@@ -37,7 +37,7 @@ def submit_run(session: requests.Session, base_url: str) -> str:
     response = session.post(
         f"{base_url}/api/v1/runs",
         json={"task": f"contract-{uuid.uuid4()}"},
-        timeout=worker.REQUEST_TIMEOUT_SECONDS,
+        timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
     return response.json()["id"]
@@ -54,11 +54,11 @@ def claimed_run(
     """
     run_id = submit_run(session, base_url)
     for _ in range(MAX_CLAIMS_PER_RUN):
-        run = worker.claim_run(session, base_url, worker_id).run
+        run = control_plane.claim_run(session, base_url, worker_id).run
         assert run is not None, f"queue empty before run {run_id} was claimed"
         if run["id"] == run_id:
             return run
-        worker.complete_run(
+        control_plane.complete_run(
             session, base_url, worker_id, run["id"], run["attempt"], SUCCEEDED
         )
     pytest.fail(f"run {run_id} not claimed within {MAX_CLAIMS_PER_RUN} claims")

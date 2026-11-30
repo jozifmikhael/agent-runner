@@ -70,6 +70,8 @@ jobs:
 
       - name: Run tests
         run: pytest -q
+        env:
+          AGENT_LLM: fake
 
   contract:
     name: "Contract: worker against control plane"
@@ -140,6 +142,8 @@ jobs:
       - name: Run contract tests
         working-directory: worker
         run: pytest -q tests/contract
+        env:
+          AGENT_LLM: fake
 
       - name: Print control plane log
         if: failure()

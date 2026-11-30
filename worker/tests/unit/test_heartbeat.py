@@ -6,6 +6,7 @@ import pytest
 import requests
 import responses
 
+import control_plane
 import worker
 
 RUN_ID = "run-1"
@@ -25,7 +26,7 @@ def test_send_heartbeat_sends_attempt_and_succeeds_on_200(
         status=200,
     )
 
-    worker.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
+    control_plane.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
 
     assert json.loads(responses.calls[0].request.body)["attempt"] == ATTEMPT
 
@@ -40,8 +41,8 @@ def test_send_heartbeat_raises_run_lost_error_on_409(
         status=409,
     )
 
-    with pytest.raises(worker.RunLostError):
-        worker.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
+    with pytest.raises(control_plane.RunLostError):
+        control_plane.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
 
 
 @responses.activate
@@ -55,7 +56,7 @@ def test_send_heartbeat_raises_http_error_on_404(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
+        control_plane.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
 
 
 class _FakeClock:
