@@ -4,3 +4,6 @@ build/
 .venv/
 __pycache__/
 CLAUDE.local.md
+
+# Agent worktrees (Agent tool isolation)
+.claude/worktrees/

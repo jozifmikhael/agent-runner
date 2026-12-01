@@ -27,3 +27,6 @@ paths:
 - Cache dependencies through the setup actions (`cache: gradle`, `cache: pip`, `cache: npm`).
 - Upload test reports with `actions/upload-artifact` under `if: failure()`.
 - Never echo secrets; pass them through `env:` from `secrets.*` only to the step that needs them.
+- **Fake model in CI.** A job that runs the worker sets `AGENT_LLM: fake` in the `env:` of each step
+  that runs worker code, as the worker and contract jobs in `build-and-test.yml` do. No job sets a
+  model credential.

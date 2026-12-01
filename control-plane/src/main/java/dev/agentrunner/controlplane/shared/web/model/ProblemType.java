@@ -1,0 +1,36 @@
+package dev.agentrunner.controlplane.shared.web.model;
+
+import java.net.URI;
+
+import org.springframework.http.ProblemDetail;
+
+/**
+ * The stable, machine-readable identity of each error. Clients branch on {@code type}, never on
+ * {@code detail}, so a slug is part of the API: renaming one is a breaking change.
+ */
+public enum ProblemType {
+    RUN_NOT_FOUND("run-not-found"),
+    RUN_NOT_HELD("run-not-held"),
+    VALIDATION_FAILED("validation-failed"),
+    IDEMPOTENCY_KEY_REUSED("idempotency-key-reused"),
+    QUEUE_FULL("queue-full"),
+    INTERNAL_ERROR("internal-error");
+
+    private static final String URN_PREFIX = "urn:agent-runner:problem:";
+
+    private final URI type;
+
+    ProblemType(final String slug) {
+        this.type = URI.create(URN_PREFIX + slug);
+    }
+
+    public URI uri() {
+        return type;
+    }
+
+    public ProblemDetail applyTo(final ProblemDetail problemDetail) {
+        problemDetail.setType(type);
+
+        return problemDetail;
+    }
+}

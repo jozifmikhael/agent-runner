@@ -1,24 +1,79 @@
 name: Feature
-description: Propose a new feature or capability
-title: "Feature: "
+description: A unit of work with a spec complete enough for an implementer (person or agent) to build without guessing
+title: "M<n>: "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is the spec. An implementer follows it literally and does not invent what it leaves out,
+        so every section below is required; write "None" when a section truly does not apply.
+        Before dispatch, the spec is checked against the current code (see CLAUDE.md, "Working with coding agents").
   - type: textarea
     attributes:
-      label: Scope
-      description: What is this feature? One or two sentences.
-      placeholder: |
-        Example: Add a dashboard endpoint that lists all active runs with their current stage.
+      label: Why
+      description: The problem, in one or two sentences. What breaks or hurts today?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Contract
+      description: |
+        Exact interface: endpoints, methods, query/body fields with types and limits, status codes and problem
+        types, headers, events, function signatures. Concrete enough to write a test from.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Schema and migrations
+      description: Columns, constraints, indexes, the assigned migration version (`V<n>__`), or "None".
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Dependencies
+      description: >-
+        Each new or upgraded package, plugin, action, or base image with the answers to the checks in
+        `.claude/rules/dependencies.md` (why it is needed, OSV result, release date, licence, scorecard),
+        or "None". Implementers add nothing that is not listed here.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Untrusted inputs
+      description: |
+        Every value that crosses a boundary (request fields, headers, responses from the other side, model output)
+        and what happens when it is missing, malformed, out of range, or huge.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Failure modes
+      description: |
+        Timeouts, crashes, restarts, concurrent callers, retries, partial writes. For each: the expected behaviour.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Tests
+      description: Named test cases per layer (unit / slice / IT / contract / e2e), including each failure mode above.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Pattern to copy
+      description: Existing files that show the shape to follow (e.g. `RunRepository.complete` for an ownership-checked write).
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Out of scope
+      description: What this ticket deliberately does not do, and which ticket does.
     validations:
       required: true
   - type: textarea
     attributes:
       label: Done when
-      description: Acceptance criteria—what does "done" look like?
-      placeholder: |
-        Example:
-        - [ ] Dashboard accessible at `/dashboard`
-        - [ ] Shows agent ID, run ID, current stage, start time
-        - [ ] Updates every 2 seconds
+      description: Checks that must pass and observable outcomes, including any live check.
     validations:
       required: true

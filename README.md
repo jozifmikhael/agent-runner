@@ -58,6 +58,60 @@ For a persistent dev database:
 
    It binds to `http://127.0.0.1:8080` and applies Flyway migrations on startup.
 
+## Running a worker
+
+From `worker/`, with a virtualenv (`python -m venv .venv`, then
+`.venv/bin/python -m pip install -r requirements-dev.txt`; `.venv/Scripts/python.exe` on Windows):
+
+```sh
+AGENT_LLM=fake .venv/bin/python worker.py worker-1
+```
+
+| Variable | Meaning |
+|---|---|
+| `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential) or `anthropic` (real model calls). Unset or anything else exits `3` before claiming a run. |
+| `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. |
+| `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
+
+`AGENT_LLM=anthropic` makes paid calls. The SDK reads its credential from the environment
+(`ANTHROPIC_API_KEY`) or an `ant auth login` profile; it is never passed on a command line or
+logged. Tests, CI and agents always use `fake`. A run goes through three stages, `plan`,
+`implement` and `verify`; each reports its output and token usage, and the run's `result` is the
+implement text. A run whose verification does not pass, or whose model reply is refused or
+truncated, ends `failed`.
+
+Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid, a
+rejected credential, no access to the model, the spend limit reached, or the model unreachable
+at startup). When it happens mid-run the
+claimed run is not completed: its lease lapses and the run is requeued.
+
+## Dashboard
+
+`dashboard/` is a Vite + React + TypeScript app that lists runs, shows a run's event timeline,
+lets you submit a task, and updates live from `GET /runs/stream`. It needs Node 22 and a control
+plane on `http://127.0.0.1:8080` (the dev and preview servers proxy `/api` there).
+
+```sh
+cd dashboard
+npm ci --ignore-scripts   # install exactly what package-lock.json says, without running install scripts
+npm run dev               # http://localhost:5173
+npm run build             # type-check and build into dist/
+npm run preview           # serve dist/ with the same /api proxy
+npm test                  # Vitest + Testing Library, no control plane needed
+npm run lint && npm run format:check
+```
+
+End-to-end tests (`npm run test:e2e`, Playwright) drive the built app against a live control plane.
+Run `npm run build` first and `npx playwright install chromium` once, then start a control plane
+with `./gradlew bootTestRun` in `control-plane/` (a throwaway database; prefer it to `bootRun`, which
+uses the dev database). For a control plane on another port set `CONTROL_PLANE_URL` for both the
+preview proxy and the tests, e.g. `CONTROL_PLANE_URL=http://127.0.0.1:8081 npm run test:e2e`.
+
+The API types in `src/api/schema.ts` are generated from `control-plane/openapi.json`; after the API
+changes, regenerate the OpenAPI file (see "API description") and then run `npm run gen:api` and
+commit both. The package lock must be written by npm 11 (`npx npm@11 install --ignore-scripts`):
+Node 22's bundled npm 10 cannot resolve it, though it installs from the lock fine.
+
 ## API
 
 All paths are under `/api/v1`. Client endpoints manage runs; worker endpoints claim and report.
@@ -68,6 +122,8 @@ Errors use Problem Details (RFC 9457).
 | Method & path | Success | Purpose |
 |---|---|---|
 | `POST /runs` | `201` + `Location` | Submit a task |
+| `GET /runs` | `200` | List runs, newest first, one page at a time |
+| `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
@@ -86,13 +142,91 @@ underscore, or hyphen) so a client can safely retry after a timeout without crea
 
 Keys never expire yet.
 
+#### Listing runs
+
+`GET /runs?status=<status>&limit=<1..100>&cursor=<cursor>` returns
+`{"items": [<run>...], "nextCursor": "..." | null}`, newest first (`created_at`, then `id`, both
+descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`; `limit`
+defaults to `20`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
+together with the same `status`, to get the next page. A cursor is opaque: only ever send back one
+the server gave you. A bad `status`, `limit`, or `cursor` is a `400` (`validation-failed`).
+
+Paging is keyset-based, so a deep page costs as much as the first, and runs submitted while you
+page never shift or repeat the rows you have not reached yet. They sort ahead of your cursor, so
+you will not see them until you start again from the first page.
+
+Each event in a run's `events` carries its own `id` (a number that grows with every event), and
+its `output` and `usage` when a worker reported them. The run itself carries `result` (the final
+answer a worker sent on completion, `null` until then) and `usage`: the sum of `inputTokens`,
+`outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` over every event of every
+attempt, or `null` when no event reported usage. `result` and `output` are model text: stored and
+returned as data, never interpreted. The stream's `run-event` carries `usage` but never `output`.
+
+#### Live stream
+
+`GET /runs/stream` is a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+stream (`Accept: text/event-stream`; `curl -N` shows it). It sends:
+
+| Event | Data | When |
+|---|---|---|
+| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, requeue, failure |
+| `run-event` | The event, with its `runId` and `id` | An event is appended |
+| `: keep-alive` (comment) | none | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
+
+A heartbeat renewing a lease is not a change and sends nothing. A `run` event always carries the
+run's state at the moment it was sent, which can already be newer than the change that triggered
+it; treat each one as "this is the run now".
+
+The stream sends only what happens while you are connected. **After a reconnect, nothing missed is
+replayed: re-fetch `GET /runs` and carry on from the stream.** A connection also ends after
+`agent-runner.stream.timeout` (default `30m`); a browser's `EventSource` reconnects by itself, so
+treat every reconnect as a reason to re-fetch. A client that reads too slowly to keep up (more than 64 events behind) is disconnected the same way.
+
+#### Errors
+
+Every error is a Problem Details (RFC 9457) body whose `type` is stable. Branch on `type`, never
+on `detail`:
+
+| `type` | Status | Meaning |
+|---|---|---|
+| `urn:agent-runner:problem:validation-failed` | `400` | A path, query, header, or body value is invalid; `errors` lists each `field` |
+| `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
+| `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
+| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different `task` |
+| `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
+| `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
+
+Errors raised by the web layer itself for other reasons (an unknown path, a wrong method) keep the
+default `about:blank` type.
+
+#### API description
+
+OpenAPI 3.1 is served at `/v3/api-docs`, with operations tagged `client` and `worker`. Swagger UI
+is off unless `agent-runner.api-docs.ui-enabled` is `true` (then at `/swagger-ui.html`).
+
+The same description is committed as `control-plane/openapi.json`, and the dashboard generates its
+types from that file. A test fails when the API and the file disagree; after changing the API,
+regenerate it and commit the diff:
+
+```sh
+cd control-plane
+./gradlew integrationTest -PupdateOpenApi
+```
+
+#### Browser access (CORS)
+
+Browsers may call `/api/v1/runs/**` (`GET` and `POST`) only from the origins listed in
+`agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
+explicit (`http://localhost:5173`); a wildcard is rejected at startup. Worker paths are never open
+to browsers.
+
 ### Worker
 
 | Method & path | Success | Purpose |
 |---|---|---|
 | `POST /workers/{workerId}/claims?waitSeconds=N` | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work |
-| `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report progress on a stage |
-| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status |
+| `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report a stage starting or completing, with its output and token usage |
+| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status, with an optional message and result |
 | `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
 
 `waitSeconds` is `0` to `30` (`400` outside that range) and defaults to `0`, a short poll. A claim
@@ -101,6 +235,15 @@ once `N` seconds pass. A short poll's `204` carries `Retry-After` (`agent-runner
 default `2s`); after a long poll no header is sent, because the wait already happened and the
 worker should claim again at once. Postgres `LISTEN/NOTIFY` wakes waiting claims; see
 [ADR 0001](adr/0001-long-poll-claims-over-listen-notify.md).
+
+An event's `kind` is `stage_started` (the default) or `stage_completed`; any other value is a `400`.
+Only `stage_completed` may carry `output` (a string) and `usage`
+(`{model, inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens}`: `model` up to
+64 characters, all five required, counts `>= 0`). `output` and the completion's `result` are each
+limited to 100,000 UTF-16 code units (a Java `String.length()`, not bytes). Completion also takes
+an optional `message` (up to 256 characters), stored on the `completed` event. The NUL character
+is rejected in `output`, `result` and `message`. A `stage_completed` retried after a timeout is
+stored twice; there is no deduplication yet.
 
 Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
 with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the

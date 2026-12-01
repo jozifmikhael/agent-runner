@@ -1,6 +1,10 @@
 package dev.agentrunner.controlplane.run.repository;
 
+import static java.time.ZoneOffset.UTC;
+
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,6 +15,7 @@ import org.springframework.stereotype.Repository;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 
@@ -50,6 +55,39 @@ public class RunRepository {
                 .param("id", runId)
                 .query(Run.class)
                 .optional();
+    }
+
+    // Keyset, never OFFSET: the row comparison walks idx_runs_created_at_id from the cursor, so a
+    // deep page costs the same as the first and rows inserted meanwhile cannot shift it. Both
+    // optional predicates are fixed fragments; every value is still a bound parameter.
+    public List<Run> findPage(final RunStatus status, final RunCursor cursor, final int limit) {
+        var predicates = new ArrayList<String>();
+        if (status != null) {
+            predicates.add("status = :status::run_status");
+        }
+        if (cursor != null) {
+            predicates.add("(created_at, id) < (:cursorCreatedAt, :cursorId)");
+        }
+        var where = predicates.isEmpty() ? "" : "WHERE " + String.join(" AND ", predicates);
+        var sql = """
+                SELECT %s
+                FROM runs
+                %s
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit
+                """.formatted(RUN_COLUMNS, where);
+
+        var statement = client.sql(sql).param("limit", limit);
+        if (status != null) {
+            statement = statement.param("status", status.name());
+        }
+        if (cursor != null) {
+            statement = statement
+                    .param("cursorCreatedAt", OffsetDateTime.ofInstant(cursor.createdAt(), UTC))
+                    .param("cursorId", cursor.id());
+        }
+
+        return statement.query(Run.class).list();
     }
 
     // Concurrent requests with the same key must yield one row; ON CONFLICT DO NOTHING lets
@@ -189,11 +227,12 @@ public class RunRepository {
     // "completed" event in the same statement, so there is no window where one exists without
     // the other.
     public Optional<Run> complete(final UUID runId, final String workerId, final int attempt,
-            final CompletionStatus status) {
+            final CompletionStatus status, final String message, final String result) {
         var sql = """
                 WITH completed AS (
                     UPDATE runs
                     SET status = :status::run_status,
+                        result = :result,
                         finished_at = now(),
                         updated_at = now()
                     WHERE id = :runId
@@ -204,7 +243,7 @@ public class RunRepository {
                 ),
                 logged AS (
                     INSERT INTO run_events (run_id, kind, stage, message)
-                    SELECT id, 'COMPLETED', NULL, NULL
+                    SELECT id, 'COMPLETED', NULL, :message
                     FROM completed
                     RETURNING run_id
                 )
@@ -213,10 +252,28 @@ public class RunRepository {
 
         return client.sql(sql)
                 .param("status", status.name())
+                .param("result", result)
+                .param("message", message)
                 .param("runId", runId)
                 .param("workerId", workerId)
                 .param("attempt", attempt)
                 .query(Run.class)
+                .optional();
+    }
+
+    // Kept out of RUN_COLUMNS: up to 100,000 characters per run would ride along on every list,
+    // claim and stream read.
+    public Optional<String> findResultById(final UUID runId) {
+        var sql = """
+                SELECT result
+                FROM runs
+                WHERE id = :runId
+                    AND result IS NOT NULL
+                """;
+
+        return client.sql(sql)
+                .param("runId", runId)
+                .query(String.class)
                 .optional();
     }
 

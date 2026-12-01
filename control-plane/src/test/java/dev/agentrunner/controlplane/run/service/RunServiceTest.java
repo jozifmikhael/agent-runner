@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,8 +24,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
+import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
@@ -67,13 +71,16 @@ class RunServiceTest {
     @InjectMocks
     private RunService runService;
 
+    private final NewStageEvent event = new NewStageEvent(WorkerEventKind.STAGE_STARTED,
+            RunStage.PLAN, "msg", null, null);
+
     @Test
     void recordEventOnMissingRunThrowsRunNotFoundException() {
         when(runRepository.updateStage(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN)).thenReturn(0);
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
         assertThatThrownBy(
-                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN, "msg"))
+                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, event))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
@@ -83,29 +90,33 @@ class RunServiceTest {
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
         assertThatThrownBy(
-                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN, "msg"))
+                () -> runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, event))
                 .isInstanceOf(RunNotHeldException.class);
     }
 
     @Test
     void completeOnMissingRunThrowsRunNotFoundException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                CompletionStatus.SUCCEEDED, null, null))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
         assertThatThrownBy(
-                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                        CompletionStatus.SUCCEEDED, null, null))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
     @Test
     void completeOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                CompletionStatus.SUCCEEDED, null, null))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
         assertThatThrownBy(
-                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED))
+                () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT,
+                        CompletionStatus.SUCCEEDED, null, null))
                 .isInstanceOf(RunNotHeldException.class);
     }
 
@@ -311,9 +322,38 @@ class RunServiceTest {
                 .isInstanceOf(IdempotencyKeyConflictException.class);
     }
 
+    @Test
+    void listRunsWithAnExtraRowReturnsTheFirstLimitRowsAndACursorAtTheLastOfThem() {
+        var rows = List.of(aRunWithId(), aRunWithId(), aRunWithId());
+        when(runRepository.findPage(null, null, 3)).thenReturn(rows);
+
+        var page = runService.listRuns(null, 2, null);
+
+        assertThat(page.items()).containsExactly(rows.get(0), rows.get(1));
+        assertThat(page.next()).isEqualTo(RunCursor.of(rows.get(1)));
+    }
+
+    @Test
+    void listRunsWithNoExtraRowReturnsEveryRowAndNoCursor() {
+        var rows = List.of(aRunWithId(), aRunWithId());
+        when(runRepository.findPage(RunStatus.QUEUED, null, 3)).thenReturn(rows);
+
+        var page = runService.listRuns(RunStatus.QUEUED, 2, null);
+
+        assertThat(page.items()).isEqualTo(rows);
+        assertThat(page.next()).isNull();
+    }
+
     private Run aRun() {
         var now = Instant.now();
 
         return new Run(RUN_ID, TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now, now);
+    }
+
+    private Run aRunWithId() {
+        var now = Instant.now();
+
+        return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
+                now, now);
     }
 }

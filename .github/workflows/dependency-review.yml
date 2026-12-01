@@ -18,4 +18,16 @@ jobs:
       - name: Dependency Review
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
         with:
-          fail-on-severity: high
+          fail-on-severity: low
+          # Licences we accept for new or changed dependencies. Widening this list is a standards change.
+          allow-licenses: >-
+            MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, MPL-2.0, EPL-1.0, EPL-2.0,
+            CC0-1.0, Unlicense, Python-2.0, Python-2.0.1, PSF-2.0, BlueOak-1.0.0
+          # Python-2.0.1 is how GitHub's dependency graph reports the PSF licence of typing-extensions;
+          # same licence family as Python-2.0 and PSF-2.0 above.
+          # caniuse-lite (CC-BY-4.0, browser data not code) reaches the dashboard through
+          # eslint-plugin-react-hooks -> @babel/core. This exception is for this one package only;
+          # any other exception is a standards change.
+          allow-dependencies-licenses: pkg:npm/caniuse-lite
+          show-openssf-scorecard: true
+          warn-on-openssf-scorecard-level: 5

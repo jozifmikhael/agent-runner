@@ -23,12 +23,18 @@ import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.validation.WorkerId;
 import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
+import dev.agentrunner.controlplane.shared.web.model.ProblemResponses;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
 @RestController
 @RequestMapping("/api/v1/workers")
+@Tag(name = "worker")
 public class WorkerController {
 
     private static final int MAX_WAIT_SECONDS = 30;
@@ -42,6 +48,10 @@ public class WorkerController {
     }
 
     @PostMapping("/{workerId}/claims")
+    @ApiResponse(responseCode = "200", description = "A run was claimed",
+            content = @Content(schema = @Schema(implementation = RunResponse.class)))
+    @ApiResponse(responseCode = "204", description = "No run was queued")
+    @ProblemResponses.BadRequest
     public ResponseEntity<RunResponse> claimNext(
             @PathVariable @WorkerId String workerId,
             @RequestParam(defaultValue = "0") @Min(0) @Max(MAX_WAIT_SECONDS) int waitSeconds) {
@@ -63,27 +73,43 @@ public class WorkerController {
     }
 
     @PostMapping("/{workerId}/runs/{runId}/events")
+    @ApiResponse(responseCode = "201", description = "Event recorded",
+            content = @Content(schema = @Schema(implementation = RunEventResponse.class)))
+    @ProblemResponses.BadRequest
+    @ProblemResponses.NotFound
+    @ProblemResponses.Conflict
     public ResponseEntity<RunEventResponse> recordEvent(
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunEventRequest request) {
-        var event = runService.recordEvent(runId, workerId, request.attempt(), request.stage(),
-                request.message());
+        var event = runService.recordEvent(runId, workerId, request.attempt(),
+                request.toNewEvent());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(RunEventResponse.from(event));
     }
 
     @PostMapping("/{workerId}/runs/{runId}/completion")
+    @ApiResponse(responseCode = "200", description = "The run in its terminal status",
+            content = @Content(schema = @Schema(implementation = RunResponse.class)))
+    @ProblemResponses.BadRequest
+    @ProblemResponses.NotFound
+    @ProblemResponses.Conflict
     public ResponseEntity<RunResponse> completeRun(
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunCompletionRequest request) {
-        var run = runService.complete(runId, workerId, request.attempt(), request.status());
+        var run = runService.complete(runId, workerId, request.attempt(), request.status(),
+                request.message(), request.result());
 
         return ResponseEntity.ok(RunResponse.from(run));
     }
 
     @PostMapping("/{workerId}/runs/{runId}/heartbeat")
+    @ApiResponse(responseCode = "200", description = "The renewed lease",
+            content = @Content(schema = @Schema(implementation = HeartbeatResponse.class)))
+    @ProblemResponses.BadRequest
+    @ProblemResponses.NotFound
+    @ProblemResponses.Conflict
     public ResponseEntity<HeartbeatResponse> heartbeat(
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,

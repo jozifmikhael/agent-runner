@@ -19,6 +19,7 @@ import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
 import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
+import dev.agentrunner.controlplane.run.dto.RunDetailResponse;
 import dev.agentrunner.controlplane.run.dto.RunEventRequest;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
@@ -83,6 +84,31 @@ class RunApiIT {
                 .jsonPath("$.events[0].kind").isEqualTo("stage_started")
                 .jsonPath("$.events[0].stage").isEqualTo("plan")
                 .jsonPath("$.events[1].kind").isEqualTo("completed");
+    }
+
+    @Test
+    void eventsInTheRunDetailCarryTheirIdsInAscendingOrder() {
+        var created = createRun("do the thing");
+        claimTheOnlyQueuedRun();
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "planning"))
+                .exchange()
+                .expectStatus().isCreated();
+        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+
+        var events = restTestClient.get()
+                .uri("/api/v1/runs/{runId}", created.id())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(RunDetailResponse.class)
+                .returnResult()
+                .getResponseBody()
+                .events();
+
+        assertThat(events).hasSize(2);
+        assertThat(events.get(0).id()).isPositive();
+        assertThat(events.get(1).id()).isGreaterThan(events.get(0).id());
     }
 
     @Test

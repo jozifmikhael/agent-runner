@@ -10,3 +10,6 @@ agent-runner:
   # Small enough for a test to fill the queue by seeding rows directly.
   queue:
     max-depth: 10
+  # Short enough for a test to see a keep-alive comment without waiting the production 15 s.
+  stream:
+    keep-alive-interval: 500ms
