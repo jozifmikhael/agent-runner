@@ -40,7 +40,7 @@ You implement exactly one GitHub issue in this repository and open its PR. You d
 |---|---|
 | `control-plane/` | `./gradlew compileJava -q` and `./gradlew check` (needs Docker running for `*IT`) |
 | `worker/` | `ruff check .`, `ruff format --check .`, `pytest` from `worker/` |
-| `dashboard/` | `npm run lint`, `npm run build`, `npm test` from `dashboard/` |
+| `dashboard/` | `npm run lint`, `npm run format:check`, `npm run build`, `npm test` from `dashboard/` |
 | behaviour a user sees | run it against a live control plane and say what you saw |
 
 Environment (Windows, Git Bash):

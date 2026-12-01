@@ -6,7 +6,8 @@ fleet of Python workers over HTTP. `README.md` has setup and the API.
 ## Layout
 
 - `control-plane/` — Spring Boot API, claim logic; migrations in `src/main/resources/db/migration`
-- `worker/` — the Python worker, `worker.py`
+- `worker/` — the Python worker: `worker.py` (loop), `agent.py` (stages), `llm.py` (model backends), `control_plane.py` (HTTP helpers)
+- `dashboard/` — the React and Vite dashboard; generated API types come from `control-plane/openapi.json`
 - `docker-compose.yml` — Postgres
 - `.claude/` — agent roles (`agents/`), path-scoped conventions (`rules/`), shared permissions
   (`settings.json`)
@@ -38,12 +39,21 @@ Repo root:
 
 - Setup: `python -m venv .venv`, then `.venv/Scripts/python.exe -m pip install -r requirements-dev.txt`
   (runtime plus test and lint tools)
-- Run: `.venv/Scripts/python.exe worker.py <worker-id>`, or `python worker.py <worker-id>` with
-  `.venv` activated. Each worker needs a distinct id.
+- Run: `AGENT_LLM=fake .venv/Scripts/python.exe worker.py <worker-id>`, or `AGENT_LLM=fake python worker.py <worker-id>`
+  with `.venv` activated. `AGENT_LLM` is required (`fake` or `anthropic`). Each worker needs a distinct id.
 - Control plane URL: `CONTROL_PLANE_URL`, default `http://127.0.0.1:8080`
 - Tests: `.venv/Scripts/python.exe -m pytest` (unit tests, no control plane needed)
 - Lint and format: `.venv/Scripts/python.exe -m ruff check .` and `... -m ruff format --check .`;
   the VS Code Ruff extension uses the same `pyproject.toml` config
+
+`dashboard/` (run from that folder; `npm ci --ignore-scripts` once):
+
+- Dev server: `npm run dev`; production build: `npm run build`
+- Tests: `npm test` (unit), `npm run test:e2e` (Playwright; needs a control plane on
+  `CONTROL_PLANE_URL`, e.g. `./gradlew bootTestRun`; `npm run build` first, and
+  `npx playwright install chromium` once)
+- Lint and format: `npm run lint`, `npm run format:check`
+- Regenerate API types after a contract change: `npm run gen:api`
 
 ## Code (both languages)
 
@@ -101,6 +111,8 @@ Do not re-litigate these without a reason that did not exist when they were made
 - Control plane: `./gradlew compileJava -q` and `./gradlew check` pass (Docker running).
 - Worker: `ruff check .`, `ruff format --check .` and `pytest` are clean from `worker/`, and the
   change was run against a live control plane.
+- Dashboard: `npm run lint`, `npm run format:check`, `npm run build` and `npm test` pass from
+  `dashboard/`.
 - The PR title is `M<n>: <what changed>`. The body says what changed, why, and how it was tested,
   and links issues with `Closes #n`.
 
@@ -136,7 +148,13 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 - **Parallel work splits along component seams** (control plane / worker / dashboard), each in its own
   worktree, with the API contract written in the issue first.
 - **Standards change in their own PR**, by whoever orchestrates the work, from the gaps implementers
-  and reviewers report. An implementer does not rewrite the rules it is being held to.
+  and reviewers report. An implementer does not rewrite the rules it is being held to. A standards
+  PR takes the milestone of the work it unblocks; one that only records lessons from finished work
+  takes the current milestone.
+- **PRs and reports carry knowledge; they never store it.** Proposed rules, decisions and lessons
+  are moved into `CLAUDE.md`, `.claude/rules/`, or an ADR by the next standards PR, so nobody (person
+  or agent) ever needs to read an old PR to know how the project works. A rule may cite code, never a
+  PR, as its example.
 - **Coordination state lives on GitHub**, so any session (a person's, or the scheduled coordinator) can
   pick up where another stopped: `agent:ready` -> `agent:in-progress` (with a `held-by:` comment) ->
   PR `agent:needs-review` -> `agent:changes-requested` -> merged. A coordinator's hold lapses when its run ends; anyone else's hold is stale after 4 hours.
@@ -166,8 +184,8 @@ Each one exists because the previous one broke. Do not build ahead.
 1. Control plane + worker + atomic claim, with the API conventions — *done*
 2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run) — *done*
 3. Push-based claiming: long-poll woken by `LISTEN/NOTIFY`, backpressure (triggered by: polling
-   feels wasteful) — *current*
-4. Dashboard with live updates (triggered by: cannot see what is happening)
-5. Real LLM calls in the worker (triggered by: fake stages get boring)
-6. Evaluation gates and human approval (triggered by: the agent does something dumb)
+   feels wasteful) — *done*
+4. Dashboard with live updates (triggered by: cannot see what is happening) — *done*
+5. Real LLM calls in the worker (triggered by: fake stages get boring) — *done*
+6. Evaluation gates and human approval (triggered by: the agent does something dumb) — *current*
 7. Deployment, tracing, metrics (triggered by: wanting it off the laptop)
