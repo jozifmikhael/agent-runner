@@ -52,7 +52,7 @@ or a person adds, or upgrades outside Dependabot.
 3. **What else it brings.**
    - **Licence.** Must be on the allowlist in `.github/workflows/dependency-review.yml`. Check the
      SPDX id GitHub's dependency graph reports as well as the registry's: they can differ, as the
-     allowlist comment for `typing_extensions` shows.
+     allowlist comment for `typing-extensions` shows.
    - **Maintenance.** A release in the last 12 months, more than one maintainer or an organisation
      behind it, and the OpenSSF Scorecard from `https://api.deps.dev/v3/projects/github.com%2F<owner>%2F<repo>`.
      A score under 5 needs a sentence on why it is still the right choice.

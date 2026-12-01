@@ -54,8 +54,13 @@ excerpts from the codebase; the named file is the reference to copy from.
   public ProblemDetail handleUnexpected(final Exception exception) {
       log.error("Unhandled exception", exception);
 
-      return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+      return problem(HttpStatus.INTERNAL_SERVER_ERROR, ProblemType.INTERNAL_ERROR,
               "An error occurred");
+  }
+
+  private static ProblemDetail problem(final HttpStatus status, final ProblemType type,
+          final String detail) {
+      return type.applyTo(ProblemDetail.forStatusAndDetail(status, detail));
   }
   ```
 
@@ -71,7 +76,8 @@ excerpts from the codebase; the named file is the reference to copy from.
   covered: `trg_runs_notify_queued` (`run_queued`, wakes claims), `run_changed` and
   `run_event_appended` (feed the live stream). `run_changed` fires only for columns a client shows
   (`UPDATE OF ... WHEN ... IS DISTINCT FROM`), so a heartbeat sends nothing. `RunNotificationListener`
-  is the one listener, dispatching by channel name. A notification is a hint carrying an id: a lost
+  is the one listener, dispatching by channel name. A notification is a hint (`run_changed` and
+  `run_event_appended` carry the row id; `run_queued` carries nothing): a lost
   one costs latency, never correctness, nothing is replayed, and clients re-fetch after a reconnect.
 - **No blocking client I/O on a shared thread.** The notification listener, the `@Scheduled` thread
   (one thread runs every fixed-delay task, the lease sweep included) and any fan-out dispatcher never
@@ -158,7 +164,8 @@ excerpts from the codebase; the named file is the reference to copy from.
 
 - `control-plane/openapi.json` is the committed API contract, generated from the controllers
   (springdoc) with sorted keys. Changing a controller, DTO, `ProblemType` or tag changes the document:
-  regenerate with `./gradlew integrationTest -PupdateOpenApi` and commit it. `OpenApiDriftIT` fails on
+  regenerate with `./gradlew integrationTest -PupdateOpenApi`, run `npm run gen:api` in `dashboard/`,
+  and commit both `openapi.json` and `dashboard/src/api/schema.ts`. `OpenApiDriftIT` fails on
   drift and says how. The dashboard generates its types from this file.
 - Every operation has a `client` or `worker` tag, its success response, and its error responses.
 - Swagger UI stays off unless `agent-runner.api-docs.ui-enabled` is true.

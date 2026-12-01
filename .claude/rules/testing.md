@@ -13,7 +13,7 @@ paths:
 
 | Layer | What is real | Proves | Where | Command |
 |---|---|---|---|---|
-| Unit | Only our code; no Docker, no network | Decisions and branches | `control-plane/src/test`, `worker/tests/unit` | `./gradlew test`, `pytest` |
+| Unit | Only our code; no Docker, no network | Decisions and branches | `control-plane/src/test`, `worker/tests/unit`, `dashboard/src` (`*.test.ts[x]`) | `./gradlew test`, `pytest`, `npm test` |
 | Slice | Spring MVC + our advice; service mocked | Status mapping, validation, error bodies | `control-plane/src/test` (`@WebMvcTest`) | `./gradlew test` |
 | Integration | Our code plus **one** real dependency (Postgres via Testcontainers) | SQL, concurrency, wiring, serialization | `control-plane/src/integrationTest` (`*IT`) | `./gradlew integrationTest` |
 | Contract | The worker's real HTTP helpers against a running control plane and Postgres | Paths, JSON fields, status codes the two sides agree on | `worker/tests/contract` | `CONTROL_PLANE_URL=... pytest tests/contract` |
@@ -43,8 +43,10 @@ that run.
    proven by breaking the code once on purpose. The PR body carries a table with one row per new or
    changed test: `test | break | observed failure` (the assertion message or status you saw). Tests
    whose only change is an import path share one row saying so. A test that runs only in CI (E2E,
-   contract against a live control plane) is broken in CI: push one throwaway commit per break, copy
-   the failing assertion from the CI log into the table, then revert. "Not run yet" is not an
+   contract against a live control plane) is broken in CI: push one throwaway commit per break, wait
+   for that run to finish red, copy the failing assertion from its log into the table, then push the
+   revert. A test you cannot run in your environment (no Docker or browser) is broken in CI, and
+   `cancel-in-progress` cancels a run if you push the revert early. "Not run yet" is not an
    observed failure.
 8. Integration test classes end in `IT` and import the one shared container configuration; never
    start a second Postgres container per class.

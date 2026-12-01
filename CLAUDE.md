@@ -6,7 +6,7 @@ fleet of Python workers over HTTP. `README.md` has setup and the API.
 ## Layout
 
 - `control-plane/` — Spring Boot API, claim logic; migrations in `src/main/resources/db/migration`
-- `worker/` — the Python worker, `worker.py`
+- `worker/` — the Python worker: `worker.py` (loop), `agent.py` (stages), `llm.py` (model backends), `control_plane.py` (HTTP helpers)
 - `dashboard/` — the React and Vite dashboard; generated API types come from `control-plane/openapi.json`
 - `docker-compose.yml` — Postgres
 - `.claude/` — agent roles (`agents/`), path-scoped conventions (`rules/`), shared permissions
@@ -49,7 +49,8 @@ Repo root:
 `dashboard/` (run from that folder; `npm ci --ignore-scripts` once):
 
 - Dev server: `npm run dev`; production build: `npm run build`
-- Tests: `npm test` (unit), `npm run test:e2e` (Playwright; `npm run build` first, and
+- Tests: `npm test` (unit), `npm run test:e2e` (Playwright; needs a control plane on
+  `CONTROL_PLANE_URL`, e.g. `./gradlew bootTestRun`; `npm run build` first, and
   `npx playwright install chromium` once)
 - Lint and format: `npm run lint`, `npm run format:check`
 - Regenerate API types after a contract change: `npm run gen:api`
@@ -148,7 +149,8 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   worktree, with the API contract written in the issue first.
 - **Standards change in their own PR**, by whoever orchestrates the work, from the gaps implementers
   and reviewers report. An implementer does not rewrite the rules it is being held to. A standards
-  PR takes the milestone of the work it unblocks.
+  PR takes the milestone of the work it unblocks; one that only records lessons from finished work
+  takes the current milestone.
 - **PRs and reports carry knowledge; they never store it.** Proposed rules, decisions and lessons
   are moved into `CLAUDE.md`, `.claude/rules/`, or an ADR by the next standards PR, so nobody (person
   or agent) ever needs to read an old PR to know how the project works. A rule may cite code, never a
