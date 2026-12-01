@@ -10,7 +10,14 @@ Examples below are excerpts from `worker/worker.py`.
 - **Keep the worker dumb until milestone 5.** It exists to prove the coordination logic; stages are
   fake until real LLM calls arrive.
 - **HTTP only.** The worker talks to the control plane's `/api/v1/workers/{workerId}/...`
-  endpoints and nothing else — never the database, never another worker.
+  endpoints and nothing else — never the database, never another worker. The one exception is the
+  model provider, which only `worker/llm.py` calls.
+- **A model error still completes the run with what was produced.** On any `ModelCallError`, the
+  completion body carries the implement stage's `result` if it produced text. `result` is `None`
+  only when the plan or implement stage raised.
+- **Exit codes are named and documented.** Each code `main` returns is a constant
+  (`EXIT_MODEL_CONFIG`) listed with its meaning in the README. A startup error the worker can name is caught and
+  mapped to its code, not left to a traceback.
 - **One loop iteration lives in `poll_once`**; `run_loop` is only `while True: poll_once(...)`, so
   every loop decision is a plain, unit-testable function call.
 - **One function per endpoint**, taking the shared `requests.Session`, `base_url`, and

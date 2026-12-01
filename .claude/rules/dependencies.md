@@ -50,7 +50,9 @@ or a person adds, or upgrades outside Dependabot.
    - Check the name against typosquats: it must be the exact name the project's own README or docs
      install, and the registry's repository link must point at that project.
 3. **What else it brings.**
-   - **Licence.** Must be on the allowlist in `.github/workflows/dependency-review.yml`.
+   - **Licence.** Must be on the allowlist in `.github/workflows/dependency-review.yml`. Check the
+     SPDX id GitHub's dependency graph reports as well as the registry's: they can differ, as the
+     allowlist comment for `typing_extensions` shows.
    - **Maintenance.** A release in the last 12 months, more than one maintainer or an organisation
      behind it, and the OpenSSF Scorecard from `https://api.deps.dev/v3/projects/github.com%2F<owner>%2F<repo>`.
      A score under 5 needs a sentence on why it is still the right choice.

@@ -17,10 +17,12 @@ paths:
 | Slice | Spring MVC + our advice; service mocked | Status mapping, validation, error bodies | `control-plane/src/test` (`@WebMvcTest`) | `./gradlew test` |
 | Integration | Our code plus **one** real dependency (Postgres via Testcontainers) | SQL, concurrency, wiring, serialization | `control-plane/src/integrationTest` (`*IT`) | `./gradlew integrationTest` |
 | Contract | The worker's real HTTP helpers against a running control plane and Postgres | Paths, JSON fields, status codes the two sides agree on | `worker/tests/contract` | `CONTROL_PLANE_URL=... pytest tests/contract` |
+| E2E | The dashboard in a real browser against a running control plane | Screens, the proxy to the control plane, live updates | `dashboard/e2e` (Playwright) | `npm run test:e2e` from `dashboard/` |
 
-`./gradlew check` runs both Gradle suites; CI runs it on every PR. Plain `pytest` runs only
-`tests/unit` (`testpaths`); the contract suite runs in its own CI job. Contract tests never depend on
-queue state: each submits its own run and claims until it gets that run.
+`./gradlew check` runs both Gradle suites; CI runs it on every PR. The E2E suite runs in its own CI
+job. Plain `pytest` runs only `tests/unit` (`testpaths`); the contract suite runs in its own CI job.
+Contract tests never depend on queue state: each submits its own run and claims until it gets
+that run.
 
 ## Rules
 
@@ -39,7 +41,11 @@ queue state: each submits its own run and claims until it gets that run.
    arrange / act / assert visibly separate.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
    proven by breaking the code once on purpose. The PR body carries a table with one row per new or
-   changed test: `test | break | observed failure` (the assertion message or status you saw).
+   changed test: `test | break | observed failure` (the assertion message or status you saw). Tests
+   whose only change is an import path share one row saying so. A test that runs only in CI (E2E,
+   contract against a live control plane) is broken in CI: push one throwaway commit per break, copy
+   the failing assertion from the CI log into the table, then revert. "Not run yet" is not an
+   observed failure.
 8. Integration test classes end in `IT` and import the one shared container configuration; never
    start a second Postgres container per class.
 9. Integration-test settings (short leases, fast sweeps) go in
