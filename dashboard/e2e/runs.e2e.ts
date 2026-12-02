@@ -10,6 +10,7 @@ import { CONTROL_PLANE_URL } from './control-plane';
 // Mirrors `claimed_run` in worker/tests/contract/conftest.py.
 const MAX_CLAIMS_PER_RUN = 50;
 const SUCCEEDED = 'succeeded';
+const PASSING_EVALUATION = { passed: true, score: 1, reasons: ['e2e'] };
 const STAGES = ['plan', 'implement', 'verify'] as const;
 
 interface ClaimedRun {
@@ -63,6 +64,7 @@ async function claimRunWithTask(
     // Left by other tests or earlier suite runs: finish it so it cannot block ours.
     await postWorker(request, workerId, run, 'completion', {
       status: SUCCEEDED,
+      evaluation: PASSING_EVALUATION,
     });
   }
   throw new Error(`run not claimed within ${MAX_CLAIMS_PER_RUN} claims`);
@@ -103,6 +105,7 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
   }
   await postWorker(request, workerId, run, 'completion', {
     status: SUCCEEDED,
+    evaluation: PASSING_EVALUATION,
   });
   await expect(
     page

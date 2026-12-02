@@ -96,3 +96,36 @@ def test_complete_run_omits_result_and_message_when_absent(
         "attempt": ATTEMPT,
         "status": "failed",
     }
+
+
+@responses.activate
+def test_complete_run_sends_the_evaluation_in_the_wire_format(
+    session: requests.Session, base_url: str, worker_id: str
+) -> None:
+    responses.add(responses.POST, _completion_url(base_url, worker_id), status=200)
+
+    control_plane.complete_run(
+        session,
+        base_url,
+        worker_id,
+        RUN_ID,
+        ATTEMPT,
+        "succeeded",
+        evaluation=control_plane.Evaluation(False, 0.25, ("a", "b")),
+    )
+
+    body = json.loads(responses.calls[0].request.body)
+    assert body["evaluation"] == {"passed": False, "score": 0.25, "reasons": ["a", "b"]}
+
+
+@responses.activate
+def test_complete_run_omits_evaluation_when_absent(
+    session: requests.Session, base_url: str, worker_id: str
+) -> None:
+    responses.add(responses.POST, _completion_url(base_url, worker_id), status=200)
+
+    control_plane.complete_run(
+        session, base_url, worker_id, RUN_ID, ATTEMPT, "succeeded"
+    )
+
+    assert "evaluation" not in json.loads(responses.calls[0].request.body)

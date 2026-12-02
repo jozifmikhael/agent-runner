@@ -17,6 +17,7 @@ import llm
 from control_plane import (
     KIND_STAGE_COMPLETED,
     POLL_INTERVAL_SECONDS,
+    Evaluation,
     RunLostError,
     StageUsage,
     claim_run,
@@ -195,6 +196,8 @@ def _finish(
     status: str,
     result: str | None = None,
     message: str | None = None,
+    *,
+    evaluation: Evaluation | None = None,
 ) -> None:
     _check_lease(context)
     complete_run(
@@ -206,6 +209,7 @@ def _finish(
         status,
         result,
         message,
+        evaluation=evaluation,
     )
     log.info("run %s: %s", context.run_id, status)
 
@@ -246,7 +250,13 @@ def process_run(
             evaluation.passed,
             evaluation.score,
         )
-        _finish(context, agent.completion_for(evaluation), result)
+        status = agent.completion_for(evaluation)
+        _finish(
+            context,
+            status,
+            result,
+            evaluation=evaluation if status == agent.STATUS_SUCCEEDED else None,
+        )
     except agent.StageFailedError as error:
         # A failed implement still has whatever text the model produced; a failed verify
         # keeps the implement result it was judging.
