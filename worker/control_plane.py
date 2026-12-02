@@ -45,6 +45,12 @@ class StageUsage(NamedTuple):
     cache_creation_input_tokens: int
 
 
+class Evaluation(NamedTuple):
+    passed: bool
+    score: float
+    reasons: tuple[str, ...]
+
+
 def truncate_utf16(text: str, limit: int) -> str:
     """Cut `text` to `limit` UTF-16 code units, never splitting a surrogate pair.
 
@@ -150,12 +156,20 @@ def complete_run(
     status: str,
     result: str | None = None,
     message: str | None = None,
+    *,
+    evaluation: Evaluation | None = None,
 ) -> None:
     completion_body: dict[str, Any] = {"attempt": attempt, "status": status}
     if result is not None:
         completion_body["result"] = truncate_utf16(result, MAX_OUTPUT_LENGTH)
     if message is not None:
         completion_body["message"] = message
+    if evaluation is not None:
+        completion_body["evaluation"] = {
+            "passed": evaluation.passed,
+            "score": evaluation.score,
+            "reasons": list(evaluation.reasons),
+        }
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/completion",
         json=completion_body,

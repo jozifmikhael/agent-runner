@@ -112,7 +112,12 @@ def test_process_run_reports_each_stage_then_completes_succeeded_with_result(
         "cacheCreationInputTokens": USAGE.cache_creation_input_tokens,
     }
     assert _bodies("/completion") == [
-        {"attempt": RUN["attempt"], "status": "succeeded", "result": "the poem"}
+        {
+            "attempt": RUN["attempt"],
+            "status": "succeeded",
+            "result": "the poem",
+            "evaluation": {"passed": True, "score": 1.0, "reasons": ["ok"]},
+        }
     ]
     assert started_with == [
         (base_url, worker_id, RUN["id"], RUN["attempt"], RUN_LEASE_SECONDS)
@@ -155,6 +160,7 @@ def test_process_run_completes_failed_with_result_when_verification_fails(
 
     completion = _bodies("/completion")[0]
     assert (completion["status"], completion["result"]) == ("failed", "the poem")
+    assert "evaluation" not in completion
 
 
 @responses.activate
