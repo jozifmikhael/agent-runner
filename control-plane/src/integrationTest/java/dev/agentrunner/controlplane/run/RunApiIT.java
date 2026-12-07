@@ -2,6 +2,7 @@ package dev.agentrunner.controlplane.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
 import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
+import dev.agentrunner.controlplane.run.dto.EvaluationRequest;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
 import dev.agentrunner.controlplane.run.dto.RunDetailResponse;
 import dev.agentrunner.controlplane.run.dto.RunEventRequest;
@@ -35,6 +37,8 @@ class RunApiIT {
 
     private static final String WORKER_ID = "worker-1";
     private static final int FIRST_ATTEMPT = 1;
+    private static final EvaluationRequest PASSING_EVALUATION =
+            new EvaluationRequest(true, 1.0, List.of());
     private static final int STALE_ATTEMPT = 99;
 
     @Autowired
@@ -119,7 +123,8 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
-                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED))
+                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
     }
@@ -185,7 +190,8 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
-                .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED))
+                .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
     }
@@ -334,7 +340,7 @@ class RunApiIT {
     private void complete(final UUID runId, final int attempt, final CompletionStatus status) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
-                .body(new RunCompletionRequest(attempt, status))
+                .body(new RunCompletionRequest(attempt, status, PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isOk();
     }

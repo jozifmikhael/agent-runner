@@ -227,6 +227,15 @@ class RunControllerTest {
     }
 
     @Test
+    void listAcceptsTheAwaitingApprovalStatus() {
+        when(runService.listRuns(RunStatus.AWAITING_APPROVAL, 20, null))
+                .thenReturn(new RunPage(List.of(), null));
+
+        assertThat(mvc.get().uri("/api/v1/runs?status=awaiting_approval&limit=20"))
+                .hasStatus(HttpStatus.OK);
+    }
+
+    @Test
     void listWithAnUnknownStatusReturnsBadRequest() {
         assertThat(mvc.get().uri("/api/v1/runs?status=sleeping"))
                 .hasStatus(HttpStatus.BAD_REQUEST)

@@ -5,8 +5,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
@@ -39,6 +42,8 @@ class WorkerControllerTest {
     private static final String EVENTS_URI = "/api/v1/workers/{workerId}/runs/{runId}/events";
     private static final String COMPLETION_URI =
             "/api/v1/workers/{workerId}/runs/{runId}/completion";
+    private static final String PASSING_EVALUATION =
+            "{\"passed\":true,\"score\":1,\"reasons\":[]}";
     private static final String USAGE =
             "{\"model\":\"m\",\"inputTokens\":1,\"outputTokens\":2,"
                     + "\"cacheReadInputTokens\":3,\"cacheCreationInputTokens\":4}";
@@ -128,13 +133,14 @@ class WorkerControllerTest {
 
     @Test
     void completingARunNotHeldByTheWorkerReturnsConflict() {
-        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null))
+        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null,
+                new Evaluation(true, new BigDecimal("1.000"), List.of())))
                 .thenThrow(new RunNotHeldException(RUN_ID, WORKER_ID));
 
         assertThat(mvc.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"attempt\":1,\"status\":\"succeeded\"}"))
+                .content(succeededBody(PASSING_EVALUATION)))
                 .hasStatus(HttpStatus.CONFLICT)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
     }
@@ -177,13 +183,14 @@ class WorkerControllerTest {
 
     @Test
     void aRunNotHeldProblemCarriesTheRunNotHeldType() {
-        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null))
+        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null,
+                new Evaluation(true, new BigDecimal("1.000"), List.of())))
                 .thenThrow(new RunNotHeldException(RUN_ID, WORKER_ID));
 
         assertThat(mvc.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, RUN_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"attempt\":1,\"status\":\"succeeded\"}"))
+                .content(succeededBody(PASSING_EVALUATION)))
                 .bodyJson()
                 .extractingPath("$.type")
                 .isEqualTo("urn:agent-runner:problem:run-not-held");
@@ -360,7 +367,7 @@ class WorkerControllerTest {
         assertThat(mvc.post()
                 .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"attempt\":1,\"status\":\"succeeded\",\"result\":\"" + result + "\"}"))
+                .content("{\"attempt\":1,\"status\":\"failed\",\"result\":\"" + result + "\"}"))
                 .hasStatus(HttpStatus.BAD_REQUEST)
                 .bodyJson()
                 .extractingPath("$.errors[0].field")
@@ -381,5 +388,146 @@ class WorkerControllerTest {
         assertEventRejected("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","
                 + "\"usage\":{\"model\":\"a\\u0000b\",\"inputTokens\":1,\"outputTokens\":0,"
                 + "\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}", "usage.model");
+    }
+
+    @Test
+    void succeededWithoutEvaluationReturnsBadRequest() {
+        assertCompletionRejected("{\"attempt\":1,\"status\":\"succeeded\"}",
+                "evaluationPresentOnSucceeded");
+    }
+
+    @Test
+    void succeededWithNullEvaluationReturnsBadRequest() {
+        assertCompletionRejected("{\"attempt\":1,\"status\":\"succeeded\",\"evaluation\":null}",
+                "evaluationPresentOnSucceeded");
+    }
+
+    @Test
+    void failedWithEvaluationReturnsBadRequest() {
+        assertCompletionRejected("{\"attempt\":1,\"status\":\"failed\",\"evaluation\":"
+                + PASSING_EVALUATION + "}", "evaluationOnlyOnSucceeded");
+    }
+
+    @Test
+    void aMissingStatusReportsOnlyTheStatus() {
+        assertThat(mvc.post()
+                .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"attempt\":1}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors.length()")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void scoreAboveOneReturnsBadRequest() {
+        assertCompletionRejected(succeededBody("{\"passed\":true,\"score\":1.5,\"reasons\":[]}"),
+                "evaluation.score");
+    }
+
+    @Test
+    void negativeScoreReturnsBadRequest() {
+        assertCompletionRejected(succeededBody("{\"passed\":true,\"score\":-0.1,\"reasons\":[]}"),
+                "evaluation.score");
+    }
+
+    @Test
+    void overflowingScoreLiteralReturnsBadRequest() {
+        assertCompletionRejected(succeededBody("{\"passed\":true,\"score\":1e999,\"reasons\":[]}"),
+                "evaluation.score");
+    }
+
+    @Test
+    void nanScoreAsAStringReturnsBadRequest() {
+        assertCompletionRejected(
+                succeededBody("{\"passed\":true,\"score\":\"NaN\",\"reasons\":[]}"),
+                "evaluation.score");
+    }
+
+    @Test
+    void elevenReasonsReturnsBadRequest() {
+        var reasons = String.join(",", java.util.Collections.nCopies(11, "\"x\""));
+
+        assertCompletionRejected(
+                succeededBody("{\"passed\":true,\"score\":1,\"reasons\":[" + reasons + "]}"),
+                "evaluation.reasons");
+    }
+
+    @Test
+    void reasonOverFiveHundredCharactersReturnsBadRequest() {
+        var reason = "a".repeat(501);
+
+        assertCompletionRejected(succeededBody(
+                "{\"passed\":true,\"score\":1,\"reasons\":[\"" + reason + "\"]}"),
+                "evaluation.reasons[0]");
+    }
+
+    @Test
+    void reasonWithNulReturnsBadRequest() {
+        assertCompletionRejected(
+                succeededBody("{\"passed\":true,\"score\":1,\"reasons\":[\"a\\u0000\"]}"),
+                "evaluation.reasons[0]");
+    }
+
+    @Test
+    void nullReasonReturnsBadRequest() {
+        assertCompletionRejected(
+                succeededBody("{\"passed\":true,\"score\":1,\"reasons\":[null]}"),
+                "evaluation.reasons[0]");
+    }
+
+    @Test
+    void missingPassedReturnsBadRequest() {
+        assertCompletionRejected(succeededBody("{\"score\":1,\"reasons\":[]}"),
+                "evaluation.passed");
+    }
+
+    @Test
+    void heldCompletionReturnsOkWithAwaitingApproval() {
+        var held = new Run(RUN_ID, "task", RunStatus.AWAITING_APPROVAL, null, 1, WORKER_ID,
+                Instant.now(), null, null, Instant.now(), Instant.now());
+        when(runService.complete(eq(RUN_ID), eq(WORKER_ID), eq(1), eq(CompletionStatus.SUCCEEDED),
+                any(), any(), any())).thenReturn(held);
+
+        assertThat(mvc.post()
+                .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(succeededBody("{\"passed\":false,\"score\":0.2,\"reasons\":[\"x\"]}")))
+                .hasStatus(HttpStatus.OK)
+                .bodyJson()
+                .extractingPath("$.status")
+                .isEqualTo("awaiting_approval");
+    }
+
+    @Test
+    void completionPassesTheRoundedEvaluationToTheService() {
+        var held = new Run(RUN_ID, "task", RunStatus.AWAITING_APPROVAL, null, 1, WORKER_ID,
+                Instant.now(), null, null, Instant.now(), Instant.now());
+        var expected = new Evaluation(false, new BigDecimal("0.800"), List.of("x"));
+        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null,
+                expected)).thenReturn(held);
+
+        assertThat(mvc.post()
+                .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(succeededBody(
+                        "{\"passed\":false,\"score\":0.7995,\"reasons\":[\"x\"]}")))
+                .hasStatus(HttpStatus.OK);
+    }
+
+    private static String succeededBody(final String evaluation) {
+        return "{\"attempt\":1,\"status\":\"succeeded\",\"evaluation\":" + evaluation + "}";
+    }
+
+    private void assertCompletionRejected(final String body, final String field) {
+        assertThat(mvc.post()
+                .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo(field);
     }
 }

@@ -10,7 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
+import dev.agentrunner.controlplane.run.entity.Completion;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
@@ -35,10 +37,13 @@ public class RunService {
     private final LeaseProperties leaseProperties;
     private final QueueProperties queueProperties;
     private final ClaimSignal claimSignal;
+    private final EvaluationGate gate;
 
     public RunService(final RunRepository runRepository,
             final RunEventRepository runEventRepository, final LeaseProperties leaseProperties,
-            final QueueProperties queueProperties, final ClaimSignal claimSignal) {
+            final QueueProperties queueProperties, final ClaimSignal claimSignal,
+            final EvaluationGate gate) {
+        this.gate = gate;
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
         this.leaseProperties = leaseProperties;
@@ -132,10 +137,11 @@ public class RunService {
     public RunWithEvents getRunWithEvents(final UUID runId) {
         var run = findById(runId);
         var result = runRepository.findResultById(runId).orElse(null);
+        var evaluation = runRepository.findEvaluationById(runId).orElse(null);
         var usage = runEventRepository.sumUsageByRunId(runId).orElse(null);
         var events = runEventRepository.findByRunId(runId);
 
-        return new RunWithEvents(run, result, usage, events);
+        return new RunWithEvents(run, result, evaluation, usage, events);
     }
 
     // Each attempt is its own statement and no database connection is held while waiting. The
@@ -174,8 +180,14 @@ public class RunService {
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
     public Run complete(final UUID runId, final String workerId, final int attempt,
-            final CompletionStatus status, final String message, final String result) {
-        return runRepository.complete(runId, workerId, attempt, status, message, result)
+            final CompletionStatus status, final String message, final String result,
+            final Evaluation evaluation) {
+        var gated = gate.statusFor(status, evaluation);
+        var heldMessage = gated == RunStatus.AWAITING_APPROVAL ? gate.heldMessage(evaluation)
+                : null;
+        var completion = new Completion(gated, message, result, evaluation, heldMessage);
+
+        return runRepository.complete(runId, workerId, attempt, completion)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
     }
 

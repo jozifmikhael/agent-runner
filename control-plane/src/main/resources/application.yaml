@@ -38,6 +38,8 @@ agent-runner:
   claim:
     retry-after: 2s
     listener-health-interval: 30s
+  gate:
+    min-score: 0.8
   queue:
     max-depth: 1000
     retry-after: 5s
