@@ -1,3 +1,4 @@
+import json
 import math
 
 import pytest
@@ -78,6 +79,23 @@ def test_parse_evaluation_reads_a_valid_verdict() -> None:
     )
 
     assert evaluation == agent.Evaluation(True, 0.75, ("a", "b"))
+
+
+def test_parse_evaluation_cuts_reasons_by_utf16_units_without_splitting_a_pair() -> (
+    None
+):
+    reason = "x" * (agent.MAX_REASON_CHARS - 1) + "\U0001f600"
+    verdict = json.dumps({"passed": True, "score": 1, "reasons": [reason]})
+
+    evaluation = agent.parse_evaluation(verdict)
+
+    assert evaluation.reasons == ("x" * (agent.MAX_REASON_CHARS - 1),)
+
+
+def test_parse_evaluation_strips_nul_from_reasons() -> None:
+    verdict = json.dumps({"passed": True, "score": 1, "reasons": ["a\x00b"]})
+
+    assert agent.parse_evaluation(verdict).reasons == ("ab",)
 
 
 def test_parse_evaluation_accepts_integer_scores_at_the_bounds() -> None:

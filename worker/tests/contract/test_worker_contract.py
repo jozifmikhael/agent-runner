@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 import requests
+from conftest import PASSING_EVALUATION
 
 import control_plane
 import worker
@@ -27,7 +28,13 @@ def test_event_heartbeat_and_completion_succeed_with_claimed_attempt(
     )
     control_plane.send_heartbeat(session, base_url, worker_id, run_id, attempt)
     control_plane.complete_run(
-        session, base_url, worker_id, run_id, attempt, "succeeded"
+        session,
+        base_url,
+        worker_id,
+        run_id,
+        attempt,
+        "succeeded",
+        evaluation=PASSING_EVALUATION,
     )
 
     detail = session.get(
@@ -54,7 +61,13 @@ def test_stale_attempt_raises_run_lost(
         control_plane.send_heartbeat(session, base_url, worker_id, run_id, stale)
     with pytest.raises(control_plane.RunLostError):
         control_plane.complete_run(
-            session, base_url, worker_id, run_id, stale, "succeeded"
+            session,
+            base_url,
+            worker_id,
+            run_id,
+            stale,
+            "succeeded",
+            evaluation=PASSING_EVALUATION,
         )
 
 
@@ -66,10 +79,47 @@ def test_completing_twice_raises_run_lost(
 ) -> None:
     run_id, attempt = claimed_run["id"], claimed_run["attempt"]
     control_plane.complete_run(
-        session, base_url, worker_id, run_id, attempt, "succeeded"
+        session,
+        base_url,
+        worker_id,
+        run_id,
+        attempt,
+        "succeeded",
+        evaluation=PASSING_EVALUATION,
     )
 
     with pytest.raises(control_plane.RunLostError):
         control_plane.complete_run(
-            session, base_url, worker_id, run_id, attempt, "succeeded"
+            session,
+            base_url,
+            worker_id,
+            run_id,
+            attempt,
+            "succeeded",
+            evaluation=PASSING_EVALUATION,
         )
+
+
+def test_succeeded_completion_with_an_evaluation_is_accepted(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claimed_run: dict[str, Any],
+) -> None:
+    run_id, attempt = claimed_run["id"], claimed_run["attempt"]
+
+    control_plane.complete_run(
+        session,
+        base_url,
+        worker_id,
+        run_id,
+        attempt,
+        "succeeded",
+        evaluation=PASSING_EVALUATION,
+    )
+
+    detail = session.get(
+        f"{base_url}/api/v1/runs/{run_id}",
+        timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
+    ).json()
+    assert detail["status"] == "succeeded"
