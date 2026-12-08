@@ -75,7 +75,7 @@ class RunApiIT {
                 .exchange()
                 .expectStatus().isCreated();
 
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
@@ -99,7 +99,7 @@ class RunApiIT {
                 .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "planning"))
                 .exchange()
                 .expectStatus().isCreated();
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         var events = restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
@@ -119,7 +119,7 @@ class RunApiIT {
     void completingAnAlreadyCompletedRunReturnsConflict() {
         var created = createRun("do the thing");
         claimTheOnlyQueuedRun();
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
@@ -133,7 +133,7 @@ class RunApiIT {
     void recordingAnEventAfterCompletionReturnsConflict() {
         var created = createRun("do the thing");
         claimTheOnlyQueuedRun();
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
@@ -337,10 +337,10 @@ class RunApiIT {
                 .getResponseBody();
     }
 
-    private void complete(final UUID runId, final int attempt, final CompletionStatus status) {
+    private void complete(final UUID runId, final int attempt) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
-                .body(new RunCompletionRequest(attempt, status, PASSING_EVALUATION))
+                .body(new RunCompletionRequest(attempt, CompletionStatus.SUCCEEDED, PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isOk();
     }

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -447,7 +448,7 @@ class WorkerControllerTest {
 
     @Test
     void elevenReasonsReturnsBadRequest() {
-        var reasons = String.join(",", java.util.Collections.nCopies(11, "\"x\""));
+        var reasons = String.join(",", Collections.nCopies(11, "\"x\""));
 
         assertCompletionRejected(
                 succeededBody("{\"passed\":true,\"score\":1,\"reasons\":[" + reasons + "]}"),

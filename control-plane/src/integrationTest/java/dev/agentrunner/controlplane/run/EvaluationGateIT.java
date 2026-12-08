@@ -11,6 +11,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
@@ -125,6 +126,12 @@ class EvaluationGateIT {
 
         assertThat(statusOf(rounded)).isEqualTo("SUCCEEDED");
         assertThat(storedScore(rounded)).isEqualByComparingTo("0.800");
+        restTestClient.get()
+                .uri("/api/v1/runs/{runId}", rounded)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.evaluation.score").isEqualTo(0.8);
         assertThat(statusOf(held)).isEqualTo("AWAITING_APPROVAL");
     }
 
@@ -323,7 +330,7 @@ class EvaluationGateIT {
                 .list();
     }
 
-    private boolean await(final java.util.concurrent.Future<Boolean> future) {
+    private boolean await(final Future<Boolean> future) {
         try {
             return future.get(TASK_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException | ExecutionException | TimeoutException e) {

@@ -3,6 +3,7 @@ package dev.agentrunner.controlplane.run.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,7 +32,7 @@ class GatePropertiesTest {
     @Test
     void aValidMinScoreBindsAndIsAccepted() {
         var source = new MapConfigurationPropertySource(
-                java.util.Map.of("agent-runner.gate.min-score", "0.8"));
+                Map.of("agent-runner.gate.min-score", "0.8"));
 
         var bound = new Binder(source).bind("agent-runner.gate", GateProperties.class).get();
 

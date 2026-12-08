@@ -251,6 +251,10 @@ gated and stored; `reasons` holds at most 10 strings of at most 500 UTF-16 code 
 is fine, NUL is rejected); `passed` and `score` are required. A `failed` completion must not carry
 one. Either mistake is a `400`.
 
+A run returns `evaluation` (`{"passed", "score", "reasons"}`, or `null` until a `succeeded`
+completion carries one) on `GET /runs/{id}` only, never in the list or the stream. `reasons` is
+model text: stored and returned as data, never interpreted, and kept out of logs and events.
+
 The gate: a `succeeded` completion becomes `succeeded` only when `passed` is `true` and `score` is
 at least `agent-runner.gate.min-score` (default `0.8`, up to 3 decimals). Otherwise the run waits
 in `awaiting_approval` for a person: it is never claimed, has no lease, is never swept, and any

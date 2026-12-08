@@ -43,12 +43,12 @@ public class RunService {
             final RunEventRepository runEventRepository, final LeaseProperties leaseProperties,
             final QueueProperties queueProperties, final ClaimSignal claimSignal,
             final EvaluationGate gate) {
-        this.gate = gate;
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
         this.leaseProperties = leaseProperties;
         this.queueProperties = queueProperties;
         this.claimSignal = claimSignal;
+        this.gate = gate;
     }
 
     public RunSubmission createRun(final String task, final String idempotencyKey) {
