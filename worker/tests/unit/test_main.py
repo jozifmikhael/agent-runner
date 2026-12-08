@@ -10,7 +10,7 @@ import worker
 
 def _run_main(monkeypatch: pytest.MonkeyPatch, **env: str | None) -> int:
     monkeypatch.setattr(sys, "argv", ["worker.py", "worker-1"])
-    for key in (llm.BACKEND_ENV, llm.MODEL_ENV):
+    for key in (llm.BACKEND_ENV, llm.MODEL_ENV, llm.FAKE_EVAL_ENV):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         if value is not None:
@@ -95,3 +95,14 @@ def test_main_logs_the_backend_and_model_and_returns_0_on_interrupt(
 
     assert exit_code == 0
     assert "with fake model" in caplog.text
+
+
+@responses.activate
+def test_main_exits_3_before_claiming_when_fake_eval_is_invalid(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    exit_code = _run_main(monkeypatch, AGENT_LLM="fake", AGENT_FAKE_EVAL="maybe")
+
+    assert exit_code == worker.EXIT_MODEL_CONFIG
+    assert "AGENT_FAKE_EVAL must be pass or fail" in caplog.text
+    assert len(responses.calls) == 0

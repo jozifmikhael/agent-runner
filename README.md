@@ -70,6 +70,7 @@ AGENT_LLM=fake .venv/bin/python worker.py worker-1
 | Variable | Meaning |
 |---|---|
 | `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential) or `anthropic` (real model calls). Unset or anything else exits `3` before claiming a run. |
+| `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic`. |
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. |
 | `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
 
@@ -77,8 +78,13 @@ AGENT_LLM=fake .venv/bin/python worker.py worker-1
 (`ANTHROPIC_API_KEY`) or an `ant auth login` profile; it is never passed on a command line or
 logged. Tests, CI and agents always use `fake`. A run goes through three stages, `plan`,
 `implement` and `verify`; each reports its output and token usage, and the run's `result` is the
-implement text. A run whose verification does not pass, or whose model reply is refused or
-truncated, ends `failed`.
+implement text. A run that produced a result always completes `succeeded` with that result and
+its `evaluation`; the gate (below) decides between `succeeded` and `awaiting_approval`. Before
+verify, cheap guards check the result (blank, or only the task restated); a failing guard skips
+verify and sends a failing evaluation with its reason. A verify that is refused, truncated, empty
+or hits a model error sends an "evaluation unreadable" evaluation with the message
+`verify failed: <cause>`, so a person sees the run. `failed` means no result was produced: the plan
+or implement reply was refused or truncated, or the model call failed.
 
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid, a
 rejected credential, no access to the model, the spend limit reached, or the model unreachable
