@@ -227,7 +227,7 @@ def _verify_and_finish(context: RunContext, task: str, result: str) -> None:
             context,
             agent.STATUS_SUCCEEDED,
             result,
-            evaluation=agent.Evaluation(False, 0.0, (reason,)),
+            evaluation=Evaluation(False, 0.0, (reason,)),
         )
         return
     try:
@@ -331,7 +331,7 @@ def poll_once(
     except RunLostError as error:
         log.warning("%s; abandoning it", error)
     except ModelCallError as error:
-        # Only an overload gets here: that run is already failed.
+        # Only an overload gets here, after its run was completed.
         log.warning("model overloaded (%s); backing off", error.error_class)
         time.sleep(MODEL_ERROR_BACKOFF_SECONDS)
 

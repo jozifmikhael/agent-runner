@@ -77,7 +77,8 @@ UNREADABLE_EVALUATION = Evaluation(False, 0.0, ("evaluation unreadable",))
 
 
 class StageFailedError(Exception):
-    """A stage ended without usable output; the run fails with `message`.
+    """A stage ended without usable output; plan or implement fail the run with message,
+    verify holds it for a person.
 
     `text` is whatever the model did say, so a failed implement can still report it.
     """

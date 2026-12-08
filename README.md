@@ -86,8 +86,8 @@ or hits a model error sends an "evaluation unreadable" evaluation with the messa
 `verify failed: <cause>`, so a person sees the run. `failed` means no result was produced: the plan
 or implement reply was refused or truncated, or the model call failed.
 
-Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid, a
-rejected credential, no access to the model, the spend limit reached, or the model unreachable
+Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
+`AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
 at startup). When it happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 

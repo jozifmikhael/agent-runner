@@ -39,7 +39,7 @@ FATAL_ERRORS = (
 
 
 class ModelConfigError(Exception):
-    """AGENT_LLM is unset or not a known backend."""
+    """AGENT_LLM or AGENT_FAKE_EVAL is unset or invalid."""
 
 
 class ModelUnavailableError(Exception):
@@ -51,7 +51,7 @@ class ModelUnavailableError(Exception):
 
 
 class ModelCallError(Exception):
-    """One call failed in a way that may not repeat; fails that run only.
+    """One call failed in a way that may not repeat; affects that run only.
 
     Carries the exception class name and nothing else, because exception text can echo
     request content.

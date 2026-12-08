@@ -2,15 +2,15 @@ from typing import Any
 
 import pytest
 import requests
+from conftest import PASSING_EVALUATION, SUCCEEDED
 
 import agent
 import control_plane
 from control_plane import Evaluation
 
-SUCCEEDED = "succeeded"
+FAILED = "failed"
 AWAITING_APPROVAL = "awaiting_approval"
 FAILING_EVALUATION = Evaluation(False, 0.2, ("not good enough",))
-PASSING_EVALUATION = Evaluation(True, 1.0, ("good",))
 # 250 emoji are 500 UTF-16 code units, the control plane's limit per reason.
 MAX_LENGTH_REASON = "\U0001f600" * 250
 
@@ -150,7 +150,7 @@ def test_evaluation_on_a_failed_completion_is_rejected(
             worker_id,
             run_id,
             attempt,
-            "failed",
+            FAILED,
             evaluation=FAILING_EVALUATION,
         )
 
