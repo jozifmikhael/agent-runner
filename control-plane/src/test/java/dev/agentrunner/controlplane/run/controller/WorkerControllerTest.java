@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -514,6 +515,23 @@ class WorkerControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(succeededBody(
                         "{\"passed\":false,\"score\":0.7995,\"reasons\":[\"x\"]}")))
+                .hasStatus(HttpStatus.OK);
+    }
+
+    // A BigDecimal binding of this literal would hang or throw in rounding; a double reads 0.0.
+    @Test
+    @Timeout(10)
+    void aScoreLiteralWithAHugeNegativeExponentRoundsToZero() {
+        var held = new Run(RUN_ID, "task", RunStatus.AWAITING_APPROVAL, null, 1, WORKER_ID,
+                Instant.now(), null, null, Instant.now(), Instant.now());
+        var expected = new Evaluation(true, new BigDecimal("0.000"), List.of());
+        when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null,
+                expected)).thenReturn(held);
+
+        assertThat(mvc.post()
+                .uri(COMPLETION_URI, WORKER_ID, RUN_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(succeededBody("{\"passed\":true,\"score\":1e-999999999,\"reasons\":[]}")))
                 .hasStatus(HttpStatus.OK);
     }
 

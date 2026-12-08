@@ -159,6 +159,7 @@ class RunServiceTest {
     @Test
     void completeFailedStoresFailedWithoutAGateMessage() {
         whenCompleteSucceeds();
+
         runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.FAILED, "boom", null,
                 null);
 
