@@ -321,5 +321,6 @@ describe('remembered reviewer', () => {
 
     await waitFor(() => expect(decisions(mock)).toHaveLength(1));
     await waitFor(() => expect(detailGets(mock)).toHaveLength(2));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
