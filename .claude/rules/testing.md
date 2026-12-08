@@ -42,14 +42,18 @@ that run.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
    proven by breaking the code once on purpose. The PR body carries a table with one row per new or
    changed test: `test | break | observed failure` (the assertion message or status you saw). Tests
-   whose only change is an import path share one row saying so. Slice tests that differ only in
-   the input they validate (parameterised cases, one per rejected field or value) share one row per
-   group, with one break that fails the whole group. A test that runs only in CI (E2E,
-   contract against a live control plane) is broken in CI: push one throwaway commit per break, wait
-   for that run to finish red, copy the failing assertion from its log into the table, then push the
-   revert. A test you cannot run in your environment (no Docker or browser) is broken in CI, and
-   `cancel-in-progress` cancels a run if you push the revert early. "Not run yet" is not an
-   observed failure.
+   whose only change is an import path share one row saying so. Slice tests that each send one
+   invalid input and assert the field the 400 names (`errors[0].field`), and differ only in that
+   input and field, may share one row per group, whether they are separate `@Test` methods or
+   `@ParameterizedTest` cases. The row names every test in the group, its one break must fail all of
+   them, and the observed failure records the count (`9 of 9 failed`). A test in the group that the
+   break did not fail gets its own row. A row may cover several tests only if it names each one and
+   every named test failed on that break. The break table is complete in the PR body, with no
+   pointers elsewhere. A test that runs only in CI (E2E, contract against a live control plane) is
+   broken in CI: push one throwaway commit per break, wait for that run to finish red, copy the
+   failing assertion from its log into the table, then push the revert. A test you cannot run in
+   your environment (no Docker or browser) is broken in CI, and `cancel-in-progress` cancels a run
+   if you push the revert early. "Not run yet" is not an observed failure.
 8. Integration test classes end in `IT` and import the one shared container configuration; never
    start a second Postgres container per class.
 9. Integration-test settings (short leases, fast sweeps) go in
