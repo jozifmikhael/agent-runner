@@ -93,3 +93,4 @@ tasks.named("check") {
 }
 
 tasks.withType<Test>().configureEach { ignoreFailures = true }
+tasks.withType<Test>().configureEach { testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT; showCauses = true } }
