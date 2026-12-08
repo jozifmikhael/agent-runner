@@ -17,10 +17,12 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 import dev.agentrunner.controlplane.run.entity.Completion;
+import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
+import dev.agentrunner.controlplane.run.entity.RunDecision;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 
@@ -322,6 +324,59 @@ public class RunRepository {
                 .optional()
                 .map((row) -> new Evaluation(row.evaluationPassed(), row.evaluationScore(),
                         List.copyOf(jsonMapper.readValue(row.evaluationReasons(), STRING_LIST))));
+    }
+
+    // One UPDATE so the status check and the write are atomic; the CTE's INSERT writes the
+    // "approved" or "rejected" event in the same statement. decision_matches_status backs the
+    // pairing of decision and status in the database.
+    public Optional<Run> decide(final UUID runId, final RunStatus status, final Decision decision,
+            final String reviewer, final String comment) {
+        var sql = """
+                WITH decided AS (
+                    UPDATE runs
+                    SET status = :status::run_status,
+                        decision = :decision,
+                        decided_by = :reviewer,
+                        decision_comment = :comment,
+                        decided_at = now(),
+                        finished_at = now(),
+                        updated_at = now()
+                    WHERE id = :runId
+                        AND status = 'AWAITING_APPROVAL'
+                    RETURNING %s
+                ),
+                logged AS (
+                    INSERT INTO run_events (run_id, kind, stage, message)
+                    SELECT id, :decision::run_event_kind, NULL, :reviewer
+                    FROM decided
+                    RETURNING run_id
+                )
+                SELECT * FROM decided
+                """.formatted(RUN_COLUMNS);
+
+        return client.sql(sql)
+                .param("status", status.name())
+                .param("decision", decision.name())
+                .param("reviewer", reviewer)
+                .param("comment", comment)
+                .param("runId", runId)
+                .query(Run.class)
+                .optional();
+    }
+
+    // Kept out of RUN_COLUMNS: the comment can reach 1,000 characters per run.
+    public Optional<RunDecision> findDecisionById(final UUID runId) {
+        var sql = """
+                SELECT decision, decided_by AS reviewer, decision_comment AS comment, decided_at
+                FROM runs
+                WHERE id = :runId
+                    AND decision IS NOT NULL
+                """;
+
+        return client.sql(sql)
+                .param("runId", runId)
+                .query(RunDecision.class)
+                .optional();
     }
 
     // The sweep's own SELECT ... FOR UPDATE SKIP LOCKED means two control planes never grab the

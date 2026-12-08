@@ -56,6 +56,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{runId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workers/{workerId}/claims": {
         parameters: {
             query?: never;
@@ -124,6 +140,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DecisionResponse: {
+            comment?: string;
+            /** Format: date-time */
+            decidedAt?: string;
+            /** @enum {string} */
+            decision?: "approved" | "rejected";
+            reviewer?: string;
+        };
         EvaluationRequest: {
             passed: boolean;
             reasons: string[];
@@ -159,7 +183,7 @@ export interface components {
              * @description Stable identifier of the error; branch on this, never on detail
              * @enum {string}
              */
-            type?: "urn:agent-runner:problem:run-not-found" | "urn:agent-runner:problem:run-not-held" | "urn:agent-runner:problem:validation-failed" | "urn:agent-runner:problem:idempotency-key-reused" | "urn:agent-runner:problem:queue-full" | "urn:agent-runner:problem:internal-error";
+            type?: "urn:agent-runner:problem:run-not-found" | "urn:agent-runner:problem:run-not-held" | "urn:agent-runner:problem:run-not-awaiting-approval" | "urn:agent-runner:problem:validation-failed" | "urn:agent-runner:problem:idempotency-key-reused" | "urn:agent-runner:problem:queue-full" | "urn:agent-runner:problem:internal-error";
         };
         RunCompletionRequest: {
             /** Format: int32 */
@@ -170,6 +194,12 @@ export interface components {
             /** @enum {string} */
             status: "succeeded" | "failed";
         };
+        RunDecisionRequest: {
+            comment?: string;
+            /** @enum {string} */
+            decision: "approved" | "rejected";
+            reviewer: string;
+        };
         RunDetailResponse: {
             /** Format: int32 */
             attempt?: number;
@@ -177,6 +207,7 @@ export interface components {
             claimedAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            decision?: components["schemas"]["DecisionResponse"];
             evaluation?: components["schemas"]["EvaluationResponse"];
             events?: components["schemas"]["RunEventDetailResponse"][];
             /** Format: date-time */
@@ -202,7 +233,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** @enum {string} */
-            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held";
+            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held" | "approved" | "rejected";
             message?: string;
             output?: string;
             /** Format: uuid */
@@ -228,7 +259,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** @enum {string} */
-            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held";
+            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held" | "approved" | "rejected";
             message?: string;
             /** Format: uuid */
             runId?: string;
@@ -452,6 +483,59 @@ export interface operations {
             };
             /** @description run-not-found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    decideRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description The run, succeeded or failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResponse"];
+                };
+            };
+            /** @description validation-failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description run-not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description run-not-awaiting-approval */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

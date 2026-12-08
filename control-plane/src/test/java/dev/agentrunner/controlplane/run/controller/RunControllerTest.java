@@ -1,6 +1,9 @@
 package dev.agentrunner.controlplane.run.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -15,13 +18,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunPage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
+import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.service.RunSubmission;
@@ -240,6 +246,158 @@ class RunControllerTest {
         assertThat(mvc.get().uri("/api/v1/runs?status=sleeping"))
                 .hasStatus(HttpStatus.BAD_REQUEST)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void approveReturnsOkWithTheSucceededRun() {
+        var runId = UUID.randomUUID();
+        when(runService.decide(runId, Decision.APPROVED, "alice", "ship it"))
+                .thenReturn(aRunWithStatus(runId, RunStatus.SUCCEEDED));
+
+        assertThat(postDecision(runId,
+                "{\"decision\":\"approved\",\"reviewer\":\"alice\",\"comment\":\"ship it\"}"))
+                .hasStatus(HttpStatus.OK)
+                .bodyJson()
+                .extractingPath("$.status")
+                .isEqualTo("succeeded");
+    }
+
+    @Test
+    void rejectReturnsOkWithTheFailedRun() {
+        var runId = UUID.randomUUID();
+        when(runService.decide(runId, Decision.REJECTED, "alice", null))
+                .thenReturn(aRunWithStatus(runId, RunStatus.FAILED));
+
+        assertThat(postDecision(runId, "{\"decision\":\"rejected\",\"reviewer\":\"alice\"}"))
+                .hasStatus(HttpStatus.OK)
+                .bodyJson()
+                .extractingPath("$.status")
+                .isEqualTo("failed");
+    }
+
+    @Test
+    void missingDecisionReturnsBadRequest() {
+        assertInvalidDecisionField("{\"reviewer\":\"alice\"}", "decision");
+    }
+
+    @Test
+    void missingReviewerReturnsBadRequest() {
+        assertInvalidDecisionField("{\"decision\":\"approved\"}", "reviewer");
+    }
+
+    @Test
+    void reviewerWithASpaceReturnsBadRequest() {
+        assertInvalidDecisionField("{\"decision\":\"approved\",\"reviewer\":\"al ice\"}",
+                "reviewer");
+    }
+
+    @Test
+    void reviewerOverSixtyFourCharactersReturnsBadRequest() {
+        assertInvalidDecisionField("{\"decision\":\"approved\",\"reviewer\":\"%s\"}"
+                .formatted("a".repeat(65)), "reviewer");
+    }
+
+    @Test
+    void commentOverOneThousandCharactersReturnsBadRequest() {
+        assertInvalidDecisionField(
+                "{\"decision\":\"approved\",\"reviewer\":\"alice\",\"comment\":\"%s\"}"
+                        .formatted("a".repeat(1001)),
+                "comment");
+    }
+
+    @Test
+    void commentWithNulReturnsBadRequest() {
+        assertInvalidDecisionField(
+                "{\"decision\":\"approved\",\"reviewer\":\"alice\",\"comment\":\"a\\u0000b\"}",
+                "comment");
+    }
+
+    @Test
+    void unknownDecisionReturnsBadRequest() {
+        assertUnreadableDecision("{\"decision\":\"approve\",\"reviewer\":\"alice\"}");
+    }
+
+    @Test
+    void numericDecisionReturnsBadRequest() {
+        assertUnreadableDecision("{\"decision\":0,\"reviewer\":\"alice\"}");
+    }
+
+    @Test
+    void quotedIndexDecisionReturnsBadRequest() {
+        assertUnreadableDecision("{\"decision\":\"1\",\"reviewer\":\"alice\"}");
+    }
+
+    @Test
+    void notAwaitingApprovalReturnsConflictWithItsProblemType() {
+        var runId = UUID.randomUUID();
+        when(runService.decide(runId, Decision.APPROVED, "alice", null))
+                .thenThrow(new RunNotAwaitingApprovalException(runId));
+
+        assertThat(postDecision(runId, "{\"decision\":\"approved\",\"reviewer\":\"alice\"}"))
+                .hasStatus(HttpStatus.CONFLICT)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:run-not-awaiting-approval");
+    }
+
+    @Test
+    void unknownRunReturnsNotFound() {
+        var runId = UUID.randomUUID();
+        when(runService.decide(runId, Decision.APPROVED, "alice", null))
+                .thenThrow(new RunNotFoundException(runId));
+
+        assertThat(postDecision(runId, "{\"decision\":\"approved\",\"reviewer\":\"alice\"}"))
+                .hasStatus(HttpStatus.NOT_FOUND)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:run-not-found");
+    }
+
+    @Test
+    void malformedRunIdReturnsBadRequest() {
+        assertThat(mvc.post()
+                .uri("/api/v1/runs/not-a-uuid/decision")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"approved\",\"reviewer\":\"alice\"}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+    }
+
+    private void assertInvalidDecisionField(final String body, final String field) {
+        assertThat(postDecision(UUID.randomUUID(), body))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo(field);
+        verify(runService, never()).decide(any(), any(), any(), any());
+    }
+
+    private void assertUnreadableDecision(final String body) {
+        var result = postDecision(UUID.randomUUID(), body);
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+        assertThat(result).bodyJson().doesNotHavePath("$.errors");
+        verify(runService, never()).decide(any(), any(), any(), any());
+    }
+
+    private MvcTestResult postDecision(
+            final UUID runId, final String body) {
+        return mvc.post()
+                .uri("/api/v1/runs/{runId}/decision", runId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .exchange();
+    }
+
+    private Run aRunWithStatus(final UUID runId, final RunStatus status) {
+        var now = Instant.now();
+
+        return new Run(runId, TASK, status, null, 1, "worker-1", now, null, now, now, now);
     }
 
     private Run aRun() {

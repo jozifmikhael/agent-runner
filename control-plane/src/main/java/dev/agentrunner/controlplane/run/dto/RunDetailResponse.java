@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 
 public record RunDetailResponse(@JsonUnwrapped RunResponse run, String result,
-        EvaluationResponse evaluation, RunUsageResponse usage,
+        EvaluationResponse evaluation, DecisionResponse decision, RunUsageResponse usage,
         List<RunEventDetailResponse> events) {
     public static RunDetailResponse from(final RunWithEvents runWithEvents) {
         var events = runWithEvents.events()
@@ -17,6 +17,7 @@ public record RunDetailResponse(@JsonUnwrapped RunResponse run, String result,
 
         return new RunDetailResponse(RunResponse.from(runWithEvents.run()),
                 runWithEvents.result(), EvaluationResponse.from(runWithEvents.evaluation()),
+                DecisionResponse.from(runWithEvents.decision()),
                 RunUsageResponse.from(runWithEvents.usage()), events);
     }
 }
