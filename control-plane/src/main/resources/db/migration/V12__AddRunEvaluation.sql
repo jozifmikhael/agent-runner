@@ -12,7 +12,7 @@ ALTER TABLE runs
 -- A run waiting for a person has no lease to expire and has not finished.
 ALTER TABLE runs
     ADD CONSTRAINT awaiting_approval_is_held CHECK (
-        status <> 'AWAITING_APPROVAL' OR true
+        status <> 'AWAITING_APPROVAL'
         OR (evaluation_passed IS NOT NULL AND lease_expires_at IS NULL AND finished_at IS NULL));
 
 -- Serves GET /runs?status=...: status is a bound parameter, so a partial index on one status

@@ -47,7 +47,7 @@ public class RunEventRepository {
         return client.sql(sql)
                 .param("runId", runId)
                 .param("kind", event.kind().eventKind().name())
-                .param("stage", "VERIFY")
+                .param("stage", event.stage().name())
                 .param("message", event.message())
                 .param("output", event.output())
                 .param("model", usage == null ? null : usage.model())
