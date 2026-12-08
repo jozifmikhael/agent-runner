@@ -101,6 +101,11 @@ def test_main_logs_the_backend_and_model_and_returns_0_on_interrupt(
 def test_main_exits_3_before_claiming_when_fake_eval_is_invalid(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    def claim_loop(*_: object) -> None:
+        pytest.fail("the worker started claiming with an invalid AGENT_FAKE_EVAL")
+
+    monkeypatch.setattr(worker, "run_loop", claim_loop)
+
     exit_code = _run_main(monkeypatch, AGENT_LLM="fake", AGENT_FAKE_EVAL="maybe")
 
     assert exit_code == worker.EXIT_MODEL_CONFIG
