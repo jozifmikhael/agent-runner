@@ -30,7 +30,22 @@ export type RunPage = Omit<
   nextCursor: string | null;
 };
 
+export type DecisionValue = Schemas['RunDecisionRequest']['decision'];
+
+export type Evaluation = Schemas['EvaluationResponse'] &
+  Required<Pick<Schemas['EvaluationResponse'], 'passed' | 'score' | 'reasons'>>;
+
+export interface Decision {
+  decision: DecisionValue;
+  reviewer: string;
+  decidedAt: string;
+  comment: string | null;
+}
+
 export interface RunDetail {
   run: Run;
   events: RunEvent[];
+  result: string | null;
+  evaluation: Evaluation | null;
+  decision: Decision | null;
 }

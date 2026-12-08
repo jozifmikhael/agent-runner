@@ -19,3 +19,11 @@ export function truncate(text: string, limit: number = TASK_PREVIEW_CHARS) {
 export function formatTime(iso: string | undefined | null): string {
   return iso ? new Date(iso).toLocaleString() : '—';
 }
+
+const PERCENT = 100;
+const SCORE_DECIMALS = 1;
+
+/** A 0..1 score as a percentage with at most one decimal: 0.425 is "42.5%", 0.8 is "80%". */
+export function formatScore(score: number): string {
+  return `${Number((score * PERCENT).toFixed(SCORE_DECIMALS))}%`;
+}

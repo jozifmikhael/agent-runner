@@ -1,4 +1,10 @@
-import type { Run, RunEvent } from '../api/types';
+import type {
+  Decision,
+  Evaluation,
+  Run,
+  RunDetail,
+  RunEvent,
+} from '../api/types';
 import {
   appendPage,
   isNewerOrSame,
@@ -18,6 +24,9 @@ export interface DetailState {
   load: DetailLoad;
   run: Run | null;
   events: readonly RunEvent[];
+  result: string | null;
+  evaluation: Evaluation | null;
+  decision: Decision | null;
 }
 
 export interface State {
@@ -54,7 +63,7 @@ export type Action =
   | { type: 'eventReceived'; event: RunEvent }
   | { type: 'detailOpened'; id: string }
   | { type: 'detailClosed' }
-  | { type: 'detailLoaded'; run: Run; events: readonly RunEvent[] }
+  | ({ type: 'detailLoaded' } & RunDetail)
   | { type: 'detailFailed'; id: string; load: DetailLoad }
   | { type: 'connection'; connected: boolean };
 
@@ -133,6 +142,9 @@ export function reducer(state: State, action: Action): State {
           load: { kind: 'loading' },
           run: null,
           events: [],
+          result: null,
+          evaluation: null,
+          decision: null,
         },
       };
     case 'detailClosed':
@@ -146,6 +158,9 @@ export function reducer(state: State, action: Action): State {
           ...detail,
           load: { kind: 'ready' },
           events: mergeEvents(detail.events, action.events),
+          result: action.result,
+          evaluation: action.evaluation,
+          decision: action.decision,
         },
       };
     }

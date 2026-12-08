@@ -40,6 +40,7 @@ interface RunsContextValue {
   loadMore(): void;
   openRun(id: string): void;
   closeRun(): void;
+  reloadDetail(): void;
   runSubmitted(run: Run): void;
 }
 
@@ -86,6 +87,7 @@ export function RunsProvider({
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
   const refetchAll = useRef<() => void>(() => {});
+  const refetchDetail = useRef<(id: string) => void>(() => {});
 
   useEffect(() => {
     stateRef.current = state;
@@ -139,6 +141,7 @@ export function RunsProvider({
       void loadList(filter);
       if (detail) void loadDetail(detail.id);
     };
+    refetchDetail.current = (id) => void loadDetail(id);
   }, [loadList, loadDetail]);
 
   // Declared before the fetch effect below: the stream opens before the first fetch.
@@ -165,7 +168,13 @@ export function RunsProvider({
       });
       current.addEventListener('run', (event) => {
         const run = parseMessage('run', event, isRun);
-        if (run) dispatch({ type: 'runReceived', run });
+        if (!run) return;
+        // A status change brings a result, evaluation or decision the run event lacks.
+        const open = stateRef.current.detail;
+        if (open?.id === run.id && open.run?.status !== run.status) {
+          refetchDetail.current(run.id);
+        }
+        dispatch({ type: 'runReceived', run });
       });
       current.addEventListener('run-event', (event) => {
         const parsed = parseMessage('run-event', event, isRunEvent);
@@ -229,6 +238,11 @@ export function RunsProvider({
     dispatch({ type: 'detailClosed' });
   }, []);
 
+  const reloadDetail = useCallback(() => {
+    const open = stateRef.current.detail;
+    if (open) void loadDetail(open.id);
+  }, [loadDetail]);
+
   const runSubmitted = useCallback((run: Run) => {
     dispatch({ type: 'runReceived', run });
   }, []);
@@ -242,6 +256,7 @@ export function RunsProvider({
       loadMore: () => void loadMore(),
       openRun,
       closeRun,
+      reloadDetail,
       runSubmitted,
     }),
     [
@@ -252,6 +267,7 @@ export function RunsProvider({
       loadMore,
       openRun,
       closeRun,
+      reloadDetail,
       runSubmitted,
     ],
   );
