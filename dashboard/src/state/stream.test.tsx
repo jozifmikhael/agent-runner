@@ -32,7 +32,11 @@ function detailFetch(events = [makeEvent({ id: 1 })], run = RUN) {
 }
 
 const listCalls = (mock: ReturnType<typeof detailFetch>) =>
-  mock.mock.calls.filter(([url]) => String(url).includes('/runs?'));
+  mock.mock.calls.filter(
+    ([url]) =>
+      String(url).includes('/runs?') &&
+      !String(url).includes('status=awaiting_approval'),
+  );
 
 afterEach(() => {
   vi.useRealTimers();

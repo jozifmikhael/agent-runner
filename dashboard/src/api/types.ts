@@ -18,6 +18,8 @@ export type RunEvent = Schemas['RunEventResponse'] &
   >;
 
 export type RunStatus = Run['status'];
+
+export const AWAITING_APPROVAL: RunStatus = 'awaiting_approval';
 export type ProblemType = NonNullable<Schemas['ProblemResponse']['type']>;
 export type FieldViolation = Schemas['FieldViolation'];
 
