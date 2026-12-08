@@ -42,7 +42,9 @@ that run.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
    proven by breaking the code once on purpose. The PR body carries a table with one row per new or
    changed test: `test | break | observed failure` (the assertion message or status you saw). Tests
-   whose only change is an import path share one row saying so. A test that runs only in CI (E2E,
+   whose only change is an import path share one row saying so. Slice tests that differ only in
+   the input they validate (parameterised cases, one per rejected field or value) share one row per
+   group, with one break that fails the whole group. A test that runs only in CI (E2E,
    contract against a live control plane) is broken in CI: push one throwaway commit per break, wait
    for that run to finish red, copy the failing assertion from its log into the table, then push the
    revert. A test you cannot run in your environment (no Docker or browser) is broken in CI, and
