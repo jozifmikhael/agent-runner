@@ -19,10 +19,15 @@ STOP_END_TURN = "end_turn"
 FAKE_MODEL_NAME = "fake"
 BACKEND_ENV = "AGENT_LLM"
 MODEL_ENV = "AGENT_MODEL"
+FAKE_EVAL_ENV = "AGENT_FAKE_EVAL"
+FAKE_EVAL_PASS = "pass"
+FAKE_EVAL_FAIL = "fail"
 BACKEND_ANTHROPIC = "anthropic"
 BACKEND_FAKE = "fake"
 DEFAULT_MODEL = "claude-opus-5-5"
 FAKE_PLAN_TASK_CHARS = 50
+FAKE_FAILING_SCORE = 0.2
+FAKE_FAILING_REASON = "fake evaluation set to fail"
 
 FATAL_ERRORS = (
     anthropic.AuthenticationError,
@@ -34,7 +39,7 @@ FATAL_ERRORS = (
 
 
 class ModelConfigError(Exception):
-    """AGENT_LLM is unset or not a known backend."""
+    """AGENT_LLM or AGENT_FAKE_EVAL is unset or invalid."""
 
 
 class ModelUnavailableError(Exception):
@@ -46,7 +51,7 @@ class ModelUnavailableError(Exception):
 
 
 class ModelCallError(Exception):
-    """One call failed in a way that may not repeat; fails that run only.
+    """One call failed in a way that may not repeat; affects that run only.
 
     Carries the exception class name and nothing else, because exception text can echo
     request content.
@@ -146,6 +151,9 @@ class FakeModel:
 
     name = f"{BACKEND_FAKE} model"
 
+    def __init__(self, evaluation_passes: bool = True) -> None:
+        self.evaluation_passes = evaluation_passes
+
     def check_available(self) -> None:
         return None
 
@@ -160,12 +168,31 @@ class FakeModel:
     ) -> ModelReply:
         task = _tagged(user, "task")
         if json_schema is not None:
-            text = json.dumps({"passed": True, "score": 1, "reasons": ["fake"]})
+            text = json.dumps(self._evaluation())
         elif "<plan>" in user:
             text = f"Result for: {task}"
         else:
             text = f"1. {task[:FAKE_PLAN_TASK_CHARS]}"
         return ModelReply(text, STOP_END_TURN, FAKE_MODEL_NAME, ZERO_USAGE)
+
+    def _evaluation(self) -> dict[str, Any]:
+        if self.evaluation_passes:
+            return {"passed": True, "score": 1, "reasons": ["fake"]}
+        return {
+            "passed": False,
+            "score": FAKE_FAILING_SCORE,
+            "reasons": [FAKE_FAILING_REASON],
+        }
+
+
+def _fake_evaluation_passes(fake_eval: str | None) -> bool:
+    if fake_eval in (None, "", FAKE_EVAL_PASS):
+        return True
+    if fake_eval == FAKE_EVAL_FAIL:
+        return False
+    raise ModelConfigError(
+        f"{FAKE_EVAL_ENV} must be {FAKE_EVAL_PASS} or {FAKE_EVAL_FAIL}"
+    )
 
 
 def _tagged(user: str, tag: str) -> str:
@@ -225,10 +252,12 @@ def _usage_of(usage: Any) -> Usage:
     )
 
 
-def build_model(backend: str | None, model_id: str | None) -> ChatModel:
+def build_model(
+    backend: str | None, model_id: str | None, fake_eval: str | None
+) -> ChatModel:
     """Require an explicit backend, so a worker never spends money by default."""
     if backend == BACKEND_FAKE:
-        return FakeModel()
+        return FakeModel(evaluation_passes=_fake_evaluation_passes(fake_eval))
     if backend == BACKEND_ANTHROPIC:
         client = anthropic.Anthropic(
             max_retries=MODEL_MAX_RETRIES, timeout=MODEL_TIMEOUT_SECONDS

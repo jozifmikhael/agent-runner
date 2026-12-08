@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 import requests
 
 import agent
+import guards
 import llm
 from control_plane import (
     KIND_STAGE_COMPLETED,
@@ -214,6 +215,55 @@ def _finish(
     log.info("run %s: %s", context.run_id, status)
 
 
+def _verify_and_finish(context: RunContext, task: str, result: str) -> None:
+    """Complete a run that has a result, whatever verify says: the gate decides.
+
+    A verify that cannot be read is held for a person, not failed, so `failed` keeps
+    meaning that no result was produced.
+    """
+    reason = guards.first_failure(task, result)
+    if reason is not None:
+        _finish(
+            context,
+            agent.STATUS_SUCCEEDED,
+            result,
+            evaluation=Evaluation(False, 0.0, (reason,)),
+        )
+        return
+    try:
+        verdict = _run_stage(
+            context,
+            agent.STAGE_VERIFY,
+            lambda: agent.verify(context.model, task, result),
+        )
+    except agent.StageFailedError as error:
+        _finish_unreadable(context, result, error.message)
+        return
+    except ModelCallError as error:
+        _finish_unreadable(context, result, error.error_class)
+        if error.overloaded:
+            raise
+        return
+    evaluation = agent.parse_evaluation(verdict)
+    log.info(
+        "run %s: evaluation passed=%s score=%s",
+        context.run_id,
+        evaluation.passed,
+        evaluation.score,
+    )
+    _finish(context, agent.STATUS_SUCCEEDED, result, evaluation=evaluation)
+
+
+def _finish_unreadable(context: RunContext, result: str, cause: str) -> None:
+    _finish(
+        context,
+        agent.STATUS_SUCCEEDED,
+        result,
+        f"verify failed: {cause}",
+        evaluation=agent.UNREADABLE_EVALUATION,
+    )
+
+
 def process_run(
     session: requests.Session,
     base_url: str,
@@ -240,26 +290,8 @@ def process_run(
             agent.STAGE_IMPLEMENT,
             lambda: agent.implement(model, task, plan_text),
         )
-        verdict = _run_stage(
-            context, agent.STAGE_VERIFY, lambda: agent.verify(model, task, result)
-        )
-        evaluation = agent.parse_evaluation(verdict)
-        log.info(
-            "run %s: evaluation passed=%s score=%s",
-            run_id,
-            evaluation.passed,
-            evaluation.score,
-        )
-        status = agent.completion_for(evaluation)
-        _finish(
-            context,
-            status,
-            result,
-            evaluation=evaluation if status == agent.STATUS_SUCCEEDED else None,
-        )
     except agent.StageFailedError as error:
-        # A failed implement still has whatever text the model produced; a failed verify
-        # keeps the implement result it was judging.
+        # A failed implement still has whatever text the model produced.
         if error.stage == agent.STAGE_IMPLEMENT and error.text:
             result = error.text
         _finish(context, agent.STATUS_FAILED, result, error.message)
@@ -267,6 +299,10 @@ def process_run(
         _finish(context, agent.STATUS_FAILED, result, error.error_class)
         if error.overloaded:
             raise
+    else:
+        # In `else` so a verify error is not caught by the handlers above, which would
+        # complete the run a second time as failed.
+        _verify_and_finish(context, task, result)
     finally:
         stop_heartbeat(heartbeat)
 
@@ -295,7 +331,7 @@ def poll_once(
     except RunLostError as error:
         log.warning("%s; abandoning it", error)
     except ModelCallError as error:
-        # Only an overload gets here: that run is already failed.
+        # Only an overload gets here, after its run was completed.
         log.warning("model overloaded (%s); backing off", error.error_class)
         time.sleep(MODEL_ERROR_BACKOFF_SECONDS)
 
@@ -324,7 +360,9 @@ def main() -> int:
 
     try:
         model = llm.build_model(
-            os.environ.get(llm.BACKEND_ENV), os.environ.get(llm.MODEL_ENV)
+            os.environ.get(llm.BACKEND_ENV),
+            os.environ.get(llm.MODEL_ENV),
+            os.environ.get(llm.FAKE_EVAL_ENV),
         )
     except llm.ModelConfigError as error:
         log.error("%s", error)

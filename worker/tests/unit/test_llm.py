@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -299,8 +300,65 @@ def test_fake_verify_passes() -> None:
 def test_build_model_requires_an_explicit_backend() -> None:
     for backend in (None, "", "openai", "FAKE"):
         with pytest.raises(llm.ModelConfigError, match="anthropic or fake"):
-            llm.build_model(backend, None)
+            llm.build_model(backend, None, None)
 
 
 def test_build_model_returns_the_fake_without_any_credential() -> None:
-    assert isinstance(llm.build_model("fake", None), FakeModel)
+    assert isinstance(llm.build_model("fake", None, None), FakeModel)
+
+
+def test_fake_verify_fails_when_set_to_fail() -> None:
+    model = FakeModel(evaluation_passes=False)
+
+    reply = model.reply(
+        system="s",
+        user="<task>\nx\n</task>",
+        effort="low",
+        max_tokens=1,
+        json_schema={"type": "object"},
+    )
+
+    assert json.loads(reply.text) == {
+        "passed": False,
+        "score": llm.FAKE_FAILING_SCORE,
+        "reasons": [llm.FAKE_FAILING_REASON],
+    }
+    assert llm.FAKE_FAILING_SCORE == 0.2
+
+
+def test_build_model_rejects_an_unknown_fake_eval() -> None:
+    for value in ("PASS", "yes", " fail"):
+        with pytest.raises(
+            llm.ModelConfigError, match="AGENT_FAKE_EVAL must be pass or fail"
+        ):
+            llm.build_model("fake", None, value)
+
+
+def test_build_model_defaults_the_fake_to_pass() -> None:
+    for value in (None, "", "pass"):
+        reply = llm.build_model("fake", None, value).reply(
+            system="s",
+            user="<task>\nx\n</task>",
+            effort="low",
+            max_tokens=1,
+            json_schema={"type": "object"},
+        )
+
+        assert json.loads(reply.text)["passed"] is True
+
+
+def test_build_model_builds_a_failing_fake_for_fail() -> None:
+    model = llm.build_model("fake", None, "fail")
+
+    assert isinstance(model, FakeModel)
+    assert model.evaluation_passes is False
+
+
+def test_build_model_ignores_fake_eval_for_anthropic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "unused")
+
+    model = llm.build_model("anthropic", None, "garbage")
+
+    assert isinstance(model, AnthropicModel)

@@ -160,8 +160,3 @@ def test_parse_evaluation_cuts_each_reason_to_the_maximum_length() -> None:
     )
 
     assert evaluation.reasons == ("x" * agent.MAX_REASON_CHARS,)
-
-
-def test_completion_for_picks_the_status_from_passed() -> None:
-    assert agent.completion_for(agent.Evaluation(True, 1.0, ())) == "succeeded"
-    assert agent.completion_for(agent.Evaluation(False, 0.0, ())) == "failed"

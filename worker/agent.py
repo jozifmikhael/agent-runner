@@ -72,12 +72,13 @@ VERIFY_SCHEMA: dict[str, Any] = {
 }
 
 
-# The exact value the evaluation gate (#56) sends for output that cannot be read.
+# Sent for output that cannot be read, so the gate holds the run for a person.
 UNREADABLE_EVALUATION = Evaluation(False, 0.0, ("evaluation unreadable",))
 
 
 class StageFailedError(Exception):
-    """A stage ended without usable output; the run fails with `message`.
+    """A stage ended without usable output; plan or implement fail the run with message,
+    verify holds it for a person.
 
     `text` is whatever the model did say, so a failed implement can still report it.
     """
@@ -156,8 +157,3 @@ def parse_evaluation(text: str) -> Evaluation:
         truncate_utf16(reason, MAX_REASON_CHARS) for reason in reasons[:MAX_REASONS]
     )
     return Evaluation(passed, float(score), kept)
-
-
-def completion_for(evaluation: Evaluation) -> str:
-    """The only place that turns an evaluation into a run status."""
-    return STATUS_SUCCEEDED if evaluation.passed else STATUS_FAILED
