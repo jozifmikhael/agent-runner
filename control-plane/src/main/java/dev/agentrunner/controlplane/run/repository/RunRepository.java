@@ -148,7 +148,7 @@ public class RunRepository {
                 WHERE id = (
                     SELECT id
                     FROM runs
-                    WHERE status = 'QUEUED'
+                    WHERE status IN ('QUEUED', 'AWAITING_APPROVAL')
                     ORDER BY created_at
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -200,7 +200,6 @@ public class RunRepository {
                 WHERE id = :runId
                     AND worker_id = :workerId
                     AND attempt = :attempt
-                    AND status = 'RUNNING'
                 """;
 
         return client.sql(sql)
@@ -243,7 +242,7 @@ public class RunRepository {
                 WITH completed AS (
                     UPDATE runs
                     SET status = :status::run_status,
-                        result = :result,
+                        result = NULL,
                         evaluation_passed = :evaluationPassed,
                         evaluation_score = :evaluationScore,
                         evaluation_reasons = CAST(:evaluationReasons AS jsonb),
@@ -254,7 +253,6 @@ public class RunRepository {
                         updated_at = now()
                     WHERE id = :runId
                         AND worker_id = :workerId
-                        AND attempt = :attempt
                         AND status = 'RUNNING'
                     RETURNING %s
                 ),
@@ -264,7 +262,7 @@ public class RunRepository {
                     FROM completed
                     CROSS JOIN (VALUES (1, 'COMPLETED', :message), (2, 'GATE_HELD', :heldMessage))
                         AS event (position, kind, message)
-                    WHERE event.kind = 'COMPLETED' OR completed.status = 'AWAITING_APPROVAL'
+                    WHERE event.kind = 'COMPLETED'
                     ORDER BY event.position
                     RETURNING run_id
                 )
