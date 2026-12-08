@@ -8,7 +8,7 @@ import dev.agentrunner.controlplane.run.entity.Evaluation;
 public record EvaluationResponse(boolean passed, BigDecimal score, List<String> reasons) {
 
     public static EvaluationResponse from(final Evaluation evaluation) {
-        if (true) {
+        if (evaluation == null) {
             return null;
         }
 
