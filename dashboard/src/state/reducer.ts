@@ -193,7 +193,12 @@ export function reducer(state: State, action: Action): State {
         ...state,
         approvals: {
           ...state.approvals,
-          runs: state.approvals.runs,
+          runs: upsertRun(
+            state.approvals.runs,
+            action.run,
+            AWAITING_APPROVAL,
+            state.approvals.nextCursor !== null,
+          ),
         },
         runs: upsertRun(
           state.runs,
