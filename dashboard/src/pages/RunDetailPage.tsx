@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { formatTime } from '../format';
+import { ApprovalPanel } from '../components/ApprovalPanel';
+import { formatScore, formatTime } from '../format';
 import { useRuns } from '../state/RunsProvider';
 import styles from './pages.module.css';
 
@@ -11,6 +12,9 @@ export function RunDetailPage() {
   const { id = '' } = useParams();
   const validId = UUID_PATTERN.test(id);
   const { state, openRun, closeRun } = useRuns();
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!validId) return;
@@ -18,6 +22,9 @@ export function RunDetailPage() {
     return closeRun;
   }, [id, validId, openRun, closeRun]);
 
+  // Keyed by run id so a notice never follows the reader to another run.
+  if (notice !== null && notice.id !== id) setNotice(null);
+  const decisionNotice = notice?.id === id ? notice.text : null;
   const detail = state.detail?.id === id ? state.detail : null;
   const back = <Link to="/">Back to runs</Link>;
 
@@ -74,6 +81,59 @@ export function RunDetailPage() {
           </div>
         ))}
       </dl>
+      {decisionNotice && <p role="alert">{decisionNotice}</p>}
+      {detail.evaluation && (
+        <>
+          <h2>Evaluation</h2>
+          <dl className={styles.fields}>
+            <div>
+              <dt>Score</dt>
+              <dd>{formatScore(detail.evaluation.score)}</dd>
+            </div>
+            <div>
+              <dt>Passed</dt>
+              <dd>{detail.evaluation.passed ? 'yes' : 'no'}</dd>
+            </div>
+          </dl>
+          <ul aria-label="Reasons" className={styles.events}>
+            {detail.evaluation.reasons.map((reason, index) => (
+              <li key={index}>{reason}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {detail.result !== null && (
+        <>
+          <h2>Result</h2>
+          <pre aria-label="Result" className={styles.result}>
+            {detail.result}
+          </pre>
+        </>
+      )}
+      {detail.decision && (
+        <>
+          <h2>Decision</h2>
+          <p>
+            {detail.decision.decision === 'approved' ? 'Approved' : 'Rejected'}{' '}
+            by {detail.decision.reviewer}{' '}
+            <time dateTime={detail.decision.decidedAt}>
+              {formatTime(detail.decision.decidedAt)}
+            </time>
+          </p>
+          {detail.decision.comment && (
+            <p className={styles.task}>{detail.decision.comment}</p>
+          )}
+        </>
+      )}
+      {run.status === 'awaiting_approval' && (
+        <>
+          <h2>Approval</h2>
+          <ApprovalPanel
+            runId={run.id}
+            onNotice={(text) => setNotice(text === null ? null : { id, text })}
+          />
+        </>
+      )}
       <h2>Timeline</h2>
       {detail.events.length === 0 && <p>No events yet.</p>}
       <ol aria-label="Events" className={styles.events}>

@@ -114,3 +114,28 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
       .locator('dd'),
   ).toHaveText(SUCCEEDED);
 });
+
+test('heldRunIsApprovedFromItsDetailPage', async ({ page, request }) => {
+  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
+  const { task, row } = await submitTask(page);
+  await expect(row.getByRole('cell', { name: 'queued' })).toBeVisible();
+  const run = await claimRunWithTask(request, task, workerId);
+  await postWorker(request, workerId, run, 'completion', {
+    status: SUCCEEDED,
+    result: '<b>model output</b>',
+    evaluation: { passed: false, score: 0.2, reasons: ['e2e: held'] },
+  });
+  const status = page
+    .locator('dl > div')
+    .filter({ has: page.getByText('Status', { exact: true }) })
+    .locator('dd');
+
+  await row.getByRole('link').click();
+
+  await expect(status).toHaveText('awaiting_approval');
+  await expect(page.getByLabel('Result')).toHaveText('<b>model output</b>');
+  await page.getByLabel('Reviewer').fill('e2e-reviewer');
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(status).toHaveText(SUCCEEDED);
+  await expect(page.getByText('Approved by e2e-reviewer')).toBeVisible();
+});

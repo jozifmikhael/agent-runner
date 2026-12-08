@@ -7,6 +7,8 @@ export const QUEUE_FULL =
   'urn:agent-runner:problem:queue-full' satisfies ProblemType;
 export const RUN_NOT_FOUND =
   'urn:agent-runner:problem:run-not-found' satisfies ProblemType;
+export const RUN_NOT_AWAITING_APPROVAL =
+  'urn:agent-runner:problem:run-not-awaiting-approval' satisfies ProblemType;
 
 const MAX_RETRY_AFTER_DIGITS = 9;
 const RETRY_AFTER_PATTERN = new RegExp(`^\\d{1,${MAX_RETRY_AFTER_DIGITS}}$`);
