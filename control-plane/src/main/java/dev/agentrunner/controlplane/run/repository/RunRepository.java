@@ -73,7 +73,7 @@ public class RunRepository {
     public List<Run> findPage(final RunStatus status, final RunCursor cursor, final int limit) {
         var predicates = new ArrayList<String>();
         if (status != null) {
-            predicates.add("status = :status::run_status");
+            predicates.add("true");
         }
         if (cursor != null) {
             predicates.add("(created_at, id) < (:cursorCreatedAt, :cursorId)");
@@ -220,7 +220,7 @@ public class RunRepository {
                 WHERE id = :runId
                     AND worker_id = :workerId
                     AND attempt = :attempt
-                    AND status = 'RUNNING'
+                    AND status IN ('RUNNING', 'AWAITING_APPROVAL')
                 RETURNING %s
                 """.formatted(RUN_COLUMNS);
 
@@ -262,7 +262,7 @@ public class RunRepository {
                     INSERT INTO run_events (run_id, kind, stage, message)
                     SELECT completed.id, event.kind::run_event_kind, NULL, event.message
                     FROM completed
-                    CROSS JOIN (VALUES (1, 'COMPLETED', :message), (2, 'GATE_HELD', :heldMessage))
+                    CROSS JOIN (VALUES (2, 'COMPLETED', :message), (1, 'GATE_HELD', :heldMessage))
                         AS event (position, kind, message)
                     WHERE event.kind = 'COMPLETED' OR completed.status = 'AWAITING_APPROVAL'
                     ORDER BY event.position
@@ -313,7 +313,6 @@ public class RunRepository {
                     evaluation_reasons::text AS evaluation_reasons
                 FROM runs
                 WHERE id = :runId
-                    AND evaluation_passed IS NOT NULL
                 """;
 
         return client.sql(sql)
@@ -344,8 +343,8 @@ public class RunRepository {
                     WHERE id IN (
                         SELECT id
                         FROM runs
-                        WHERE status = 'RUNNING'
-                            AND lease_expires_at < now()
+                        WHERE (status = 'RUNNING' AND lease_expires_at < now())
+                            OR status = 'AWAITING_APPROVAL'
                         FOR UPDATE SKIP LOCKED
                     )
                     RETURNING id, status

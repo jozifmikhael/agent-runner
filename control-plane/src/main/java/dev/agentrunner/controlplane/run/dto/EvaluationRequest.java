@@ -22,7 +22,7 @@ public record EvaluationRequest(@NotNull Boolean passed,
     // form, so 0.7995 stays 0.7995 and HALF_EVEN then rounds it to 0.800.
     public Evaluation toEvaluation() {
         var rounded = BigDecimal.valueOf(score)
-                .setScale(Evaluation.SCORE_SCALE, RoundingMode.HALF_EVEN);
+                .setScale(Evaluation.SCORE_SCALE, RoundingMode.DOWN);
 
         return new Evaluation(passed, rounded, List.copyOf(reasons));
     }
