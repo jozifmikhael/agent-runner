@@ -48,9 +48,9 @@ that run.
    whether they are separate `@Test` methods or `@ParameterizedTest` cases. The row names every test
    it covers, and its one break fails each of them; the observed failure records the count
    (`9 of 9 failed`). A test in the group that the break did not fail is left out of that row and
-   gets its own row with its own break. Apart from that row, a row may cover several tests only if
-   it names each one and every named test failed on that row's break. The break table is complete
-   in the PR body, with no pointers elsewhere. A test that runs only in CI (E2E, contract against a
+   gets its own row with its own break. Apart from the import-path row and the slice-group rows,
+   each row covers exactly one test. The break table is complete in the PR body, with no pointers
+   elsewhere. A test that runs only in CI (E2E, contract against a
    live control plane) is broken in CI: push one throwaway commit per break, wait for that run to
    finish red, copy the failing assertion from its log into the table, then push the revert. A test
    you cannot run in your environment (no Docker or browser) is broken in CI, and
