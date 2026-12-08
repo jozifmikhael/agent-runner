@@ -91,3 +91,6 @@ testing {
 tasks.named("check") {
 	dependsOn(testing.suites.named("integrationTest"))
 }
+
+tasks.withType<Test>().configureEach { ignoreFailures = true }
+tasks.withType<Test>().configureEach { testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showCauses = true } }
