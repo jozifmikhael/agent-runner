@@ -67,7 +67,8 @@ Environment (Windows, Git Bash):
 - `git push -u origin <branch>`, then `gh pr create --base develop` with:
   - title `M<n>: <what changed>` — it becomes the squash commit, so make it read well in `git log`;
   - body sections **What**, **Why**, **How tested**, then `Closes #<n>`. **How tested** lists the
-    commands run and a table with one row per new or changed test:
+    commands run and a table with one row per new or changed test, or per group as
+    `.claude/rules/testing.md` rule 7 allows:
 
     | Test | Break | Observed failure |
     |---|---|---|
