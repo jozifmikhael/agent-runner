@@ -146,7 +146,7 @@ Keys never expire yet.
 
 `GET /runs?status=<status>&limit=<1..100>&cursor=<cursor>` returns
 `{"items": [<run>...], "nextCursor": "..." | null}`, newest first (`created_at`, then `id`, both
-descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`; `limit`
+descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`, `awaiting_approval`; `limit`
 defaults to `20`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
 together with the same `status`, to get the next page. A cursor is opaque: only ever send back one
 the server gave you. A bad `status`, `limit`, or `cursor` is a `400` (`validation-failed`).
@@ -226,7 +226,7 @@ to browsers.
 |---|---|---|
 | `POST /workers/{workerId}/claims?waitSeconds=N` | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work |
 | `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report a stage starting or completing, with its output and token usage |
-| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status, with an optional message and result |
+| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Complete the run as `succeeded` or `failed`, with an optional message and result; the run lands in `succeeded`, `failed` or `awaiting_approval` (see the gate below) |
 | `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
 
 `waitSeconds` is `0` to `30` (`400` outside that range) and defaults to `0`, a short poll. A claim
@@ -244,6 +244,23 @@ limited to 100,000 UTF-16 code units (a Java `String.length()`, not bytes). Comp
 an optional `message` (up to 256 characters), stored on the `completed` event. The NUL character
 is rejected in `output`, `result` and `message`. A `stage_completed` retried after a timeout is
 stored twice; there is no deduplication yet.
+
+A `succeeded` completion must carry `evaluation`: `{"passed": boolean, "score": number,
+"reasons": [string]}`. `score` is `0` to `1` and is rounded half-even to 3 decimals before it is
+gated and stored; `reasons` holds at most 10 strings of at most 500 UTF-16 code units each (empty
+is fine, NUL is rejected); `passed` and `score` are required. A `failed` completion must not carry
+one. Either mistake is a `400`.
+
+A run returns `evaluation` (`{"passed", "score", "reasons"}`, or `null` until a `succeeded`
+completion carries one) on `GET /runs/{id}` only, never in the list or the stream. `reasons` is
+model text: stored and returned as data, never interpreted, and kept out of logs and events.
+
+The gate: a `succeeded` completion becomes `succeeded` only when `passed` is `true` and `score` is
+at least `agent-runner.gate.min-score` (default `0.8`, up to 3 decimals). Otherwise the run waits
+in `awaiting_approval` for a person: it is never claimed, has no lease, is never swept, and any
+worker write to it gets `409`. The `completed` event is followed by a `gate_held` event whose
+message is `passed=<bool> score=<s> min-score=<m>` (never the reasons). A changed `min-score`
+applies to new completions only.
 
 Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
 with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the

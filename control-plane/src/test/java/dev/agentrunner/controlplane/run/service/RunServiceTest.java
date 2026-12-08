@@ -2,12 +2,15 @@ package dev.agentrunner.controlplane.run.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -16,14 +19,18 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import dev.agentrunner.controlplane.run.config.GateProperties;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
+import dev.agentrunner.controlplane.run.entity.Completion;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
@@ -47,6 +54,8 @@ class RunServiceTest {
     private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
     private static final String IDEMPOTENCY_KEY = "retry-key-1";
     private static final String TASK = "do the thing";
+    private static final Evaluation PASSING = new Evaluation(true, new BigDecimal("1.000"),
+            List.of());
     private static final int MAX_QUEUE_DEPTH = 5;
     private static final Duration QUEUE_RETRY_AFTER = Duration.ofSeconds(7);
     private static final Duration SHORT_WAIT = Duration.ofMillis(100);
@@ -64,6 +73,10 @@ class RunServiceTest {
     @Spy
     private QueueProperties queueProperties = new QueueProperties(MAX_QUEUE_DEPTH,
             QUEUE_RETRY_AFTER);
+
+    @Spy
+    private EvaluationGate gate = new EvaluationGate(
+            new GateProperties(new BigDecimal("0.800")));
 
     @Spy
     private ClaimSignal claimSignal = new ClaimSignal();
@@ -96,28 +109,74 @@ class RunServiceTest {
 
     @Test
     void completeOnMissingRunThrowsRunNotFoundException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT,
-                CompletionStatus.SUCCEEDED, null, null))
+        when(runRepository.complete(eq(RUN_ID), eq(WORKER_ID), eq(ATTEMPT), any()))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(false);
 
         assertThatThrownBy(
                 () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT,
-                        CompletionStatus.SUCCEEDED, null, null))
+                        CompletionStatus.SUCCEEDED, null, null, PASSING))
                 .isInstanceOf(RunNotFoundException.class);
     }
 
     @Test
     void completeOnRunHeldBySomeoneElseThrowsRunNotHeldException() {
-        when(runRepository.complete(RUN_ID, WORKER_ID, ATTEMPT,
-                CompletionStatus.SUCCEEDED, null, null))
+        when(runRepository.complete(eq(RUN_ID), eq(WORKER_ID), eq(ATTEMPT), any()))
                 .thenReturn(Optional.empty());
         when(runRepository.existsById(RUN_ID)).thenReturn(true);
 
         assertThatThrownBy(
                 () -> runService.complete(RUN_ID, WORKER_ID, ATTEMPT,
-                        CompletionStatus.SUCCEEDED, null, null))
+                        CompletionStatus.SUCCEEDED, null, null, PASSING))
                 .isInstanceOf(RunNotHeldException.class);
+    }
+
+    @Test
+    void completeSucceededAtTheThresholdStoresSucceeded() {
+        var evaluation = new Evaluation(true, new BigDecimal("0.800"), List.of());
+        whenCompleteSucceeds();
+
+        runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED, "done",
+                "answer", evaluation);
+
+        assertThat(storedCompletion()).isEqualTo(
+                new Completion(RunStatus.SUCCEEDED, "done", "answer", evaluation, null));
+    }
+
+    @Test
+    void completeSucceededBelowTheThresholdStoresAwaitingApprovalWithTheHeldMessage() {
+        var evaluation = new Evaluation(true, new BigDecimal("0.799"), List.of("weak"));
+        whenCompleteSucceeds();
+
+        runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED, "done",
+                "answer", evaluation);
+
+        assertThat(storedCompletion()).isEqualTo(new Completion(RunStatus.AWAITING_APPROVAL,
+                "done", "answer", evaluation,
+                "passed=true score=0.799 min-score=0.800"));
+    }
+
+    @Test
+    void completeFailedStoresFailedWithoutAGateMessage() {
+        whenCompleteSucceeds();
+
+        runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.FAILED, "boom", null,
+                null);
+
+        assertThat(storedCompletion())
+                .isEqualTo(new Completion(RunStatus.FAILED, "boom", null, null, null));
+    }
+
+    private void whenCompleteSucceeds() {
+        when(runRepository.complete(eq(RUN_ID), eq(WORKER_ID), eq(ATTEMPT), any()))
+                .thenReturn(Optional.of(aRun()));
+    }
+
+    private Completion storedCompletion() {
+        var captor = ArgumentCaptor.forClass(Completion.class);
+        verify(runRepository).complete(eq(RUN_ID), eq(WORKER_ID), eq(ATTEMPT), captor.capture());
+
+        return captor.getValue();
     }
 
     @Test

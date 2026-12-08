@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 public enum RunEventKind {
     STAGE_STARTED("stage_started"), STAGE_COMPLETED("stage_completed"), COMPLETED("completed"),
-    LEASE_EXPIRED("lease_expired");
+    LEASE_EXPIRED("lease_expired"), GATE_HELD("gate_held");
 
     private final String kind;
 

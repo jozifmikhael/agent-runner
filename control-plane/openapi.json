@@ -1,6 +1,52 @@
 {
   "components": {
     "schemas": {
+      "EvaluationRequest": {
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "maxLength": 500,
+              "minLength": 0,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 0,
+            "type": "array"
+          },
+          "score": {
+            "format": "double",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "passed",
+          "reasons",
+          "score"
+        ],
+        "type": "object"
+      },
+      "EvaluationResponse": {
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "FieldViolation": {
         "properties": {
           "field": {
@@ -78,6 +124,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "evaluation": {
+            "$ref": "#/components/schemas/EvaluationRequest"
+          },
           "message": {
             "maxLength": 256,
             "minLength": 0,
@@ -116,6 +165,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "evaluation": {
+            "$ref": "#/components/schemas/EvaluationResponse"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/RunEventDetailResponse"
@@ -150,7 +202,8 @@
               "queued",
               "running",
               "succeeded",
-              "failed"
+              "failed",
+              "awaiting_approval"
             ],
             "type": "string"
           },
@@ -185,7 +238,8 @@
               "stage_started",
               "stage_completed",
               "completed",
-              "lease_expired"
+              "lease_expired",
+              "gate_held"
             ],
             "type": "string"
           },
@@ -270,7 +324,8 @@
               "stage_started",
               "stage_completed",
               "completed",
-              "lease_expired"
+              "lease_expired",
+              "gate_held"
             ],
             "type": "string"
           },
@@ -361,7 +416,8 @@
               "queued",
               "running",
               "succeeded",
-              "failed"
+              "failed",
+              "awaiting_approval"
             ],
             "type": "string"
           },
@@ -481,7 +537,8 @@
                 "queued",
                 "running",
                 "succeeded",
-                "failed"
+                "failed",
+                "awaiting_approval"
               ],
               "type": "string"
             }
@@ -795,7 +852,7 @@
                 }
               }
             },
-            "description": "The run in its terminal status"
+            "description": "The run in its resulting status: `succeeded`, `failed` or `awaiting_approval`."
           },
           "400": {
             "content": {

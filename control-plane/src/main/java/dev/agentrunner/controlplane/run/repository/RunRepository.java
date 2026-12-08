@@ -2,6 +2,7 @@ package dev.agentrunner.controlplane.run.repository;
 
 import static java.time.ZoneOffset.UTC;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -12,7 +13,11 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+import dev.agentrunner.controlplane.run.entity.Completion;
+import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
@@ -25,10 +30,15 @@ public class RunRepository {
     private static final String RUN_COLUMNS = "id, task, status, stage, attempt, worker_id, "
             + "claimed_at, lease_expires_at, finished_at, created_at, updated_at";
 
-    private final JdbcClient client;
+    private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {
+    };
 
-    public RunRepository(final JdbcClient client) {
+    private final JdbcClient client;
+    private final JsonMapper jsonMapper;
+
+    public RunRepository(final JdbcClient client, final JsonMapper jsonMapper) {
         this.client = client;
+        this.jsonMapper = jsonMapper;
     }
 
     public Run createRun(final String task) {
@@ -224,16 +234,23 @@ public class RunRepository {
     }
 
     // One UPDATE so the ownership check and the write stay atomic; the CTE's INSERT writes the
-    // "completed" event in the same statement, so there is no window where one exists without
-    // the other.
+    // "completed" event (and "gate_held", when the gate holds the run) in the same statement, so
+    // there is no window where the state exists without its events. A held run has no lease and
+    // has not finished, which awaiting_approval_is_held enforces.
     public Optional<Run> complete(final UUID runId, final String workerId, final int attempt,
-            final CompletionStatus status, final String message, final String result) {
+            final Completion completion) {
         var sql = """
                 WITH completed AS (
                     UPDATE runs
                     SET status = :status::run_status,
                         result = :result,
-                        finished_at = now(),
+                        evaluation_passed = :evaluationPassed,
+                        evaluation_score = :evaluationScore,
+                        evaluation_reasons = CAST(:evaluationReasons AS jsonb),
+                        lease_expires_at = CASE WHEN :status = 'AWAITING_APPROVAL'
+                            THEN NULL ELSE lease_expires_at END,
+                        finished_at = CASE WHEN :status = 'AWAITING_APPROVAL'
+                            THEN NULL ELSE now() END,
                         updated_at = now()
                     WHERE id = :runId
                         AND worker_id = :workerId
@@ -243,17 +260,28 @@ public class RunRepository {
                 ),
                 logged AS (
                     INSERT INTO run_events (run_id, kind, stage, message)
-                    SELECT id, 'COMPLETED', NULL, :message
+                    SELECT completed.id, event.kind::run_event_kind, NULL, event.message
                     FROM completed
+                    CROSS JOIN (VALUES (1, 'COMPLETED', :message), (2, 'GATE_HELD', :heldMessage))
+                        AS event (position, kind, message)
+                    WHERE event.kind = 'COMPLETED' OR completed.status = 'AWAITING_APPROVAL'
+                    ORDER BY event.position
                     RETURNING run_id
                 )
                 SELECT * FROM completed
                 """.formatted(RUN_COLUMNS);
 
+        var evaluation = completion.evaluation();
+
         return client.sql(sql)
-                .param("status", status.name())
-                .param("result", result)
-                .param("message", message)
+                .param("status", completion.status().name())
+                .param("result", completion.result())
+                .param("evaluationPassed", evaluation == null ? null : evaluation.passed())
+                .param("evaluationScore", evaluation == null ? null : evaluation.score())
+                .param("evaluationReasons", evaluation == null ? null
+                        : jsonMapper.writeValueAsString(evaluation.reasons()))
+                .param("message", completion.message())
+                .param("heldMessage", completion.heldMessage())
                 .param("runId", runId)
                 .param("workerId", workerId)
                 .param("attempt", attempt)
@@ -275,6 +303,25 @@ public class RunRepository {
                 .param("runId", runId)
                 .query(String.class)
                 .optional();
+    }
+
+    // Also kept out of RUN_COLUMNS: reasons can reach about 5,000 characters. A malformed stored
+    // value fails loudly, because Jackson 3 exceptions are unchecked.
+    public Optional<Evaluation> findEvaluationById(final UUID runId) {
+        var sql = """
+                SELECT evaluation_passed, evaluation_score,
+                    evaluation_reasons::text AS evaluation_reasons
+                FROM runs
+                WHERE id = :runId
+                    AND evaluation_passed IS NOT NULL
+                """;
+
+        return client.sql(sql)
+                .param("runId", runId)
+                .query(EvaluationRow.class)
+                .optional()
+                .map((row) -> new Evaluation(row.evaluationPassed(), row.evaluationScore(),
+                        List.copyOf(jsonMapper.readValue(row.evaluationReasons(), STRING_LIST))));
     }
 
     // The sweep's own SELECT ... FOR UPDATE SKIP LOCKED means two control planes never grab the
@@ -316,6 +363,10 @@ public class RunRepository {
                 .param("maxAttempts", maxAttempts)
                 .query(LeaseSweepResult.class)
                 .list();
+    }
+
+    private record EvaluationRow(boolean evaluationPassed, BigDecimal evaluationScore,
+            String evaluationReasons) {
     }
 
     // Flat shape to map one row of RUN_COLUMNS plus request_hash; Run has no field for the hash.

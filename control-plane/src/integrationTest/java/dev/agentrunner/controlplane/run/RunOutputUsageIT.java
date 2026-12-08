@@ -116,7 +116,7 @@ class RunOutputUsageIT {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.FAILED,
-                        "verification failed", "the final answer"))
+                        "verification failed", "the final answer", null))
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()

@@ -9,6 +9,10 @@ public final class TextLimits {
 
     public static final int MAX_MODEL_LENGTH = 64;
 
+    public static final int MAX_REASONS = 10;
+
+    public static final int MAX_REASON_LENGTH = 500;
+
     private TextLimits() {
     }
 }

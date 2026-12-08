@@ -124,6 +124,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EvaluationRequest: {
+            passed: boolean;
+            reasons: string[];
+            /** Format: double */
+            score: number;
+        };
+        EvaluationResponse: {
+            passed?: boolean;
+            reasons?: string[];
+            score?: number;
+        };
         FieldViolation: {
             field?: string;
             message?: string;
@@ -153,6 +164,7 @@ export interface components {
         RunCompletionRequest: {
             /** Format: int32 */
             attempt: number;
+            evaluation?: components["schemas"]["EvaluationRequest"];
             message?: string;
             result?: string;
             /** @enum {string} */
@@ -165,6 +177,7 @@ export interface components {
             claimedAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            evaluation?: components["schemas"]["EvaluationResponse"];
             events?: components["schemas"]["RunEventDetailResponse"][];
             /** Format: date-time */
             finishedAt?: string;
@@ -176,7 +189,7 @@ export interface components {
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             /** @enum {string} */
-            status?: "queued" | "running" | "succeeded" | "failed";
+            status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
             task?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -189,7 +202,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** @enum {string} */
-            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired";
+            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held";
             message?: string;
             output?: string;
             /** Format: uuid */
@@ -215,7 +228,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** @enum {string} */
-            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired";
+            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held";
             message?: string;
             /** Format: uuid */
             runId?: string;
@@ -246,7 +259,7 @@ export interface components {
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             /** @enum {string} */
-            status?: "queued" | "running" | "succeeded" | "failed";
+            status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
             task?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -296,7 +309,7 @@ export interface operations {
     listRuns: {
         parameters: {
             query?: {
-                status?: "queued" | "running" | "succeeded" | "failed";
+                status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
                 limit?: number;
                 cursor?: string;
             };
@@ -506,7 +519,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run in its terminal status */
+            /** @description The run in its resulting status: `succeeded`, `failed` or `awaiting_approval`. */
             200: {
                 headers: {
                     [name: string]: unknown;
