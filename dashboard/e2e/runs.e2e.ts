@@ -139,3 +139,50 @@ test('heldRunIsApprovedFromItsDetailPage', async ({ page, request }) => {
   await expect(status).toHaveText(SUCCEEDED);
   await expect(page.getByText('Approved by e2e-reviewer')).toBeVisible();
 });
+
+test('secondTabLosesThePanelAndABlindTabGetsAlreadyDecided', async ({
+  browser,
+  request,
+}) => {
+  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
+  const submitter = await browser.newContext();
+  const { task } = await submitTask(await submitter.newPage());
+  const run = await claimRunWithTask(request, task, workerId);
+  await postWorker(request, workerId, run, 'completion', {
+    status: SUCCEEDED,
+    result: 'held for a decision',
+    evaluation: { passed: false, score: 0.2, reasons: ['e2e: held'] },
+  });
+  await submitter.close();
+  const open = async (blockStream: boolean) => {
+    const context = await browser.newContext();
+    const tab = await context.newPage();
+    // Set before the approval: this tab never hears the status change.
+    if (blockStream) {
+      await tab.route('**/api/v1/runs/stream', (route) => route.abort());
+    }
+    await tab.goto('/');
+    await tab
+      .getByRole('table', { name: 'Runs' })
+      .getByRole('row')
+      .filter({ hasText: task })
+      .getByRole('link')
+      .click();
+    await expect(tab.getByRole('form', { name: 'Approval' })).toBeVisible();
+    return tab;
+  };
+  const first = await open(false);
+  const second = await open(false);
+  const blind = await open(true);
+
+  await first.getByLabel('Reviewer').fill('first-reviewer');
+  await first.getByRole('button', { name: 'Approve' }).click();
+
+  await expect(first.getByText('Approved by first-reviewer')).toBeVisible();
+  await expect(second.getByText('Approved by first-reviewer')).toBeVisible();
+  await expect(second.getByRole('form', { name: 'Approval' })).toHaveCount(0);
+  await blind.getByLabel('Reviewer').fill('blind-reviewer');
+  await blind.getByRole('button', { name: 'Reject' }).click();
+  await expect(blind.getByRole('alert')).toHaveText('Already decided');
+  await expect(blind.getByText('Approved by first-reviewer')).toBeVisible();
+});

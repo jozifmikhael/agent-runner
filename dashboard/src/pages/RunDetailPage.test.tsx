@@ -160,8 +160,8 @@ describe('approval panel', () => {
     const { mock } = await openHeld();
     enter('alice');
 
+    // jsdom does not turn Enter into a submit, so submit stands in for it.
     fireEvent.submit(screen.getByRole('form', { name: 'Approval' }));
-    fireEvent.keyDown(reviewer(), { key: 'Enter' });
 
     expect(decisions(mock)).toHaveLength(0);
   });
@@ -200,6 +200,46 @@ describe('approval panel', () => {
     );
     expect(await screen.findByText('Approved by other')).toBeTruthy();
     expect(screen.queryByRole('form', { name: 'Approval' })).toBeNull();
+  });
+
+  it('conflictStillShowsAlreadyDecidedWhenTheStreamUnmountedThePanelFirst', async () => {
+    let decided = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const mock = vi.fn<typeof fetch>();
+    mock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/decision')) {
+        await gate;
+        return problem(RUN_NOT_AWAITING_APPROVAL, 409);
+      }
+      if (url.includes('/runs?')) return json(page([]));
+      return json(decided ? APPROVED : HELD);
+    });
+    const { streams } = renderApp(mock, ROUTE);
+    await screen.findByRole('form', { name: 'Approval' });
+    enter('alice');
+    fireEvent.click(approve());
+
+    decided = true;
+    act(() => streams[0]!.emit('run', APPROVED));
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: 'Approval' })).toBeNull(),
+    );
+    release();
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Already decided',
+    );
+  });
+
+  it('validationErrorWithoutReadableFieldsShowsTheErrorMessage', async () => {
+    await openHeld(() => problem(VALIDATION_FAILED, 400));
+    enter('alice');
+
+    fireEvent.click(approve());
+
+    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
   });
 
   it('validationErrorShowsTheFieldMessage', async () => {

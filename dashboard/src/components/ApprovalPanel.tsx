@@ -64,11 +64,15 @@ function toValidationFailure(error: ApiError): Failure {
     else if (field === COMMENT_FIELD) fields.comment.push(message);
     else other.push(field ? `${field}: ${message}` : message);
   }
-  return {
-    notice: other.length > 0 ? other.join('; ') : null,
-    reload: false,
-    fields,
-  };
+  const hasFieldMessages = fields.reviewer.length + fields.comment.length > 0;
+  // A body with no readable violations would otherwise show nothing at all.
+  const notice =
+    other.length > 0
+      ? other.join('; ')
+      : hasFieldMessages
+        ? null
+        : describeError(error);
+  return { notice, reload: false, fields };
 }
 
 function toFailure(error: unknown): Failure {
@@ -136,10 +140,9 @@ export function ApprovalPanel({
       reloadDetail();
     } catch (error) {
       const failure = toFailure(error);
-      if (mounted.current) {
-        setFields(failure.fields);
-        onNotice(failure.notice);
-      }
+      // The page owns the notice by run id, so it is set even if the stream unmounted this panel.
+      onNotice(failure.notice);
+      if (mounted.current) setFields(failure.fields);
       if (failure.reload) reloadDetail();
     } finally {
       clearTimeout(timer);
