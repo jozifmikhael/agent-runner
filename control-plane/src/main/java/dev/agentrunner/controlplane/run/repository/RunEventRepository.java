@@ -98,7 +98,7 @@ public class RunEventRepository {
                 SELECT %s
                 FROM run_events
                 WHERE run_id = :runId
-                ORDER BY id
+                ORDER BY id DESC
                 """.formatted(RUN_EVENT_COLUMNS);
 
         return client.sql(sql)

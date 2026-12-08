@@ -28,7 +28,7 @@ public record RunResponse(UUID id,
                 run.workerId(),
                 run.claimedAt(),
                 run.leaseExpiresAt(),
-                run.finishedAt(),
+                null,
                 run.createdAt(),
                 run.updatedAt());
     }

@@ -255,7 +255,6 @@ public class RunRepository {
                     WHERE id = :runId
                         AND worker_id = :workerId
                         AND attempt = :attempt
-                        AND status = 'RUNNING'
                     RETURNING %s
                 ),
                 logged AS (
