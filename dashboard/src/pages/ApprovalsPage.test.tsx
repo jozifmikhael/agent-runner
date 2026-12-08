@@ -105,7 +105,9 @@ describe('needs-approval queue', () => {
 
     await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
 
-    expect(headerLink().textContent).toBe('Needs approval');
+    await waitFor(() =>
+      expect(headerLink().textContent).toBe('Needs approval'),
+    );
   });
 
   it('emptyQueueSaysNothingAwaitsApproval', async () => {

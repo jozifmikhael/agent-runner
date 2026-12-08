@@ -194,10 +194,12 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
   await page.goto('/approvals');
   await expect(page.getByRole('status')).toHaveText('live');
-  const header = page.getByRole('link', { name: /^Needs approval \(\d+\)$/ });
+  const header = page.getByRole('link', {
+    name: /^Needs approval \(\d+\+?\)$/,
+  });
   await expect(header).toBeVisible();
   const before = Number(
-    /\((\d+)\)/.exec((await header.textContent()) ?? '')?.[1],
+    /\((\d+)\+?\)/.exec((await header.textContent()) ?? '')?.[1],
   );
   const submitter = await page.context().newPage();
   const { task } = await submitTask(submitter);
