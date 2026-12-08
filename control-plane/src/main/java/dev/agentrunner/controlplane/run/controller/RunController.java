@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import dev.agentrunner.controlplane.run.dto.RunDecisionRequest;
 import dev.agentrunner.controlplane.run.dto.RunDetailResponse;
 import dev.agentrunner.controlplane.run.dto.RunPageResponse;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
@@ -91,6 +92,20 @@ public class RunController {
         var runWithEvents = runService.getRunWithEvents(runId);
 
         return ResponseEntity.ok(RunDetailResponse.from(runWithEvents));
+    }
+
+    @PostMapping("/{runId}/decision")
+    @ApiResponse(responseCode = "200", description = "The run, succeeded or failed",
+            content = @Content(schema = @Schema(implementation = RunResponse.class)))
+    @ProblemResponses.BadRequest
+    @ProblemResponses.NotFound
+    @ProblemResponses.NotAwaitingApproval
+    public ResponseEntity<RunResponse> decideRun(@PathVariable UUID runId,
+            @RequestBody @Valid RunDecisionRequest request) {
+        var run = runService.decide(runId, request.decision(), request.reviewer(),
+                request.comment());
+
+        return ResponseEntity.ok(RunResponse.from(run));
     }
 
 }

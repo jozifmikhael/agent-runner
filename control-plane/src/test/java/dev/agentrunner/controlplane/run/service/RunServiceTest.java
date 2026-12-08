@@ -30,6 +30,7 @@ import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.Completion;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
@@ -39,6 +40,7 @@ import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
+import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
@@ -165,6 +167,40 @@ class RunServiceTest {
 
         assertThat(storedCompletion())
                 .isEqualTo(new Completion(RunStatus.FAILED, "boom", null, null, null));
+    }
+
+    @Test
+    void decideOnMissingRunThrowsRunNotFoundException() {
+        when(runRepository.decide(eq(RUN_ID), any(), any(), any(), any()))
+                .thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(false);
+
+        assertThatThrownBy(
+                () -> runService.decide(RUN_ID, Decision.APPROVED, "alice", null))
+                .isInstanceOf(RunNotFoundException.class);
+    }
+
+    @Test
+    void decideOnRunNotAwaitingApprovalThrowsRunNotAwaitingApprovalException() {
+        when(runRepository.decide(eq(RUN_ID), any(), any(), any(), any()))
+                .thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(true);
+
+        assertThatThrownBy(
+                () -> runService.decide(RUN_ID, Decision.APPROVED, "alice", "looks fine"))
+                .isInstanceOf(RunNotAwaitingApprovalException.class)
+                .hasMessage("Run %s is not awaiting approval".formatted(RUN_ID));
+    }
+
+    @Test
+    void decidePassesTheResultingStatusToTheRepository() {
+        when(runRepository.decide(eq(RUN_ID), eq(RunStatus.FAILED), eq(Decision.REJECTED),
+                eq("alice"), eq("too risky"))).thenReturn(Optional.of(aRun()));
+
+        runService.decide(RUN_ID, Decision.REJECTED, "alice", "too risky");
+
+        verify(runRepository).decide(RUN_ID, RunStatus.FAILED, Decision.REJECTED, "alice",
+                "too risky");
     }
 
     private void whenCompleteSucceeds() {

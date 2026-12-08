@@ -12,6 +12,7 @@ import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.entity.Completion;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
@@ -23,6 +24,7 @@ import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
+import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
@@ -138,10 +140,11 @@ public class RunService {
         var run = findById(runId);
         var result = runRepository.findResultById(runId).orElse(null);
         var evaluation = runRepository.findEvaluationById(runId).orElse(null);
+        var decision = runRepository.findDecisionById(runId).orElse(null);
         var usage = runEventRepository.sumUsageByRunId(runId).orElse(null);
         var events = runEventRepository.findByRunId(runId);
 
-        return new RunWithEvents(run, result, evaluation, usage, events);
+        return new RunWithEvents(run, result, evaluation, decision, usage, events);
     }
 
     // Each attempt is its own statement and no database connection is held while waiting. The
@@ -196,6 +199,22 @@ public class RunService {
         return runRepository
                 .heartbeat(runId, workerId, attempt, leaseProperties.duration().toMillis())
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
+    }
+
+    // Single statement, so no @Transactional: the status check and the write are one UPDATE, and
+    // under READ COMMITTED a second reviewer waits for the row lock, re-checks and matches nothing.
+    public Run decide(final UUID runId, final Decision decision, final String reviewer,
+            final String comment) {
+        return runRepository
+                .decide(runId, decision.resultingStatus(), decision, reviewer, comment)
+                .orElseThrow(() -> notAwaitingApprovalOrNotFound(runId));
+    }
+
+    // Only called after a zero-row update, so this read never decides the write.
+    private RuntimeException notAwaitingApprovalOrNotFound(final UUID runId) {
+        return runRepository.existsById(runId)
+                ? new RunNotAwaitingApprovalException(runId)
+                : new RunNotFoundException(runId);
     }
 
     // Only called after a zero-row update, so this read never decides the write.

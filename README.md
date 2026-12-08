@@ -131,6 +131,7 @@ Errors use Problem Details (RFC 9457).
 | `GET /runs` | `200` | List runs, newest first, one page at a time |
 | `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
+| `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
@@ -175,7 +176,7 @@ stream (`Accept: text/event-stream`; `curl -N` shows it). It sends:
 
 | Event | Data | When |
 |---|---|---|
-| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, requeue, failure |
+| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, decision, requeue, failure |
 | `run-event` | The event, with its `runId` and `id` | An event is appended |
 | `: keep-alive` (comment) | none | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
 
@@ -188,6 +189,21 @@ replayed: re-fetch `GET /runs` and carry on from the stream.** A connection also
 `agent-runner.stream.timeout` (default `30m`); a browser's `EventSource` reconnects by itself, so
 treat every reconnect as a reason to re-fetch. A client that reads too slowly to keep up (more than 64 events behind) is disconnected the same way.
 
+#### Deciding a held run
+
+`POST /runs/{runId}/decision` takes `{"decision": "approved" | "rejected", "reviewer": "<name>",
+"comment": "<text>"}`. `comment` is optional (up to 1000 characters, stored exactly as sent);
+`reviewer` is required, up to 64 letters, digits or hyphens. `approved` makes the run `succeeded`
+and `rejected` makes it `failed`; both set `finishedAt`, append an `approved` or `rejected` event
+whose message is the reviewer, and show a `decision` (`decision`, `reviewer`, `comment`,
+`decidedAt`) on `GET /runs/{runId}`. A decision is final and made exactly once: a run that is not
+`awaiting_approval` gets `409` `run-not-awaiting-approval`, an unknown run `404`. If a request
+times out after the control plane committed it, the retry gets `409`: read the run to learn the
+outcome.
+
+`reviewer` is asserted by the caller, not authenticated, until milestone 7. Enum fields (`decision`,
+and the worker's `status` and event `kind`) accept only their documented strings, never numbers.
+
 #### Errors
 
 Every error is a Problem Details (RFC 9457) body whose `type` is stable. Branch on `type`, never
@@ -198,6 +214,7 @@ on `detail`:
 | `urn:agent-runner:problem:validation-failed` | `400` | A path, query, header, or body value is invalid; `errors` lists each `field` |
 | `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
+| `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different `task` |
 | `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
