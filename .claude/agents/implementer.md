@@ -38,10 +38,15 @@ You implement exactly one GitHub issue in this repository and open its PR. You d
 
 | Changed | Must pass |
 |---|---|
-| `control-plane/` | `./gradlew compileJava -q` and `./gradlew check` (needs Docker running for `*IT`) |
+| `control-plane/` | `./gradlew compileJava -q` and `./gradlew check` (`*IT` needs a Docker daemon) |
 | `worker/` | `ruff check .`, `ruff format --check .`, `pytest` from `worker/` |
 | `dashboard/` | `npm run lint`, `npm run format:check`, `npm run build`, `npm test` from `dashboard/` |
 | behaviour a user sees | run it against a live control plane and say what you saw |
+
+Docker (cloud sandbox, Linux): the Docker CLI is installed, but the daemon is not running. Start it
+with `(dockerd > /tmp/dockerd.log 2>&1 &)`, wait about 8 seconds, then `docker info` must succeed
+before `*IT` runs. If it still fails, integration tests run in CI only: say so in the PR and leave
+CI as the gate. CI is the gate either way, so never call a PR verified on a test that did not run.
 
 Environment (Windows, Git Bash):
 
@@ -72,9 +77,14 @@ Environment (Windows, Git Bash):
 
     | Test | Break | Observed failure |
     |---|---|---|
-    | `completingTwiceReturnsConflict` | removed `AND status = 'RUNNING'` | expected 409, got 200 |
+    | `completingTwiceReturnsConflict` | removed `AND status = 'RUNNING'` | `Status expected:<409> but was:<200>` |
 
     A test with no row has not been seen failing, and the reviewer will block on it.
+  - **Live check** (when *Done when* asks for one): the E2E test that scripts each
+    *Done when* item, with its outcome and the exact requests and responses. Where no browser is involved,
+    a contract test in `worker/tests/contract`, recorded the same way (see the *Done when* live-check bullet
+    under "Working with coding agents" in `CLAUDE.md`).
+  - **Deviations**: any check run differently from the spec, such as a local run in place of CI.
   - a **Dependencies** table (format in `.claude/rules/dependencies.md`) when the PR adds or upgrades
     any package, plugin, action, or base image.
 

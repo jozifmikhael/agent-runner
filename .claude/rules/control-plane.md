@@ -33,7 +33,11 @@ excerpts from the codebase; the named file is the reference to copy from.
   ```
 
 - **Validate at the boundary** with Bean Validation: lengths, patterns, allowlists. An enum is the
-  allowlist: `CompletionStatus` accepts only `succeeded` / `failed`. Bodies use `@RequestBody
+  allowlist: `CompletionStatus` accepts only `succeeded` / `failed`. That holds only because
+  `fail-on-numbers-for-enums: true` (`application.yaml`) refuses a number, which would otherwise map
+  to the first constant. Every new request enum gets a slice test that sends a number and a quoted
+  index and expects `400 validation-failed` (`RunControllerTest.numericDecisionReturnsBadRequest` and
+  `quotedIndexDecisionReturnsBadRequest`). Bodies use `@RequestBody
   @Valid`; path variables carry their own constraint, like the composed `@WorkerId`
   (`run/validation/WorkerId.java`: `@Pattern` + `@Size(max = 64)`):
 
@@ -94,7 +98,10 @@ excerpts from the codebase; the named file is the reference to copy from.
   (`RunCursor.decode`) and validated for range as well as syntax: a value Postgres cannot store or
   compare exactly (outside years 1-9999, finer than a microsecond) is `400 validation-failed`, never
   `500`. Record an `EXPLAIN` on realistic row counts in the PR. A filter on a rare value may need its
-  own `(column, created_at, id)` index; check the plan before assuming.
+  own `(column, created_at, id)` index; check the plan before assuming. A partial index
+  (`WHERE status = ...`) is skipped when status is a bound `:param` (generic plans), so a filter by
+  requested status gets a full `(status, created_at, id)` index (`V12__AddRunEvaluation.sql`), and the
+  PR records the `EXPLAIN` that uses it.
 - **SQL lives in text blocks in the repository**, columns from the `RUN_COLUMNS` constant, values
   as named `:params`. No request value is ever concatenated into SQL; `.formatted(RUN_COLUMNS)`
   is fine because it is our own fixed fragment (`RunRepository.findById`):
@@ -177,6 +184,7 @@ excerpts from the codebase; the named file is the reference to copy from.
 - Formatter: `control-plane/eclipse-formatter.xml` — 100 columns, long method chains one call per
   line. It never joins lines and never touches SQL inside text blocks, so format those by hand.
 - Constructor injection with `final` fields and `final` parameters; `var` for locals.
+- Import types. No fully-qualified class names in code, tests included.
 - Javadoc follows the comment rule in `CLAUDE.md`: only on complex methods, explaining *why* —
   the constraint, race, or decision behind the code. Never on getters, simple delegations, or
   obvious methods. A short `//` line above the method is enough when one sentence says it. The
