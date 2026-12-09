@@ -1,5 +1,7 @@
 import { Link, Route, Routes } from 'react-router';
+import { ApprovalsLink } from './components/ApprovalsLink';
 import { StreamIndicator } from './components/StreamIndicator';
+import { ApprovalsPage } from './pages/ApprovalsPage';
 import { RunDetailPage } from './pages/RunDetailPage';
 import { RunsPage } from './pages/RunsPage';
 import styles from './App.module.css';
@@ -9,11 +11,13 @@ export function App() {
     <>
       <header className={styles.header}>
         <Link to="/">agent-runner</Link>
+        <ApprovalsLink />
         <StreamIndicator />
       </header>
       <main className={styles.main}>
         <Routes>
           <Route path="/" element={<RunsPage />} />
+          <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/runs/:id" element={<RunDetailPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Routes>

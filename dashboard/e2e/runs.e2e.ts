@@ -186,3 +186,42 @@ test('secondTabLosesThePanelAndABlindTabGetsAlreadyDecided', async ({
   await expect(blind.getByRole('alert')).toHaveText('Already decided');
   await expect(blind.getByText('Approved by first-reviewer')).toBeVisible();
 });
+
+test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
+  page,
+  request,
+}) => {
+  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
+  await page.goto('/approvals');
+  await expect(page.getByRole('status')).toHaveText('live');
+  const header = page.getByRole('link', {
+    name: /^Needs approval \(\d+\+?\)$/,
+  });
+  await expect(header).toBeVisible();
+  const before = Number(
+    /\((\d+)\+?\)/.exec((await header.textContent()) ?? '')?.[1],
+  );
+  const submitter = await page.context().newPage();
+  const { task } = await submitTask(submitter);
+  const run = await claimRunWithTask(request, task, workerId);
+
+  await postWorker(request, workerId, run, 'completion', {
+    status: SUCCEEDED,
+    result: 'held for the queue',
+    evaluation: { passed: false, score: 0.2, reasons: ['e2e: held'] },
+  });
+
+  const row = page
+    .getByRole('table', { name: 'Awaiting approval' })
+    .getByRole('row')
+    .filter({ hasText: task });
+  await expect(row).toBeVisible();
+  await expect(header).toHaveText(`Needs approval (${before + 1})`);
+  const decision = await request.post(
+    `${CONTROL_PLANE_URL}/api/v1/runs/${run.id}/decision`,
+    { data: { decision: 'approved', reviewer: 'e2e-reviewer' } },
+  );
+  expect(decision.ok(), `decision rejected: ${decision.status()}`).toBe(true);
+  await expect(row).toHaveCount(0);
+  await expect(header).toHaveText(`Needs approval (${before})`);
+});

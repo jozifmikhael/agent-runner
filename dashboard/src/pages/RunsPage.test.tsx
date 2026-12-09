@@ -20,11 +20,29 @@ const B = makeRun({
   task: 'task b',
 });
 
+const APPROVALS_QUERY = 'status=awaiting_approval';
+
+/** Serves the bodies in order to the runs list; the approvals queue gets its own empty page. */
 function fetchReturning(...bodies: unknown[]) {
-  const mock = vi.fn<typeof fetch>();
-  bodies.forEach((body) => mock.mockResolvedValueOnce(json(body)));
-  return mock;
+  const queue = [...bodies];
+  return vi.fn<typeof fetch>(async (input) =>
+    json(String(input).includes(APPROVALS_QUERY) ? page([]) : queue.shift()),
+  );
 }
+
+/** Plays the responses in order to the runs list; a rejected one is a network failure. */
+function fetchSequence(...responses: (Response | Error)[]) {
+  const queue = [...responses];
+  return vi.fn<typeof fetch>(async (input) => {
+    if (String(input).includes(APPROVALS_QUERY)) return json(page([]));
+    const next = queue.shift()!;
+    if (next instanceof Error) throw next;
+    return next;
+  });
+}
+
+const listRequests = (mock: ReturnType<typeof fetchReturning>) =>
+  mock.mock.calls.filter(([url]) => !String(url).includes(APPROVALS_QUERY));
 
 async function rows() {
   const table = await screen.findByRole('table', { name: 'Runs' });
@@ -99,11 +117,7 @@ describe('runs list', () => {
   });
 
   it('showsAnUnreachableMessageWithRetryInsteadOfSpinningForever', async () => {
-    const mock = vi
-      .fn<typeof fetch>()
-      .mockRejectedValueOnce(new TypeError('failed'));
-    mock.mockResolvedValueOnce(json(page([A])));
-    renderApp(mock);
+    renderApp(fetchSequence(new TypeError('failed'), json(page([A]))));
 
     expect(
       await screen.findByText('Cannot reach the control plane'),
@@ -129,7 +143,7 @@ describe('runs list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
     await waitFor(() =>
-      expect(String(mock.mock.calls[1]?.[0])).toContain('cursor=cursor-1'),
+      expect(String(listRequests(mock)[1]?.[0])).toContain('cursor=cursor-1'),
     );
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull(),
@@ -143,6 +157,7 @@ describe('runs list', () => {
     let releaseMore: (response: Response) => void = () => {};
     const mock = vi.fn<typeof fetch>().mockImplementation((input) => {
       const url = String(input);
+      if (url.includes(APPROVALS_QUERY)) return Promise.resolve(json(page([])));
       if (url.includes('cursor=')) {
         return new Promise<Response>((resolve) => (releaseMore = resolve));
       }
@@ -153,7 +168,7 @@ describe('runs list', () => {
     renderApp(mock);
     await rows();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listRequests(mock)).toHaveLength(2));
     fireEvent.change(screen.getByLabelText('Status'), {
       target: { value: 'queued' },
     });
@@ -169,11 +184,9 @@ describe('runs list', () => {
   it.each([502, 504])(
     'showsUnreachableWithRetryForANonJson%sGatewayBody',
     async (status) => {
-      const mock = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response('<html>', { status }));
-      mock.mockResolvedValueOnce(json(page([A])));
-      renderApp(mock);
+      renderApp(
+        fetchSequence(new Response('<html>', { status }), json(page([A]))),
+      );
 
       expect(
         await screen.findByText('Cannot reach the control plane'),

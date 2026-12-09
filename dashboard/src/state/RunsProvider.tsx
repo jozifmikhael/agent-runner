@@ -11,7 +11,7 @@ import {
 import type { Client } from '../api/client';
 import { isRun, isRunEvent } from '../api/client';
 import { ApiError, RUN_NOT_FOUND, describeError } from '../api/errors';
-import type { Run } from '../api/types';
+import { AWAITING_APPROVAL, type Run } from '../api/types';
 import type { StatusFilter } from './merge';
 import { initialState, reducer, type State } from './reducer';
 
@@ -38,6 +38,8 @@ interface RunsContextValue {
   setFilter(filter: StatusFilter): void;
   reloadList(): void;
   loadMore(): void;
+  reloadApprovals(): void;
+  loadMoreApprovals(): void;
   openRun(id: string): void;
   closeRun(): void;
   reloadDetail(): void;
@@ -85,6 +87,7 @@ export function RunsProvider({
   const [state, dispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(state);
   const listRequest = useRef(0);
+  const approvalsRequest = useRef(0);
   const detailRequest = useRef(0);
   const refetchAll = useRef<() => void>(() => {});
   const refetchDetail = useRef<(id: string) => void>(() => {});
@@ -111,6 +114,22 @@ export function RunsProvider({
     },
     [client],
   );
+
+  const loadApprovals = useCallback(async () => {
+    const request = ++approvalsRequest.current;
+    try {
+      const page = await client.listRuns({ status: AWAITING_APPROVAL });
+      if (request !== approvalsRequest.current) return;
+      dispatch({
+        type: 'approvalsLoaded',
+        runs: page.items,
+        nextCursor: page.nextCursor,
+      });
+    } catch (error) {
+      if (request !== approvalsRequest.current) return;
+      dispatch({ type: 'approvalsFailed', message: describeError(error) });
+    }
+  }, [client]);
 
   const loadDetail = useCallback(
     async (id: string) => {
@@ -139,10 +158,11 @@ export function RunsProvider({
     refetchAll.current = () => {
       const { filter, detail } = stateRef.current;
       void loadList(filter);
+      void loadApprovals();
       if (detail) void loadDetail(detail.id);
     };
     refetchDetail.current = (id) => void loadDetail(id);
-  }, [loadList, loadDetail]);
+  }, [loadList, loadApprovals, loadDetail]);
 
   // Declared before the fetch effect below: the stream opens before the first fetch.
   useEffect(() => {
@@ -193,6 +213,10 @@ export function RunsProvider({
     void loadList(state.filter);
   }, [loadList, state.filter]);
 
+  useEffect(() => {
+    void loadApprovals();
+  }, [loadApprovals]);
+
   const setFilter = useCallback((filter: StatusFilter) => {
     dispatch({ type: 'filterChanged', filter });
   }, []);
@@ -225,6 +249,29 @@ export function RunsProvider({
     }
   }, [client]);
 
+  const loadMoreApprovals = useCallback(async () => {
+    const { nextCursor, loadingMore } = stateRef.current.approvals;
+    if (nextCursor === null || loadingMore) return;
+    const request = approvalsRequest.current;
+    dispatch({ type: 'approvalsMoreStarted' });
+    try {
+      const page = await client.listRuns({
+        status: AWAITING_APPROVAL,
+        cursor: nextCursor,
+      });
+      // A refetch since the click makes this page stale.
+      if (request !== approvalsRequest.current) return;
+      dispatch({
+        type: 'approvalsMoreLoaded',
+        runs: page.items,
+        nextCursor: page.nextCursor,
+      });
+    } catch (error) {
+      if (request !== approvalsRequest.current) return;
+      dispatch({ type: 'approvalsMoreFailed', message: describeError(error) });
+    }
+  }, [client]);
+
   const openRun = useCallback(
     (id: string) => {
       dispatch({ type: 'detailOpened', id });
@@ -254,6 +301,8 @@ export function RunsProvider({
       setFilter,
       reloadList,
       loadMore: () => void loadMore(),
+      reloadApprovals: () => void loadApprovals(),
+      loadMoreApprovals: () => void loadMoreApprovals(),
       openRun,
       closeRun,
       reloadDetail,
@@ -265,6 +314,8 @@ export function RunsProvider({
       setFilter,
       reloadList,
       loadMore,
+      loadApprovals,
+      loadMoreApprovals,
       openRun,
       closeRun,
       reloadDetail,
