@@ -1,0 +1,23 @@
+---
+paths:
+  - "dashboard/**"
+---
+
+# Dashboard conventions
+
+Examples are excerpts from `dashboard/src`; the named file is the reference to copy from.
+
+- **Generated API types are never hand-edited.** `dashboard/src/api/schema.ts` comes from
+  `control-plane/openapi.json` through `npm run gen:api`. A contract change regenerates it in the
+  same PR as the control plane change.
+- **All HTTP goes through `dashboard/src/api/client.ts`.** Components and pages call its functions
+  and never call `fetch` themselves.
+- **Branch on the Problem Details `type`, never on `detail`.** `type` is the stable
+  `urn:agent-runner:problem:<slug>`; `dashboard/src/api/errors.ts` maps it to what the user sees.
+- **Untrusted text is rendered as React text.** Run output, model reasons and reviewer text come
+  from users or the model. Never use `dangerouslySetInnerHTML`.
+- **Notice ownership.** A user-facing outcome notice for a request (such as "Already decided" after
+  a `409`) is owned by the page that holds the entity, keyed by the entity id, so it survives the
+  sender unmounting. The child component calls the page's setter unconditionally, and gates only its
+  own state updates and follow-up fetches on being mounted (`ApprovalPanel.tsx`, with its page
+  `RunDetailPage.tsx`, both under `dashboard/src`).

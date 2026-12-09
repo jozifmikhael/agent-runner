@@ -80,6 +80,7 @@ What clean, DRY, and SOLID mean in this repo, concretely:
 - **Type every signature.**
 - **Log ids, not payloads.**
 - **Keep a change to its purpose.** No drive-by refactors or reformatting of unrelated code.
+  A change to a behaviour updates every comment that states the old behaviour, in the same change.
 
 ## Dependencies and spending
 
@@ -108,7 +109,7 @@ Do not re-litigate these without a reason that did not exist when they were made
 
 ## Before opening a PR
 
-- Control plane: `./gradlew compileJava -q` and `./gradlew check` pass (Docker running).
+- Control plane: `./gradlew compileJava -q` and `./gradlew check` pass (Docker daemon running).
 - Worker: `ruff check .`, `ruff format --check .` and `pytest` are clean from `worker/`, and the
   change was run against a live control plane.
 - Dashboard: `npm run lint`, `npm run format:check`, `npm run build` and `npm test` pass from
@@ -162,6 +163,11 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   works an item takes the same hold first.
 - **Done** means: the ticket's *Done when* holds, every check in *Before opening a PR* passes, CI is
   green, and the reviewer's blocking findings are fixed.
+- **A *Done when* live check is scripted, not described.** Where a browser and a control plane can
+  run it, it is an E2E test (several browser contexts, `page.route` to force a failure), and its
+  outcome, with the exact requests and responses, is recorded in the PR body. An agent that cannot
+  run it does not waive it: a person runs it, or the owner records a `decision` on the issue that
+  names the proven-failing test standing in for it.
 
 ## Git workflow
 
