@@ -89,7 +89,7 @@ public class WorkerController {
     }
 
     @PostMapping("/{workerId}/runs/{runId}/completion")
-    @ApiResponse(responseCode = "200", description = "The run in its terminal status",
+    @ApiResponse(responseCode = "200", description = "The run in its resulting status: `succeeded`, `failed` or `awaiting_approval`.",
             content = @Content(schema = @Schema(implementation = RunResponse.class)))
     @ProblemResponses.BadRequest
     @ProblemResponses.NotFound
@@ -98,8 +98,9 @@ public class WorkerController {
             @PathVariable @WorkerId String workerId,
             @PathVariable UUID runId,
             @RequestBody @Valid RunCompletionRequest request) {
+        var evaluation = request.evaluation() == null ? null : request.evaluation().toEvaluation();
         var run = runService.complete(runId, workerId, request.attempt(), request.status(),
-                request.message(), request.result());
+                request.message(), request.result(), evaluation);
 
         return ResponseEntity.ok(RunResponse.from(run));
     }

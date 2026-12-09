@@ -11,6 +11,7 @@ import org.springframework.http.ProblemDetail;
 public enum ProblemType {
     RUN_NOT_FOUND("run-not-found"),
     RUN_NOT_HELD("run-not-held"),
+    RUN_NOT_AWAITING_APPROVAL("run-not-awaiting-approval"),
     VALIDATION_FAILED("validation-failed"),
     IDEMPOTENCY_KEY_REUSED("idempotency-key-reused"),
     QUEUE_FULL("queue-full"),

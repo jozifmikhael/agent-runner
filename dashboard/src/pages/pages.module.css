@@ -47,3 +47,8 @@
   margin-bottom: var(--space-1);
   overflow-wrap: anywhere;
 }
+
+.result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

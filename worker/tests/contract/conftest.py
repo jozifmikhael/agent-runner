@@ -9,6 +9,7 @@ import control_plane
 
 MAX_CLAIMS_PER_RUN = 50
 SUCCEEDED = "succeeded"
+PASSING_EVALUATION = control_plane.Evaluation(True, 1.0, ("contract",))
 
 
 @pytest.fixture(scope="session")
@@ -59,6 +60,12 @@ def claimed_run(
         if run["id"] == run_id:
             return run
         control_plane.complete_run(
-            session, base_url, worker_id, run["id"], run["attempt"], SUCCEEDED
+            session,
+            base_url,
+            worker_id,
+            run["id"],
+            run["attempt"],
+            SUCCEEDED,
+            evaluation=PASSING_EVALUATION,
         )
     pytest.fail(f"run {run_id} not claimed within {MAX_CLAIMS_PER_RUN} claims")

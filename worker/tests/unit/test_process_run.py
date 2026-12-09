@@ -112,7 +112,12 @@ def test_process_run_reports_each_stage_then_completes_succeeded_with_result(
         "cacheCreationInputTokens": USAGE.cache_creation_input_tokens,
     }
     assert _bodies("/completion") == [
-        {"attempt": RUN["attempt"], "status": "succeeded", "result": "the poem"}
+        {
+            "attempt": RUN["attempt"],
+            "status": "succeeded",
+            "result": "the poem",
+            "evaluation": {"passed": True, "score": 1.0, "reasons": ["ok"]},
+        }
     ]
     assert started_with == [
         (base_url, worker_id, RUN["id"], RUN["attempt"], RUN_LEASE_SECONDS)
@@ -141,7 +146,7 @@ def test_process_run_passes_the_plan_and_result_to_the_next_stage(
 
 
 @responses.activate
-def test_process_run_completes_failed_with_result_when_verification_fails(
+def test_process_run_completes_succeeded_with_a_failing_evaluation_when_verify_fails(
     session: requests.Session,
     base_url: str,
     worker_id: str,
@@ -153,8 +158,118 @@ def test_process_run_completes_failed_with_result_when_verification_fails(
 
     _run(session, base_url, worker_id, model)
 
+    assert _bodies("/completion") == [
+        {
+            "attempt": RUN["attempt"],
+            "status": "succeeded",
+            "result": "the poem",
+            "evaluation": {"passed": False, "score": 0.2, "reasons": ["no"]},
+        }
+    ]
+
+
+@responses.activate
+def test_process_run_skips_verify_and_reports_the_guard_reason_for_blank_output(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_heartbeat(monkeypatch)
+    _add_endpoints(base_url, worker_id)
+    model = ScriptedModel(reply("1. plan"), reply("  \n"))
+
+    _run(session, base_url, worker_id, model)
+
+    assert len(model.requests) == 2
+    assert {e["stage"] for e in _bodies("/events")} == {
+        agent.STAGE_PLAN,
+        agent.STAGE_IMPLEMENT,
+    }
     completion = _bodies("/completion")[0]
-    assert (completion["status"], completion["result"]) == ("failed", "the poem")
+    assert completion["status"] == "succeeded"
+    assert completion["evaluation"] == {
+        "passed": False,
+        "score": 0.0,
+        "reasons": ["output is blank"],
+    }
+
+
+@responses.activate
+def test_process_run_sends_the_unreadable_evaluation_when_verify_is_truncated(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_heartbeat(monkeypatch)
+    _add_endpoints(base_url, worker_id)
+    model = ScriptedModel(
+        reply("1. plan"),
+        reply("the poem"),
+        reply('{"passed": tr', stop_reason="max_tokens"),
+    )
+
+    _run(session, base_url, worker_id, model)
+
+    assert _bodies("/completion") == [
+        {
+            "attempt": RUN["attempt"],
+            "status": "succeeded",
+            "result": "the poem",
+            "message": "verify failed: output truncated",
+            "evaluation": {
+                "passed": False,
+                "score": 0.0,
+                "reasons": ["evaluation unreadable"],
+            },
+        }
+    ]
+
+
+@responses.activate
+def test_process_run_sends_unreadable_evaluation_when_verify_raises_a_model_call_error(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_heartbeat(monkeypatch)
+    _add_endpoints(base_url, worker_id)
+    model = ScriptedModel(
+        reply("1. plan"), reply("the poem"), llm.ModelCallError("BadRequestError")
+    )
+
+    _run(session, base_url, worker_id, model)
+
+    completion = _bodies("/completion")[0]
+    assert completion["status"] == "succeeded"
+    assert completion["result"] == "the poem"
+    assert completion["message"] == "verify failed: BadRequestError"
+    assert completion["evaluation"]["reasons"] == ["evaluation unreadable"]
+
+
+@responses.activate
+def test_process_run_completes_then_reraises_an_overload_during_verify(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_heartbeat(monkeypatch)
+    _add_endpoints(base_url, worker_id)
+    model = ScriptedModel(
+        reply("1. plan"),
+        reply("the poem"),
+        llm.ModelCallError("OverloadedError", overloaded=True),
+    )
+
+    with pytest.raises(llm.ModelCallError):
+        _run(session, base_url, worker_id, model)
+
+    completion = _bodies("/completion")[0]
+    assert completion["status"] == "succeeded"
+    assert completion["message"] == "verify failed: OverloadedError"
 
 
 @responses.activate
@@ -178,6 +293,7 @@ def test_process_run_posts_usage_without_output_and_fails_on_a_refusal(
     assert completion["status"] == "failed"
     assert completion["message"] == agent.MESSAGE_REFUSED
     assert "result" not in completion
+    assert "evaluation" not in completion
     assert len(model.requests) == 1
 
 
@@ -201,6 +317,7 @@ def test_process_run_sends_the_partial_result_when_implement_is_truncated(
     assert completion["status"] == "failed"
     assert completion["message"] == agent.MESSAGE_TRUNCATED
     assert completion["result"] == "half a po"
+    assert "evaluation" not in completion
 
 
 @responses.activate
@@ -219,28 +336,8 @@ def test_process_run_fails_only_that_run_on_a_model_call_error(
     completion = _bodies("/completion")[0]
     assert completion["status"] == "failed"
     assert completion["message"] == "APIConnectionError"
+    assert "evaluation" not in completion
     assert fake_thread.join_calls == 1
-
-
-@responses.activate
-def test_process_run_keeps_the_implement_result_when_verify_raises_a_model_call_error(
-    session: requests.Session,
-    base_url: str,
-    worker_id: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _patch_heartbeat(monkeypatch)
-    _add_endpoints(base_url, worker_id)
-    model = ScriptedModel(
-        reply("1. plan"), reply("the poem"), llm.ModelCallError("BadRequestError")
-    )
-
-    _run(session, base_url, worker_id, model)
-
-    completion = _bodies("/completion")[0]
-    assert completion["status"] == "failed"
-    assert completion["message"] == "BadRequestError"
-    assert completion["result"] == "the poem"
 
 
 @responses.activate

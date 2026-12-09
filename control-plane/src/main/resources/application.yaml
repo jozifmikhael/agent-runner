@@ -14,6 +14,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  jackson:
+    datatype:
+      enum:
+        # Jackson 3 otherwise maps 0 or "0" to an enum's first constant, so a number would approve a held run.
+        fail-on-numbers-for-enums: true
 
 springdoc:
   default-produces-media-type: application/json
@@ -38,6 +43,8 @@ agent-runner:
   claim:
     retry-after: 2s
     listener-health-interval: 30s
+  gate:
+    min-score: 0.8
   queue:
     max-depth: 1000
     retry-after: 5s

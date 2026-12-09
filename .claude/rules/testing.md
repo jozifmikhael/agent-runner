@@ -42,18 +42,41 @@ that run.
 7. **Every test has been seen failing.** New behaviour is test-first. A test added after the code is
    proven by breaking the code once on purpose. The PR body carries a table with one row per new or
    changed test: `test | break | observed failure` (the assertion message or status you saw). Tests
-   whose only change is an import path share one row saying so. A test that runs only in CI (E2E,
-   contract against a live control plane) is broken in CI: push one throwaway commit per break, wait
-   for that run to finish red, copy the failing assertion from its log into the table, then push the
-   revert. A test you cannot run in your environment (no Docker or browser) is broken in CI, and
-   `cancel-in-progress` cancels a run if you push the revert early. "Not run yet" is not an
-   observed failure.
-8. Integration test classes end in `IT` and import the one shared container configuration; never
+   whose only change is an import path share one row that names each of them and says so, with no
+   break. Slice tests that each send one invalid input and assert the field the 400 names
+   (`errors[0].field`), and differ only in that input and field, may share one row per group,
+   whether they are separate `@Test` methods or `@ParameterizedTest` cases. The row names every test
+   it covers, and its one break fails each of them; the observed failure records the count
+   (`9 of 9 failed`). A test in the group that the break did not fail is left out of that row and
+   gets its own row with its own break. Apart from the import-path row, the slice-group rows and the
+   mock-routing row, each row covers exactly one test. The break table is complete in the PR body, with no pointers
+   elsewhere.
+   - **Test** is the full method name, never abbreviated or elided with `...`.
+   - **Observed failure** is the assertion message or status line copied from the run output
+     (`Status expected:<400> but was:<200>`), never a summary such as "failed". A count is allowed
+     only on a slice-group or mock-routing row. A missing symbol or compile error is not a failure: break the
+     behaviour instead.
+   - A parameterized test gets one row per case, unless the cases form a slice group. A changed test whose only change is routing a request
+     around new mocks shares one row with one break, and the row records the count.
+   - One break that cannot trip every assertion of a test gets one row per break.
+   - A test that runs only in CI (E2E, contract against a live control plane) is broken in CI: push
+     one throwaway commit per break, wait for that run to finish red, copy the failing line from its
+     log, then push the revert. The workflow's `cancel-in-progress` cancels a run pushed over early,
+     so wait for the red run first. A suite run locally against a live control plane marks its rows
+     `(local)`.
+   - A test you cannot run here (no Docker daemon, no browser) is broken in CI. "Not run yet" is not
+     an observed failure.
+8. **Assert exact values.** Compare the exact text or value a user or caller sees
+   (`toBe('Request failed (HTTP 400)')`, `isEqualTo(0.813)`), never `toBeTruthy` or a fragment
+   that a wrong result could still contain. A `findByText` or `getByText` with the full string is an exact assertion; `toBeTruthy` on anything else is not. Where the right behaviour and its nearest wrong
+   alternative differ (a number for an enum, `true` for `1`, a score that rounds differently), send
+   the wrong one too and assert the right result.
+9. Integration test classes end in `IT` and import the one shared container configuration; never
    start a second Postgres container per class.
-9. Integration-test settings (short leases, fast sweeps) go in
+10. Integration-test settings (short leases, fast sweeps) go in
    `control-plane/src/integrationTest/resources/config/application.yaml`, which Spring layers over the
    main `application.yaml`. Never copy the main file into a test resource folder.
-10. **Any fan-out to many clients has a test in which one client blocks**, asserting the others still
+11. **Any fan-out to many clients has a test in which one client blocks**, asserting the others still
     receive within a bound and that a keep-alive tick returns within a bound. Bound a possible hang
     with `@Timeout` so the test fails instead of never finishing.
 
@@ -68,5 +91,7 @@ that run.
   `org.testcontainers.containers.PostgreSQLContainer` is deprecated.
 - The shared container is a static singleton started once per JVM, so ITs with different
   `@SpringBootTest` settings (and therefore different cached contexts) still share one Postgres.
+- Outcome names used by more than one contract file live in `worker/tests/contract/conftest.py`;
+  tests import them, never redefine them.
 - Python: pytest, `responses` (fake the control plane at the transport layer so the request code
   really runs), `caplog`, `monkeypatch`.

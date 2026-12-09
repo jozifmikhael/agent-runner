@@ -24,6 +24,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.InvalidCursorException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
+import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
@@ -43,6 +44,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(RunNotHeldException.class)
     public ProblemDetail handleRunNotHeldException(final RunNotHeldException exception) {
         return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_HELD, exception.getMessage());
+    }
+
+    @ExceptionHandler(RunNotAwaitingApprovalException.class)
+    public ProblemDetail handleRunNotAwaitingApprovalException(
+            final RunNotAwaitingApprovalException exception) {
+        return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_AWAITING_APPROVAL,
+                exception.getMessage());
     }
 
     @ExceptionHandler(IdempotencyKeyConflictException.class)

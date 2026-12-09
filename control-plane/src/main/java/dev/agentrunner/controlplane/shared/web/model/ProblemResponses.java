@@ -47,6 +47,14 @@ public final class ProblemResponses {
 
     @Target({ ElementType.METHOD, ElementType.ANNOTATION_TYPE })
     @Retention(RetentionPolicy.RUNTIME)
+    @ApiResponse(responseCode = "409", description = "run-not-awaiting-approval",
+            content = @Content(mediaType = PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemResponse.class)))
+    public @interface NotAwaitingApproval {
+    }
+
+    @Target({ ElementType.METHOD, ElementType.ANNOTATION_TYPE })
+    @Retention(RetentionPolicy.RUNTIME)
     @ApiResponse(responseCode = "422", description = "idempotency-key-reused",
             content = @Content(mediaType = PROBLEM_JSON,
                     schema = @Schema(implementation = ProblemResponse.class)))

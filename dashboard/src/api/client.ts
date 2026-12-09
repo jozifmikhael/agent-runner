@@ -1,5 +1,8 @@
 import { ApiError, UnexpectedResponseError, parseRetryAfter } from './errors';
 import type {
+  Decision,
+  DecisionValue,
+  Evaluation,
   FieldViolation,
   Run,
   RunDetail,
@@ -25,7 +28,25 @@ export interface Client {
     idempotencyKey: string,
     signal: AbortSignal,
   ): Promise<Run>;
+  decide(
+    id: string,
+    decision: DecisionRequest,
+    signal: AbortSignal,
+  ): Promise<Run>;
 }
+
+export interface DecisionRequest {
+  decision: DecisionValue;
+  reviewer: string;
+  comment?: string;
+}
+
+const DECISION_VALUES: readonly string[] = [
+  'approved',
+  'rejected',
+] satisfies readonly DecisionValue[];
+const MIN_SCORE = 0;
+const MAX_SCORE = 1;
 
 type Fetch = typeof fetch;
 
@@ -63,11 +84,73 @@ function toRunPage(body: unknown): RunPage | null {
   return { items: body.items, nextCursor: cursor };
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+  );
+}
+
+function isEvaluation(value: unknown): value is Evaluation {
+  return (
+    isRecord(value) &&
+    typeof value.passed === 'boolean' &&
+    typeof value.score === 'number' &&
+    Number.isFinite(value.score) &&
+    value.score >= MIN_SCORE &&
+    value.score <= MAX_SCORE &&
+    isStringArray(value.reasons)
+  );
+}
+
+function toDecision(value: Record<string, unknown>): Decision | null {
+  const comment = value.comment ?? null;
+  const { decision, reviewer, decidedAt } = value;
+  if (
+    typeof decision !== 'string' ||
+    !DECISION_VALUES.includes(decision) ||
+    typeof reviewer !== 'string' ||
+    typeof decidedAt !== 'string' ||
+    (comment !== null && typeof comment !== 'string')
+  ) {
+    return null;
+  }
+  return { decision: decision as DecisionValue, reviewer, decidedAt, comment };
+}
+
+type Outcome<T> = { ok: true; value: T } | { ok: false };
+
+/** Absent and null both mean "none"; anything else must pass `convert`. */
+function optional<T>(
+  value: unknown,
+  convert: (present: unknown) => T | null,
+): Outcome<T | null> {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  const converted = convert(value);
+  return converted === null ? { ok: false } : { ok: true, value: converted };
+}
+
 function toRunDetail(body: unknown): RunDetail | null {
   if (!isRecord(body)) return null;
   const events = body.events;
   if (!Array.isArray(events) || !events.every(isRunEvent)) return null;
-  return isRun(body) ? { run: body, events } : null;
+  const result = optional(body.result, (v) =>
+    typeof v === 'string' ? v : null,
+  );
+  const evaluation = optional(body.evaluation, (v) =>
+    isEvaluation(v) ? v : null,
+  );
+  const decision = optional(body.decision, (v) =>
+    isRecord(v) ? toDecision(v) : null,
+  );
+  if (!isRun(body)) return null;
+  if (!result.ok || !evaluation.ok || !decision.ok) return null;
+  return {
+    run: body,
+    events,
+    result: result.value,
+    evaluation: evaluation.value,
+    decision: decision.value,
+  };
 }
 
 function toViolations(value: unknown): FieldViolation[] {
@@ -147,6 +230,23 @@ export function createClient(
         body: JSON.stringify({ task }),
         signal,
       });
+      return parseBody(response, (body) => (isRun(body) ? body : null));
+    },
+
+    async decide(id, { decision, reviewer, comment }, signal) {
+      const response = await send(
+        `${BASE_PATH}/runs/${encodeURIComponent(id)}/decision`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            decision,
+            reviewer,
+            ...(comment !== undefined && comment.trim() !== '' && { comment }),
+          }),
+          signal,
+        },
+      );
       return parseBody(response, (body) => (isRun(body) ? body : null));
     },
   };

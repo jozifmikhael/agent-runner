@@ -1,4 +1,11 @@
-import type { Run, RunEvent } from '../api/types';
+import {
+  AWAITING_APPROVAL,
+  type Decision,
+  type Evaluation,
+  type Run,
+  type RunDetail,
+  type RunEvent,
+} from '../api/types';
 import {
   appendPage,
   isNewerOrSame,
@@ -18,6 +25,18 @@ export interface DetailState {
   load: DetailLoad;
   run: Run | null;
   events: readonly RunEvent[];
+  result: string | null;
+  evaluation: Evaluation | null;
+  decision: Decision | null;
+}
+
+/** The needs-approval queue: a list of its own, independent of the runs filter. */
+export interface ApprovalsState {
+  runs: readonly Run[];
+  nextCursor: string | null;
+  list: Load;
+  loadingMore: boolean;
+  moreError: string | null;
 }
 
 export interface State {
@@ -27,6 +46,7 @@ export interface State {
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
+  approvals: ApprovalsState;
   detail: DetailState | null;
   connected: boolean;
 }
@@ -38,6 +58,13 @@ export const initialState: State = {
   list: { kind: 'loading' },
   loadingMore: false,
   moreError: null,
+  approvals: {
+    runs: [],
+    nextCursor: null,
+    list: { kind: 'loading' },
+    loadingMore: false,
+    moreError: null,
+  },
   detail: null,
   connected: false,
 };
@@ -50,11 +77,20 @@ export type Action =
   | { type: 'moreStarted' }
   | { type: 'moreLoaded'; runs: readonly Run[]; nextCursor: string | null }
   | { type: 'moreFailed'; message: string }
+  | { type: 'approvalsLoaded'; runs: readonly Run[]; nextCursor: string | null }
+  | { type: 'approvalsFailed'; message: string }
+  | { type: 'approvalsMoreStarted' }
+  | {
+      type: 'approvalsMoreLoaded';
+      runs: readonly Run[];
+      nextCursor: string | null;
+    }
+  | { type: 'approvalsMoreFailed'; message: string }
   | { type: 'runReceived'; run: Run }
   | { type: 'eventReceived'; event: RunEvent }
   | { type: 'detailOpened'; id: string }
   | { type: 'detailClosed' }
-  | { type: 'detailLoaded'; run: Run; events: readonly RunEvent[] }
+  | ({ type: 'detailLoaded' } & RunDetail)
   | { type: 'detailFailed'; id: string; load: DetailLoad }
   | { type: 'connection'; connected: boolean };
 
@@ -102,9 +138,68 @@ export function reducer(state: State, action: Action): State {
       };
     case 'moreFailed':
       return { ...state, loadingMore: false, moreError: action.message };
+    case 'approvalsLoaded':
+      return {
+        ...state,
+        approvals: {
+          runs: mergeSnapshot(
+            state.approvals.runs,
+            action.runs,
+            AWAITING_APPROVAL,
+          ),
+          nextCursor: action.nextCursor,
+          list: { kind: 'ready' },
+          loadingMore: false,
+          moreError: null,
+        },
+      };
+    case 'approvalsFailed':
+      // As with the runs list: a failed background refresh leaves the queue showing.
+      return state.approvals.list.kind === 'ready'
+        ? state
+        : {
+            ...state,
+            approvals: {
+              ...state.approvals,
+              list: { kind: 'error', message: action.message },
+            },
+          };
+    case 'approvalsMoreStarted':
+      return {
+        ...state,
+        approvals: { ...state.approvals, loadingMore: true, moreError: null },
+      };
+    case 'approvalsMoreLoaded':
+      return {
+        ...state,
+        approvals: {
+          ...state.approvals,
+          runs: appendPage(state.approvals.runs, action.runs),
+          nextCursor: action.nextCursor,
+          loadingMore: false,
+        },
+      };
+    case 'approvalsMoreFailed':
+      return {
+        ...state,
+        approvals: {
+          ...state.approvals,
+          loadingMore: false,
+          moreError: action.message,
+        },
+      };
     case 'runReceived':
       return {
         ...state,
+        approvals: {
+          ...state.approvals,
+          runs: upsertRun(
+            state.approvals.runs,
+            action.run,
+            AWAITING_APPROVAL,
+            state.approvals.nextCursor !== null,
+          ),
+        },
         runs: upsertRun(
           state.runs,
           action.run,
@@ -133,6 +228,9 @@ export function reducer(state: State, action: Action): State {
           load: { kind: 'loading' },
           run: null,
           events: [],
+          result: null,
+          evaluation: null,
+          decision: null,
         },
       };
     case 'detailClosed':
@@ -146,6 +244,9 @@ export function reducer(state: State, action: Action): State {
           ...detail,
           load: { kind: 'ready' },
           events: mergeEvents(detail.events, action.events),
+          result: action.result,
+          evaluation: action.evaluation,
+          decision: action.decision,
         },
       };
     }

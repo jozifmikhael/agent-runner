@@ -70,6 +70,7 @@ AGENT_LLM=fake .venv/bin/python worker.py worker-1
 | Variable | Meaning |
 |---|---|
 | `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential) or `anthropic` (real model calls). Unset or anything else exits `3` before claiming a run. |
+| `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic`. |
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. |
 | `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
 
@@ -77,11 +78,16 @@ AGENT_LLM=fake .venv/bin/python worker.py worker-1
 (`ANTHROPIC_API_KEY`) or an `ant auth login` profile; it is never passed on a command line or
 logged. Tests, CI and agents always use `fake`. A run goes through three stages, `plan`,
 `implement` and `verify`; each reports its output and token usage, and the run's `result` is the
-implement text. A run whose verification does not pass, or whose model reply is refused or
-truncated, ends `failed`.
+implement text. A run that produced a result always completes `succeeded` with that result and
+its `evaluation`; the gate (below) decides between `succeeded` and `awaiting_approval`. Before
+verify, cheap guards check the result (blank, or only the task restated); a failing guard skips
+verify and sends a failing evaluation with its reason. A verify that is refused, truncated, empty
+or hits a model error sends an "evaluation unreadable" evaluation with the message
+`verify failed: <cause>`, so a person sees the run. `failed` means no result was produced: the plan
+or implement reply was refused or truncated, or the model call failed.
 
-Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid, a
-rejected credential, no access to the model, the spend limit reached, or the model unreachable
+Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
+`AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
 at startup). When it happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
@@ -125,6 +131,7 @@ Errors use Problem Details (RFC 9457).
 | `GET /runs` | `200` | List runs, newest first, one page at a time |
 | `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
+| `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
@@ -146,7 +153,7 @@ Keys never expire yet.
 
 `GET /runs?status=<status>&limit=<1..100>&cursor=<cursor>` returns
 `{"items": [<run>...], "nextCursor": "..." | null}`, newest first (`created_at`, then `id`, both
-descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`; `limit`
+descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`, `awaiting_approval`; `limit`
 defaults to `20`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
 together with the same `status`, to get the next page. A cursor is opaque: only ever send back one
 the server gave you. A bad `status`, `limit`, or `cursor` is a `400` (`validation-failed`).
@@ -169,7 +176,7 @@ stream (`Accept: text/event-stream`; `curl -N` shows it). It sends:
 
 | Event | Data | When |
 |---|---|---|
-| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, requeue, failure |
+| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, decision, requeue, failure |
 | `run-event` | The event, with its `runId` and `id` | An event is appended |
 | `: keep-alive` (comment) | none | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
 
@@ -182,6 +189,21 @@ replayed: re-fetch `GET /runs` and carry on from the stream.** A connection also
 `agent-runner.stream.timeout` (default `30m`); a browser's `EventSource` reconnects by itself, so
 treat every reconnect as a reason to re-fetch. A client that reads too slowly to keep up (more than 64 events behind) is disconnected the same way.
 
+#### Deciding a held run
+
+`POST /runs/{runId}/decision` takes `{"decision": "approved" | "rejected", "reviewer": "<name>",
+"comment": "<text>"}`. `comment` is optional (up to 1000 characters, stored exactly as sent);
+`reviewer` is required, up to 64 letters, digits or hyphens. `approved` makes the run `succeeded`
+and `rejected` makes it `failed`; both set `finishedAt`, append an `approved` or `rejected` event
+whose message is the reviewer, and show a `decision` (`decision`, `reviewer`, `comment`,
+`decidedAt`) on `GET /runs/{runId}`. A decision is final and made exactly once: a run that is not
+`awaiting_approval` gets `409` `run-not-awaiting-approval`, an unknown run `404`. If a request
+times out after the control plane committed it, the retry gets `409`: read the run to learn the
+outcome.
+
+`reviewer` is asserted by the caller, not authenticated, until milestone 7. Enum fields (`decision`,
+and the worker's `status` and event `kind`) accept only their documented strings, never numbers.
+
 #### Errors
 
 Every error is a Problem Details (RFC 9457) body whose `type` is stable. Branch on `type`, never
@@ -192,6 +214,7 @@ on `detail`:
 | `urn:agent-runner:problem:validation-failed` | `400` | A path, query, header, or body value is invalid; `errors` lists each `field` |
 | `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
+| `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different `task` |
 | `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
@@ -226,7 +249,7 @@ to browsers.
 |---|---|---|
 | `POST /workers/{workerId}/claims?waitSeconds=N` | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work |
 | `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report a stage starting or completing, with its output and token usage |
-| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Set the terminal status, with an optional message and result |
+| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Complete the run as `succeeded` or `failed`, with an optional message and result; the run lands in `succeeded`, `failed` or `awaiting_approval` (see the gate below) |
 | `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
 
 `waitSeconds` is `0` to `30` (`400` outside that range) and defaults to `0`, a short poll. A claim
@@ -244,6 +267,23 @@ limited to 100,000 UTF-16 code units (a Java `String.length()`, not bytes). Comp
 an optional `message` (up to 256 characters), stored on the `completed` event. The NUL character
 is rejected in `output`, `result` and `message`. A `stage_completed` retried after a timeout is
 stored twice; there is no deduplication yet.
+
+A `succeeded` completion must carry `evaluation`: `{"passed": boolean, "score": number,
+"reasons": [string]}`. `score` is `0` to `1` and is rounded half-even to 3 decimals before it is
+gated and stored; `reasons` holds at most 10 strings of at most 500 UTF-16 code units each (empty
+is fine, NUL is rejected); `passed` and `score` are required. A `failed` completion must not carry
+one. Either mistake is a `400`.
+
+A run returns `evaluation` (`{"passed", "score", "reasons"}`, or `null` until a `succeeded`
+completion carries one) on `GET /runs/{id}` only, never in the list or the stream. `reasons` is
+model text: stored and returned as data, never interpreted, and kept out of logs and events.
+
+The gate: a `succeeded` completion becomes `succeeded` only when `passed` is `true` and `score` is
+at least `agent-runner.gate.min-score` (default `0.8`, up to 3 decimals). Otherwise the run waits
+in `awaiting_approval` for a person: it is never claimed, has no lease, is never swept, and any
+worker write to it gets `409`. The `completed` event is followed by a `gate_held` event whose
+message is `passed=<bool> score=<s> min-score=<m>` (never the reasons). A changed `min-score`
+applies to new completions only.
 
 Every worker write (`events`, `completion`, `heartbeat`) carries the `attempt` the caller claimed
 with; a run reclaimed after its lease lapsed, even by a worker reusing the same id, fences off the

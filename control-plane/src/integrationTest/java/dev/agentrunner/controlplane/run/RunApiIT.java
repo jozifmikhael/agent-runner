@@ -2,6 +2,7 @@ package dev.agentrunner.controlplane.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
 import dev.agentrunner.controlplane.run.dto.HeartbeatResponse;
+import dev.agentrunner.controlplane.run.dto.EvaluationRequest;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
 import dev.agentrunner.controlplane.run.dto.RunDetailResponse;
 import dev.agentrunner.controlplane.run.dto.RunEventRequest;
@@ -35,6 +37,8 @@ class RunApiIT {
 
     private static final String WORKER_ID = "worker-1";
     private static final int FIRST_ATTEMPT = 1;
+    private static final EvaluationRequest PASSING_EVALUATION =
+            new EvaluationRequest(true, 1.0, List.of());
     private static final int STALE_ATTEMPT = 99;
 
     @Autowired
@@ -71,7 +75,7 @@ class RunApiIT {
                 .exchange()
                 .expectStatus().isCreated();
 
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
@@ -95,7 +99,7 @@ class RunApiIT {
                 .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "planning"))
                 .exchange()
                 .expectStatus().isCreated();
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         var events = restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
@@ -115,11 +119,12 @@ class RunApiIT {
     void completingAnAlreadyCompletedRunReturnsConflict() {
         var created = createRun("do the thing");
         claimTheOnlyQueuedRun();
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
-                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED))
+                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
     }
@@ -128,7 +133,7 @@ class RunApiIT {
     void recordingAnEventAfterCompletionReturnsConflict() {
         var created = createRun("do the thing");
         claimTheOnlyQueuedRun();
-        complete(created.id(), FIRST_ATTEMPT, CompletionStatus.SUCCEEDED);
+        complete(created.id(), FIRST_ATTEMPT);
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
@@ -185,7 +190,8 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
-                .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED))
+                .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
     }
@@ -331,10 +337,10 @@ class RunApiIT {
                 .getResponseBody();
     }
 
-    private void complete(final UUID runId, final int attempt, final CompletionStatus status) {
+    private void complete(final UUID runId, final int attempt) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
-                .body(new RunCompletionRequest(attempt, status))
+                .body(new RunCompletionRequest(attempt, CompletionStatus.SUCCEEDED, PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isOk();
     }

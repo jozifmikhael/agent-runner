@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -21,13 +22,16 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 import dev.agentrunner.controlplane.run.dto.HeartbeatRequest;
+import dev.agentrunner.controlplane.run.dto.EvaluationRequest;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
+import dev.agentrunner.controlplane.run.dto.RunDecisionRequest;
 import dev.agentrunner.controlplane.run.dto.RunEventRequest;
 import dev.agentrunner.controlplane.run.dto.RunEventResponse;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.dto.StageUsageRequest;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
@@ -45,6 +49,8 @@ class RunStreamIT {
 
     private static final String WORKER_ID = "worker-1";
     private static final int FIRST_ATTEMPT = 1;
+    private static final EvaluationRequest PASSING_EVALUATION =
+            new EvaluationRequest(true, 1.0, List.of());
     private static final Duration DELIVERY_BOUND = Duration.ofSeconds(2);
     private static final Duration TEST_TIMEOUT = Duration.ofSeconds(10);
 
@@ -153,6 +159,47 @@ class RunStreamIT {
         var message = stream.await(isRunInStatus(created.id(), RunStatus.SUCCEEDED),
                 DELIVERY_BOUND);
         assertThat(message.dataAs(RunResponse.class).finishedAt()).isNotNull();
+    }
+
+    @Test
+    void aHeldCompletionStreamsTheStatusAndTheGateHeldEvent() throws Exception {
+        var created = submit("do the thing");
+        claim();
+        stream.await(isRunInStatus(created.id(), RunStatus.RUNNING), DELIVERY_BOUND);
+
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        new EvaluationRequest(false, 0.2, List.of())))
+                .exchange()
+                .expectStatus().isOk();
+
+        stream.await(isRunInStatus(created.id(), RunStatus.AWAITING_APPROVAL), DELIVERY_BOUND);
+        stream.await((message) -> message.event().equals("run-event")
+                && message.data().contains("gate_held"), DELIVERY_BOUND);
+    }
+
+    @Test
+    void aDecisionStreamsTheNewStatusAndTheDecisionEvent() throws Exception {
+        var created = submit("do the thing");
+        claim();
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        new EvaluationRequest(false, 0.2, List.of())))
+                .exchange()
+                .expectStatus().isOk();
+        stream.await(isRunInStatus(created.id(), RunStatus.AWAITING_APPROVAL), DELIVERY_BOUND);
+
+        restTestClient.post()
+                .uri("/api/v1/runs/{runId}/decision", created.id())
+                .body(new RunDecisionRequest(Decision.APPROVED, "alice", null))
+                .exchange()
+                .expectStatus().isOk();
+
+        stream.await(isRunInStatus(created.id(), RunStatus.SUCCEEDED), DELIVERY_BOUND);
+        stream.await((message) -> message.event().equals("run-event")
+                && message.data().contains("approved"), DELIVERY_BOUND);
     }
 
     @Test
@@ -267,7 +314,8 @@ class RunStreamIT {
     private void complete(final UUID runId) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
-                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED))
+                .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
+                        PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isOk();
     }

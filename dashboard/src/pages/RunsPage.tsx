@@ -12,6 +12,7 @@ const STATUSES: readonly RunStatus[] = [
   'running',
   'succeeded',
   'failed',
+  'awaiting_approval',
 ];
 
 function isStatus(value: string): value is RunStatus {

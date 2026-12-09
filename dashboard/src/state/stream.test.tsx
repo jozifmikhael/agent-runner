@@ -32,7 +32,11 @@ function detailFetch(events = [makeEvent({ id: 1 })], run = RUN) {
 }
 
 const listCalls = (mock: ReturnType<typeof detailFetch>) =>
-  mock.mock.calls.filter(([url]) => String(url).includes('/runs?'));
+  mock.mock.calls.filter(
+    ([url]) =>
+      String(url).includes('/runs?') &&
+      !String(url).includes('status=awaiting_approval'),
+  );
 
 afterEach(() => {
   vi.useRealTimers();
@@ -223,6 +227,39 @@ describe('open run', () => {
     act(() => streams[0]!.open());
 
     await waitFor(() => expect(detailCalls()).toHaveLength(2));
+  });
+
+  it('aStreamedStatusChangeRefetchesTheDetail', async () => {
+    const { streams, mock } = await openDetail();
+    const detailCalls = () =>
+      mock.mock.calls.filter(([url]) => String(url).endsWith(RUN.id));
+    expect(detailCalls()).toHaveLength(1);
+
+    act(() =>
+      streams[0]!.emit(
+        'run',
+        makeRun({ status: 'running', updatedAt: '2026-01-01T00:00:05Z' }),
+      ),
+    );
+
+    await waitFor(() => expect(detailCalls()).toHaveLength(2));
+  });
+
+  it('aStreamedStageChangeWithTheSameStatusDoesNotRefetch', async () => {
+    const { streams, mock } = await openDetail();
+    const detailCalls = () =>
+      mock.mock.calls.filter(([url]) => String(url).endsWith(RUN.id));
+
+    act(() =>
+      streams[0]!.emit(
+        'run',
+        makeRun({ stage: 'plan', updatedAt: '2026-01-01T00:00:05Z' }),
+      ),
+    );
+
+    // The run event reached the page, so the handler ran before this assertion.
+    await screen.findByText('plan');
+    expect(detailCalls()).toHaveLength(1);
   });
 
   it('showsRunNotFoundWhenTheServerSaysSo', async () => {

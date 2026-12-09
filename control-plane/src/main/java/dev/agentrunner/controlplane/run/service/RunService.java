@@ -10,7 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
+import dev.agentrunner.controlplane.run.entity.Completion;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.Decision;
+import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
@@ -21,6 +24,7 @@ import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
+import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
@@ -35,15 +39,18 @@ public class RunService {
     private final LeaseProperties leaseProperties;
     private final QueueProperties queueProperties;
     private final ClaimSignal claimSignal;
+    private final EvaluationGate gate;
 
     public RunService(final RunRepository runRepository,
             final RunEventRepository runEventRepository, final LeaseProperties leaseProperties,
-            final QueueProperties queueProperties, final ClaimSignal claimSignal) {
+            final QueueProperties queueProperties, final ClaimSignal claimSignal,
+            final EvaluationGate gate) {
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
         this.leaseProperties = leaseProperties;
         this.queueProperties = queueProperties;
         this.claimSignal = claimSignal;
+        this.gate = gate;
     }
 
     public RunSubmission createRun(final String task, final String idempotencyKey) {
@@ -132,10 +139,12 @@ public class RunService {
     public RunWithEvents getRunWithEvents(final UUID runId) {
         var run = findById(runId);
         var result = runRepository.findResultById(runId).orElse(null);
+        var evaluation = runRepository.findEvaluationById(runId).orElse(null);
+        var decision = runRepository.findDecisionById(runId).orElse(null);
         var usage = runEventRepository.sumUsageByRunId(runId).orElse(null);
         var events = runEventRepository.findByRunId(runId);
 
-        return new RunWithEvents(run, result, usage, events);
+        return new RunWithEvents(run, result, evaluation, decision, usage, events);
     }
 
     // Each attempt is its own statement and no database connection is held while waiting. The
@@ -174,8 +183,14 @@ public class RunService {
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
     public Run complete(final UUID runId, final String workerId, final int attempt,
-            final CompletionStatus status, final String message, final String result) {
-        return runRepository.complete(runId, workerId, attempt, status, message, result)
+            final CompletionStatus status, final String message, final String result,
+            final Evaluation evaluation) {
+        var gated = gate.statusFor(status, evaluation);
+        var heldMessage = gated == RunStatus.AWAITING_APPROVAL ? gate.heldMessage(evaluation)
+                : null;
+        var completion = new Completion(gated, message, result, evaluation, heldMessage);
+
+        return runRepository.complete(runId, workerId, attempt, completion)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
     }
 
@@ -184,6 +199,22 @@ public class RunService {
         return runRepository
                 .heartbeat(runId, workerId, attempt, leaseProperties.duration().toMillis())
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
+    }
+
+    // Single statement, so no @Transactional: the status check and the write are one UPDATE, and
+    // under READ COMMITTED a second reviewer waits for the row lock, re-checks and matches nothing.
+    public Run decide(final UUID runId, final Decision decision, final String reviewer,
+            final String comment) {
+        return runRepository
+                .decide(runId, decision.resultingStatus(), decision, reviewer, comment)
+                .orElseThrow(() -> notAwaitingApprovalOrNotFound(runId));
+    }
+
+    // Only called after a zero-row update, so this read never decides the write.
+    private RuntimeException notAwaitingApprovalOrNotFound(final UUID runId) {
+        return runRepository.existsById(runId)
+                ? new RunNotAwaitingApprovalException(runId)
+                : new RunNotFoundException(runId);
     }
 
     // Only called after a zero-row update, so this read never decides the write.

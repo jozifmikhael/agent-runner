@@ -11,7 +11,7 @@ import jakarta.validation.Payload;
 
 // NUL is valid in JSON but a Postgres text column cannot hold it, so it would surface as a 500.
 @Constraint(validatedBy = PostgresTextValidator.class)
-@Target({ ElementType.FIELD, ElementType.RECORD_COMPONENT })
+@Target({ ElementType.FIELD, ElementType.RECORD_COMPONENT, ElementType.TYPE_USE })
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 public @interface PostgresText {

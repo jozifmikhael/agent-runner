@@ -5,8 +5,9 @@ every branch here without a paid call.
 """
 
 import json
-from typing import Any, NamedTuple
+from typing import Any
 
+from control_plane import Evaluation, truncate_utf16
 from llm import STOP_END_TURN, ChatModel, ModelReply
 
 STAGE_PLAN = "plan"
@@ -33,6 +34,8 @@ MESSAGE_UNEXPECTED_STOP = "unexpected stop reason"
 STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
 
+# Mirror TextLimits.MAX_REASONS and TextLimits.MAX_REASON_LENGTH on the control plane;
+# the length counts UTF-16 code units, not characters.
 MAX_REASONS = 10
 MAX_REASON_CHARS = 500
 MIN_SCORE = 0
@@ -69,18 +72,13 @@ VERIFY_SCHEMA: dict[str, Any] = {
 }
 
 
-class Evaluation(NamedTuple):
-    passed: bool
-    score: float
-    reasons: tuple[str, ...]
-
-
-# The exact value the evaluation gate (#56) sends for output that cannot be read.
+# Sent for output that cannot be read, so the gate holds the run for a person.
 UNREADABLE_EVALUATION = Evaluation(False, 0.0, ("evaluation unreadable",))
 
 
 class StageFailedError(Exception):
-    """A stage ended without usable output; the run fails with `message`.
+    """A stage ended without usable output; plan or implement fail the run with message,
+    verify holds it for a person.
 
     `text` is whatever the model did say, so a failed implement can still report it.
     """
@@ -155,10 +153,7 @@ def parse_evaluation(text: str) -> Evaluation:
         return UNREADABLE_EVALUATION
     if not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons):
         return UNREADABLE_EVALUATION
-    kept = tuple(reason[:MAX_REASON_CHARS] for reason in reasons[:MAX_REASONS])
+    kept = tuple(
+        truncate_utf16(reason, MAX_REASON_CHARS) for reason in reasons[:MAX_REASONS]
+    )
     return Evaluation(passed, float(score), kept)
-
-
-def completion_for(evaluation: Evaluation) -> str:
-    """The only place that turns an evaluation into a run status."""
-    return STATUS_SUCCEEDED if evaluation.passed else STATUS_FAILED

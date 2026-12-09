@@ -166,7 +166,8 @@ the PR number, its branch, and the issue body (and the review or CI failure bein
 `git fetch origin <branch>` and `git diff origin/develop...FETCH_HEAD` itself.
 
 The cloud sandbox is Linux: ignore the Windows process notes in `implementer.md` (start background
-processes with `&` and stop them by PID). If Docker is unavailable, integration tests run in CI only;
+processes with `&` and stop them by PID). If the Docker daemon will not start (see Docker in
+`implementer.md`), integration tests run in CI only;
 the implementer says so in the PR, and CI's result is the gate: the Fix step waits for it rather than
 handing a PR whose integration tests never ran to the reviewer.
 

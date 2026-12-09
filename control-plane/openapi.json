@@ -1,6 +1,74 @@
 {
   "components": {
     "schemas": {
+      "DecisionResponse": {
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "reviewer": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationRequest": {
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "maxLength": 500,
+              "minLength": 0,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 0,
+            "type": "array"
+          },
+          "score": {
+            "format": "double",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "passed",
+          "reasons",
+          "score"
+        ],
+        "type": "object"
+      },
+      "EvaluationResponse": {
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "FieldViolation": {
         "properties": {
           "field": {
@@ -61,6 +129,7 @@
             "enum": [
               "urn:agent-runner:problem:run-not-found",
               "urn:agent-runner:problem:run-not-held",
+              "urn:agent-runner:problem:run-not-awaiting-approval",
               "urn:agent-runner:problem:validation-failed",
               "urn:agent-runner:problem:idempotency-key-reused",
               "urn:agent-runner:problem:queue-full",
@@ -77,6 +146,9 @@
             "exclusiveMinimum": 0,
             "format": "int32",
             "type": "integer"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/EvaluationRequest"
           },
           "message": {
             "maxLength": 256,
@@ -102,6 +174,33 @@
         ],
         "type": "object"
       },
+      "RunDecisionRequest": {
+        "properties": {
+          "comment": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "reviewer": {
+            "maxLength": 64,
+            "minLength": 0,
+            "pattern": "^[A-Za-z0-9-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reviewer"
+        ],
+        "type": "object"
+      },
       "RunDetailResponse": {
         "properties": {
           "attempt": {
@@ -115,6 +214,12 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/DecisionResponse"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/EvaluationResponse"
           },
           "events": {
             "items": {
@@ -150,7 +255,8 @@
               "queued",
               "running",
               "succeeded",
-              "failed"
+              "failed",
+              "awaiting_approval"
             ],
             "type": "string"
           },
@@ -185,7 +291,10 @@
               "stage_started",
               "stage_completed",
               "completed",
-              "lease_expired"
+              "lease_expired",
+              "gate_held",
+              "approved",
+              "rejected"
             ],
             "type": "string"
           },
@@ -270,7 +379,10 @@
               "stage_started",
               "stage_completed",
               "completed",
-              "lease_expired"
+              "lease_expired",
+              "gate_held",
+              "approved",
+              "rejected"
             ],
             "type": "string"
           },
@@ -361,7 +473,8 @@
               "queued",
               "running",
               "succeeded",
-              "failed"
+              "failed",
+              "awaiting_approval"
             ],
             "type": "string"
           },
@@ -481,7 +594,8 @@
                 "queued",
                 "running",
                 "succeeded",
-                "failed"
+                "failed",
+                "awaiting_approval"
               ],
               "type": "string"
             }
@@ -686,6 +800,77 @@
         ]
       }
     },
+    "/api/v1/runs/{runId}/decision": {
+      "post": {
+        "operationId": "decideRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResponse"
+                }
+              }
+            },
+            "description": "The run, succeeded or failed"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "validation-failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "run-not-found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "run-not-awaiting-approval"
+          }
+        },
+        "tags": [
+          "client"
+        ]
+      }
+    },
     "/api/v1/workers/{workerId}/claims": {
       "post": {
         "operationId": "claimNext",
@@ -795,7 +980,7 @@
                 }
               }
             },
-            "description": "The run in its terminal status"
+            "description": "The run in its resulting status: `succeeded`, `failed` or `awaiting_approval`."
           },
           "400": {
             "content": {
