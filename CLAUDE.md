@@ -164,8 +164,9 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 - **Done** means: the ticket's *Done when* holds, every check in *Before opening a PR* passes, CI is
   green, and the reviewer's blocking findings are fixed.
 - **A *Done when* live check is scripted, not described.** Where a browser and a control plane can
-  run it, it is an E2E test (several browser contexts, `page.route` to force a failure), and its
-  outcome, with the exact requests and responses, is recorded in the PR body. An agent that cannot
+  run it, it is an E2E test (e.g. several browser contexts for concurrent users, `page.route` to force a
+  failure), and its outcome, with the exact requests and responses, is recorded in the PR body. Where
+  no browser is involved, the live check is a contract test in `worker/tests/contract`, recorded the same way. An agent that cannot
   run it does not waive it: a person runs it, or the owner records a `decision` on the issue that
   names the proven-failing test standing in for it.
 

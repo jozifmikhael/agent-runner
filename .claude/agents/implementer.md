@@ -77,11 +77,13 @@ Environment (Windows, Git Bash):
 
     | Test | Break | Observed failure |
     |---|---|---|
-    | `completingTwiceReturnsConflict` | removed `AND status = 'RUNNING'` | expected 409, got 200 |
+    | `completingTwiceReturnsConflict` | removed `AND status = 'RUNNING'` | `Status expected:<409> but was:<200>` |
 
     A test with no row has not been seen failing, and the reviewer will block on it.
-  - **Live check** (when *Done when* asks for one): the exact requests and responses that prove each
-    *Done when* item, or the E2E test that scripts it (see `CLAUDE.md`, "Done").
+  - **Live check** (when *Done when* asks for one): the E2E test that scripts each
+    *Done when* item, with its outcome and the exact requests and responses. Where no browser is involved,
+    a contract test in `worker/tests/contract`, recorded the same way (see the *Done when* live-check bullet
+    under "Working with coding agents" in `CLAUDE.md`).
   - **Deviations**: any check run differently from the spec, such as a local run in place of CI.
   - a **Dependencies** table (format in `.claude/rules/dependencies.md`) when the PR adds or upgrades
     any package, plugin, action, or base image.

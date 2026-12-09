@@ -13,13 +13,12 @@ Examples below are excerpts from `worker/worker.py` and `worker/control_plane.py
 - **HTTP only.** The worker talks to the control plane's `/api/v1/workers/{workerId}/...`
   endpoints and nothing else — never the database, never another worker. The one exception is the
   model provider, which only `worker/llm.py` calls.
-- **Stage errors decide the outcome in `process_run`, one branch per error.** A plan or implement
-  error completes the run as `failed`, keeping the implement stage's text when it produced any. A
+- **Stage errors decide the outcome, one branch per error:** `process_run` decides plan and implement
+  errors, and `_verify_and_finish` decides verify errors. A plan or implement error completes the run as `failed`, keeping the implement stage's text when it produced any. A
   verify error completes the run as `succeeded` with a failing evaluation, so a person decides; it
   never completes as passed. An overloaded `ModelCallError` completes its run and then re-raises, so
   `poll_once` backs off. A `ModelUnavailableError` never completes the run: it is left to its lease
-  and `main` exits `EXIT_MODEL_CONFIG`. When you change one of these outcomes, update every comment
-  that states the old one in the same change.
+  and `main` exits `EXIT_MODEL_CONFIG`.
 - **Exit codes are named and documented.** Each non-zero code `main` returns is a constant
   (`EXIT_MODEL_CONFIG`) listed with its meaning in the README. A startup error the worker can name
   is caught and mapped to its code, not left to a traceback.

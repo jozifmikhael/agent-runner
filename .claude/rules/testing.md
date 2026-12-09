@@ -48,15 +48,15 @@ that run.
    whether they are separate `@Test` methods or `@ParameterizedTest` cases. The row names every test
    it covers, and its one break fails each of them; the observed failure records the count
    (`9 of 9 failed`). A test in the group that the break did not fail is left out of that row and
-   gets its own row with its own break. Apart from the import-path row and the slice-group rows,
-   each row covers exactly one test. The break table is complete in the PR body, with no pointers
+   gets its own row with its own break. Apart from the import-path row, the slice-group rows and the
+   mock-routing row, each row covers exactly one test. The break table is complete in the PR body, with no pointers
    elsewhere.
    - **Test** is the full method name, never abbreviated or elided with `...`.
    - **Observed failure** is the assertion message or status line copied from the run output
      (`Status expected:<400> but was:<200>`), never a summary such as "failed". A count is allowed
-     only on a slice-group row. A missing symbol or compile error is not a failure: break the
+     only on a slice-group or mock-routing row. A missing symbol or compile error is not a failure: break the
      behaviour instead.
-   - A parameterized test counts per case. A changed test whose only change is routing a request
+   - A parameterized test gets one row per case, unless the cases form a slice group. A changed test whose only change is routing a request
      around new mocks shares one row with one break, and the row records the count.
    - One break that cannot trip every assertion of a test gets one row per break.
    - A test that runs only in CI (E2E, contract against a live control plane) is broken in CI: push
@@ -68,7 +68,7 @@ that run.
      an observed failure.
 8. **Assert exact values.** Compare the exact text or value a user or caller sees
    (`toBe('Request failed (HTTP 400)')`, `isEqualTo(0.813)`), never `toBeTruthy` or a fragment
-   that a wrong result could still contain. Where the right behaviour and its nearest wrong
+   that a wrong result could still contain. A `findByText` or `getByText` with the full string is an exact assertion; `toBeTruthy` on anything else is not. Where the right behaviour and its nearest wrong
    alternative differ (a number for an enum, `true` for `1`, a score that rounds differently), send
    the wrong one too and assert the right result.
 9. Integration test classes end in `IT` and import the one shared container configuration; never
@@ -91,7 +91,7 @@ that run.
   `org.testcontainers.containers.PostgreSQLContainer` is deprecated.
 - The shared container is a static singleton started once per JVM, so ITs with different
   `@SpringBootTest` settings (and therefore different cached contexts) still share one Postgres.
-- Shared contract constants (outcome names, the passing evaluation fixture) live in
-  `worker/tests/contract/conftest.py`; tests import them, never redefine them.
+- Outcome names used by more than one contract file live in `worker/tests/contract/conftest.py`;
+  tests import them, never redefine them.
 - Python: pytest, `responses` (fake the control plane at the transport layer so the request code
   really runs), `caplog`, `monkeypatch`.
