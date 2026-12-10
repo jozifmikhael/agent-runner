@@ -87,10 +87,14 @@ What clean, DRY, and SOLID mean in this repo, concretely:
 - **Every new or upgraded dependency is vetted** against `.claude/rules/dependencies.md`: is it
   needed, is this exact version safe today, and what it brings with it. The issue names it and the
   PR records the checks. CI's Dependency Review and Dependabot's 7-day cooldown back that up.
-- **The only paid service is the Claude subscription.** No agent creates, stores, or asks for an API
-  key (Anthropic or other). It signs up for no service, adds no paid GitHub feature (larger runners,
-  Codespaces, paid Marketplace apps), and uses no runner but `ubuntu-latest`. CI and agents use the
-  worker's fake model. A live call to a paid API is run by a person, by hand.
+- **The only paid service is the Claude subscription.** No agent creates, stores, or asks for a real
+  API key (Anthropic or other); fixed, clearly fake test keys (e.g. `test-key-...`) that only open a
+  local control plane are allowed in tests and compose defaults. A compose default key is used only
+  with localhost-bound ports; any non-local deployment overrides it, and the spec for that deployment
+  states what happens if it is not overridden. No real key goes anywhere: not in the repo, CI
+  secrets, or issue and PR text. The project signs up for no service, adds no paid GitHub feature
+  (larger runners, Codespaces, paid Marketplace apps), and uses no runner but `ubuntu-latest`. CI and
+  agents use the worker's fake model. A live call to a paid API is run by a person, by hand.
 
 ## Settled decisions
 

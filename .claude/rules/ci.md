@@ -18,7 +18,12 @@ paths:
 - **Linux runners.** Testcontainers needs a Docker daemon running Linux containers; `ubuntu-latest`
   has one. CI never uses `docker compose`: test suites get Postgres from Testcontainers, and a job
   that runs the built jar gets it from a job `services:` container with throwaway credentials in
-  job `env:` (they are not secrets).
+  job `env:` (they are not secrets). The one exception is the compose smoke job, which runs
+  `docker compose` because the compose file is what it tests; no other job may use it. Fixed fake
+  test keys (`test-key-...`) are throwaway credentials too: set them in job `env:` or let compose
+  defaults apply; never in `secrets.*`.
+- **Image scanning** runs the `aquasec/trivy` image against `docker save` tarballs, with no Docker
+  socket, no token and no third-party action.
 - **A job that starts a service waits on a readiness URL in a bounded loop** and, on failure, prints
   and uploads the service log (the contract job in `build-and-test.yml`).
 - **A required job must not pass by skipping.** Tests that skip without a prerequisite (a URL, a
