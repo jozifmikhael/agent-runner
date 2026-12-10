@@ -84,10 +84,11 @@ vulnerability and licence checks against GitHub's advisory database either way.
   BOM where it manages them. npm uses a committed `package-lock.json`.
 - GitHub Actions are pinned to a full commit SHA, with the version tag in a comment. The repository
   settings refuse unpinned actions, and allow only GitHub-owned actions plus the named list.
-- Docker base images are pinned by digest. The 7-day rule applies to the upstream release (for
-  example JDK 21.0.x), not to a re-pushed tag; record the digest's push date beside the pin.
-- Image scanning runs the `aquasec/trivy` image, pinned by digest, against `docker save` tarballs,
-  with no Docker socket, no token and no third-party action.
+- Docker base images are pinned by digest. For a Docker Official Image (e.g. `eclipse-temurin`),
+  whose tags are rebuilt every few days, the 7-day rule applies to the upstream release (for
+  example JDK 21.0.x), not to the re-pushed tag; record the digest's push date beside the pin. Any
+  other image's digest must itself be at least 7 days old.
+- The `aquasec/trivy` image is pinned by digest like any other image.
 
 ## The PR table
 
