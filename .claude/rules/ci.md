@@ -18,7 +18,9 @@ paths:
 - **Linux runners.** Testcontainers needs a Docker daemon running Linux containers; `ubuntu-latest`
   has one. CI never uses `docker compose`: test suites get Postgres from Testcontainers, and a job
   that runs the built jar gets it from a job `services:` container with throwaway credentials in
-  job `env:` (they are not secrets).
+  job `env:` (they are not secrets). The one exception is the compose smoke job (M7 deployment,
+  #110), which deliberately runs `docker compose` because it checks the compose file itself; no
+  other job may use it.
 - **A job that starts a service waits on a readiness URL in a bounded loop** and, on failure, prints
   and uploads the service log (the contract job in `build-and-test.yml`).
 - **A required job must not pass by skipping.** Tests that skip without a prerequisite (a URL, a
