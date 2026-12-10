@@ -399,7 +399,7 @@ def main() -> int:
 
     api_key = _api_key_or_none(os.environ.get(API_KEY_ENV))
     if api_key is None:
-        log.error("%s is missing or not a valid header value", API_KEY_ENV)
+        log.error("AGENT_RUNNER_API_KEY is missing or not a valid header value")
         return EXIT_AUTH_CONFIG
     session = new_session(api_key)
 
