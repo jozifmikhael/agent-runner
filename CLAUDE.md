@@ -90,7 +90,9 @@ What clean, DRY, and SOLID mean in this repo, concretely:
 - **The only paid service is the Claude subscription.** No agent creates, stores, or asks for an API
   key (Anthropic or other). It signs up for no service, adds no paid GitHub feature (larger runners,
   Codespaces, paid Marketplace apps), and uses no runner but `ubuntu-latest`. CI and agents use the
-  worker's fake model. A live call to a paid API is run by a person, by hand.
+  worker's fake model. A live call to a paid API is run by a person, by hand. Fixed, clearly fake
+  test keys (e.g. `test-key-...`) that only open a local control plane are allowed in tests and
+  compose defaults; no real key goes anywhere in the repo.
 
 ## Settled decisions
 
