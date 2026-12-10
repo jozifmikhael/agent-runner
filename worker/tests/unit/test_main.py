@@ -13,6 +13,7 @@ def _run_main(monkeypatch: pytest.MonkeyPatch, **env: str | None) -> int:
     monkeypatch.setattr(sys, "argv", ["worker.py", "worker-1"])
     for key in (llm.BACKEND_ENV, llm.MODEL_ENV, llm.FAKE_EVAL_ENV):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("CONTROL_PLANE_URL", raising=False)
     monkeypatch.setenv(worker.API_KEY_ENV, API_KEY)
     for key, value in env.items():
         if value is None:

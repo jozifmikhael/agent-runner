@@ -37,7 +37,8 @@ MODEL_ERROR_BACKOFF_SECONDS = 60
 EXIT_MODEL_CONFIG = 3
 EXIT_AUTH_CONFIG = 4
 API_KEY_ENV = "AGENT_RUNNER_API_KEY"
-# Printable ASCII without space: the characters a bearer token may be made of.
+# Printable ASCII without space: anything else could split or corrupt the header;
+# the key format itself is the control plane's rule.
 FIRST_KEY_CHAR = "\x21"
 LAST_KEY_CHAR = "\x7e"
 
@@ -399,6 +400,8 @@ def main() -> int:
 
     api_key = _api_key_or_none(os.environ.get(API_KEY_ENV))
     if api_key is None:
+        # Literal on purpose: CodeQL flags clear-text logging when the constant is
+        # interpolated.
         log.error("AGENT_RUNNER_API_KEY is missing or not a valid header value")
         return EXIT_AUTH_CONFIG
     session = new_session(api_key)

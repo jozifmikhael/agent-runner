@@ -296,7 +296,7 @@ def test_heartbeat_session_carries_the_api_key(
     monkeypatch.setattr(worker, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
     sent = threading.Event()
 
-    def record(request: requests.PreparedRequest):
+    def record(request: requests.PreparedRequest) -> tuple[int, dict[str, str], str]:
         sent.set()
         return (200, {}, json.dumps({"leaseExpiresAt": "2026-01-01T00:00:30Z"}))
 

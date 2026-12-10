@@ -67,7 +67,7 @@ From `worker/`, with a virtualenv (`python -m venv .venv`, then
 AGENT_RUNNER_API_KEY=ar_test-worker-1-key-not-a-secret0000000000000 AGENT_LLM=fake .venv/bin/python worker.py worker-1
 ```
 
-The key above is the public test key for `worker-1` (see the control plane's key setup).
+The key above is the public test key for `worker-1`; a real deployment gets its worker keys from the control plane's operator.
 
 | Variable | Meaning |
 |---|---|
