@@ -64,11 +64,14 @@ From `worker/`, with a virtualenv (`python -m venv .venv`, then
 `.venv/bin/python -m pip install -r requirements-dev.txt`; `.venv/Scripts/python.exe` on Windows):
 
 ```sh
-AGENT_LLM=fake .venv/bin/python worker.py worker-1
+AGENT_RUNNER_API_KEY=ar_test-worker-1-key-not-a-secret0000000000000 AGENT_LLM=fake .venv/bin/python worker.py worker-1
 ```
+
+The key above is the public test key for `worker-1` (see the control plane's key setup).
 
 | Variable | Meaning |
 |---|---|
+| `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty or not printable ASCII exits `4` before any request. |
 | `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential) or `anthropic` (real model calls). Unset or anything else exits `3` before claiming a run. |
 | `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic`. |
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. |
@@ -88,7 +91,8 @@ or implement reply was refused or truncated, or the model call failed.
 
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
 `AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
-at startup). When it happens mid-run the
+at startup), `4` when the API key is missing or invalid, or the control plane refuses it
+(401/403). When either happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
 ## Dashboard
