@@ -30,6 +30,8 @@ async function submitTask(page: Page): Promise<{ task: string; row: Locator }> {
     .getByRole('table', { name: 'Runs' })
     .getByRole('row')
     .filter({ hasText: task });
+  // The click returns before the POST lands; a claim sent now can find the queue empty.
+  await expect(row).toBeVisible();
   return { task, row };
 }
 
