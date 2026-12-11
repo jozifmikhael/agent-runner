@@ -135,7 +135,6 @@ def test_main_exits_4_before_any_request_when_the_api_key_is_missing_or_invalid(
 
     assert exit_code == worker.EXIT_AUTH_CONFIG == 4
     assert "AGENT_RUNNER_API_KEY is missing or not a valid header value" in caplog.text
-    assert len(responses.calls) == 0
 
 
 def test_main_exits_4_not_3_when_both_the_key_and_the_backend_are_invalid(

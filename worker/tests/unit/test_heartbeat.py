@@ -279,10 +279,12 @@ def test_heartbeat_thread_sets_lost_on_auth_error(
 
     handle = _start(base_url, worker_id)
     lost_detected = handle.lost.wait(timeout=2)
+    handle.thread.join(timeout=2)
+    still_alive = handle.thread.is_alive()
     worker.stop_heartbeat(handle)
 
     assert lost_detected
-    assert not handle.thread.is_alive()
+    assert not still_alive
     assert (
         f"control plane refused worker {worker_id}'s API key (403); heartbeat stopping"
         in caplog.text
