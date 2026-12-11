@@ -1,6 +1,7 @@
 import pytest
 import requests
 import responses
+from keys import API_KEY
 from scripted import ScriptedModel
 
 import worker
@@ -41,7 +42,7 @@ def test_poll_once_backs_off_after_failing_a_run_on_an_overload(
     completion = _add_run_endpoints(base_url, worker_id)
     model = ScriptedModel(ModelCallError("OverloadedError", overloaded=True))
 
-    worker.poll_once(session, base_url, worker_id, model)
+    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert completion.call_count == 1
     assert no_sleep == [worker.MODEL_ERROR_BACKOFF_SECONDS]
@@ -57,7 +58,7 @@ def test_poll_once_does_not_back_off_after_an_ordinary_model_error(
     completion = _add_run_endpoints(base_url, worker_id)
     model = ScriptedModel(ModelCallError("APIConnectionError"))
 
-    worker.poll_once(session, base_url, worker_id, model)
+    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert completion.call_count == 1
     assert no_sleep == []
@@ -71,6 +72,6 @@ def test_poll_once_lets_a_fatal_model_error_escape_without_completing(
     model = ScriptedModel(ModelUnavailableError("AuthenticationError"))
 
     with pytest.raises(ModelUnavailableError):
-        worker.poll_once(session, base_url, worker_id, model)
+        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert completion.call_count == 0

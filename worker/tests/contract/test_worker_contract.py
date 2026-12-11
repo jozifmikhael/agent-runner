@@ -17,6 +17,7 @@ def test_claim_returns_the_submitted_run(claimed_run: dict[str, Any]) -> None:
 
 def test_event_heartbeat_and_completion_succeed_with_claimed_attempt(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -37,7 +38,7 @@ def test_event_heartbeat_and_completion_succeed_with_claimed_attempt(
         evaluation=PASSING_EVALUATION,
     )
 
-    detail = session.get(
+    detail = client_session.get(
         f"{base_url}/api/v1/runs/{run_id}",
         timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
     ).json()
@@ -102,6 +103,7 @@ def test_completing_twice_raises_run_lost(
 
 def test_succeeded_completion_with_an_evaluation_is_accepted(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -118,7 +120,7 @@ def test_succeeded_completion_with_an_evaluation_is_accepted(
         evaluation=PASSING_EVALUATION,
     )
 
-    detail = session.get(
+    detail = client_session.get(
         f"{base_url}/api/v1/runs/{run_id}",
         timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
     ).json()

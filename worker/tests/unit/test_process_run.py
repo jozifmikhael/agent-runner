@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 import requests
 import responses
+from keys import API_KEY
 from scripted import BAD_VERDICT, GOOD_VERDICT, USAGE, ScriptedModel, reply
 
 import agent
@@ -52,7 +53,7 @@ def _patch_heartbeat(
     stop = threading.Event()
     lost = lost if lost is not None else threading.Event()
 
-    def fake_start(*args: object) -> worker.HeartbeatHandle:
+    def fake_start(*args: object, **_: object) -> worker.HeartbeatHandle:
         if started_with is not None:
             started_with.append(args)
         return worker.HeartbeatHandle(fake_thread, stop, lost)
@@ -78,7 +79,7 @@ def _bodies(suffix: str) -> list[dict[str, Any]]:
 def _run(
     session: requests.Session, base_url: str, worker_id: str, model: ChatModel
 ) -> None:
-    worker.process_run(session, base_url, worker_id, RUN, model)
+    worker.process_run(session, base_url, worker_id, RUN, model, api_key=API_KEY)
 
 
 @responses.activate

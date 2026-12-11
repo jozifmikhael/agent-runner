@@ -97,6 +97,10 @@ jobs:
       DATABASE_PASSWORD: contract
       CONTROL_PLANE_URL: http://127.0.0.1:8080
       CONTRACT_REQUIRED: "1"
+      # Fixed test keys from #58, not secrets. The control plane before #58 ignores them.
+      AGENT_RUNNER_API_KEY: ar_test-contract-worker-key-not-a-secret000000
+      AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+      CONTRACT_WORKER_ID: contract-worker
       APP_LOG: ${{ github.workspace }}/control-plane.log
     steps:
       - name: Checkout
