@@ -7,7 +7,7 @@ import unittest
 
 from osv_maven_check import UnreadableTreeError, parse_dependency_tree
 
-REAL_TREE = """
+REAL_TREE = r"""
 ------------------------------------------------------------
 Root project 'control-plane'
 ------------------------------------------------------------
@@ -18,22 +18,22 @@ No dependencies
 compileClasspath - Compile classpath for source set 'main'.
 +--- org.springframework.boot:spring-boot-starter-flyway -> 4.2.0
 |    +--- org.springframework.boot:spring-boot-starter:4.2.0
-|    |    \\--- org.slf4j:slf4j-api:2.0.19 -> 2.0.20
-|    \\--- ch.qos.logback:logback-classic:{strictly 1.6.6} -> 1.6.6 (c)
+|    |    \--- org.slf4j:slf4j-api:2.0.19 -> 2.0.20
+|    \--- ch.qos.logback:logback-classic:{strictly 1.6.6} -> 1.6.6 (c)
 +--- org.springframework.boot:spring-boot-starter-jdbc -> 4.2.0
-|    \\--- org.springframework.boot:spring-boot-starter:4.2.0 (*)
-\+--- project :shared
-\--- root project 'control-plane' (*)
+|    \--- org.springframework.boot:spring-boot-starter:4.2.0 (*)
++--- project control-plane (n)
++--- root project 'control-plane' (*)
 
 implementation - Implementation dependencies for the 'main' feature. (n)
-\\--- org.postgresql:postgresql (n)
+\--- org.postgresql:postgresql (n)
 
 ------------------------------------------------------------
 Root project 'control-plane'
 ------------------------------------------------------------
 
 classpath
-\\--- org.apache.commons:commons-lang3:3.16.0
+\--- org.apache.commons:commons-lang3:3.16.0
 """
 
 

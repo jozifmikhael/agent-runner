@@ -5,6 +5,7 @@ paths:
   - "worker/tests/**"
   - "dashboard/src/**/*.test.*"
   - "dashboard/e2e/**"
+  - ".github/scripts/test_*.py"
 ---
 
 # Testing conventions

@@ -31,8 +31,8 @@ paths:
 - **A new required job is added to both rulesets** by the owner, or a session the owner runs, once
   it is green on its PR. The coordinator never edits rulesets; it lists the job in the *Owner inbox*.
 - **Scripts in `.github/scripts/`** are typed, pass `ruff check` and `ruff format --check` with
-  `--config worker/pyproject.toml`, fail on any input they cannot parse, and have a stdlib
-  `unittest` fixture test of real tool output that their job runs first
+  `--config worker/pyproject.toml` (the worker job runs both on them), fail on any input they cannot
+  parse, and have a stdlib `unittest` fixture test of real tool output that their job runs first
   (`python3 -m unittest discover -s .github/scripts`).
 - **A red job on a test the change does not touch is re-run once** before it counts as a failure.
   Red again, it is a flaky test: it gets its own `fix/` issue and PR, never a fix inside the

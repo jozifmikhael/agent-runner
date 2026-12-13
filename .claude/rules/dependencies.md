@@ -81,7 +81,7 @@ table:
   `Dependency Review: Java (OSV)` job be the check.
 - **Release date:** the registry, as above. For Maven, the `Last-Modified` header of the artifact's
   POM on Maven Central (`curl -sI https://repo1.maven.org/maven2/<group/as/path>/<artifact>/<v>/<artifact>-<v>.pom`),
-  which is always reachable because the build downloads from it.
+  reachable wherever the build runs; a failed fetch is retried once, not recorded as unreachable.
 - **Licence:** the registry, or the POM's `<licenses>` for Maven (a parent POM's when the artifact's
   own has none).
 - **Scorecard:** if deps.dev is unreachable, record `n/a (unreachable)`. The CI Dependency Review
