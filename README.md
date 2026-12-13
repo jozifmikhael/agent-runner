@@ -72,9 +72,9 @@ The key above is the public test key for `worker-1`; a real deployment gets its 
 | Variable | Meaning |
 |---|---|
 | `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty or not printable ASCII exits `4` before any request. |
-| `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential) or `anthropic` (real model calls). Unset or anything else exits `3` before claiming a run. |
-| `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic`. |
-| `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. |
+| `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential), `anthropic` (real model calls) or `claude-code` (stages run through your local Claude Code CLI on your claude.ai subscription login). Unset or anything else exits `3` before claiming a run. |
+| `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic` and `claude-code`. |
+| `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan. |
 | `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
 
 `AGENT_LLM=anthropic` makes paid calls. The SDK reads its credential from the environment
@@ -91,9 +91,32 @@ or implement reply was refused or truncated, or the model call failed.
 
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
 `AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
-at startup), `4` when the API key is missing or invalid, or the control plane refuses it
+at startup; for `claude-code` also the `claude` executable missing or a shim, not signed in with a claude.ai subscription, a subscription usage limit reached, or the CLI rejecting its arguments or printing output the worker cannot read), `4` when the API key is missing or invalid, or the control plane refuses it
 (401/403). When either happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
+
+### Using your Claude subscription (`claude-code`)
+
+- **Personal use only.** Anthropic does not allow third-party developers to offer claude.ai login
+  or rate limits for their products. Run this backend only on your own machine with your own
+  login, and do not offer it to, or run it for, anyone else. Point the worker only at a control
+  plane whose client keys only you hold: every task submitted there runs on your login.
+- It shares your subscription's usage limits with interactive Claude Code and claude.ai. Each run
+  makes three CLI calls, and several workers drain the allowance faster. When a limit is hit, the
+  worker exits `3` and the run is requeued when its lease lapses.
+- Turn off usage credits (extra usage) on your account before using it: the worker cannot tell
+  whether a request bills to them.
+- Setup: the native CLI (`claude install`; an npm `.cmd`/`.ps1` shim is refused), signed in with
+  `claude auth login` using your claude.ai account. The worker removes API keys
+  (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`), `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
+  the model overrides (`ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`,
+  `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`)
+  and `CLAUDE_CODE_ENABLE_TELEMETRY` from the CLI's environment. So the CLI cannot fall back to API
+  billing, use another login or host, remap `sonnet` to another model, or export telemetry.
+- Run: `AGENT_RUNNER_API_KEY=<this worker's key> AGENT_LLM=claude-code .venv/bin/python worker.py worker-1`
+  (Windows: `.venv/Scripts/python.exe`).
+- Text only: every tool, MCP server, hook, skill, plugin, CLAUDE.md, memory and settings file is
+  turned off. The task is sent on stdin from a fresh empty temp directory, and no session is saved.
 
 ## Dashboard
 
