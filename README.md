@@ -111,11 +111,24 @@ npm test                  # Vitest + Testing Library, no control plane needed
 npm run lint && npm run format:check
 ```
 
+The dev and preview proxies add `Authorization: Bearer $AGENT_RUNNER_CLIENT_KEY` to every `/api`
+request when the variable is set, so the browser never holds the key (`EventSource` cannot set
+headers either). `npm test` and `npm run build` do not need it. A key with a character outside
+printable ASCII is rejected at startup.
+
 End-to-end tests (`npm run test:e2e`, Playwright) drive the built app against a live control plane.
 Run `npm run build` first and `npx playwright install chromium` once, then start a control plane
 with `./gradlew bootTestRun` in `control-plane/` (a throwaway database; prefer it to `bootRun`, which
 uses the dev database). For a control plane on another port set `CONTROL_PLANE_URL` for both the
 preview proxy and the tests, e.g. `CONTROL_PLANE_URL=http://127.0.0.1:8081 npm run test:e2e`.
+
+The suite needs two keys and fails without them (`E2E_WORKER_ID` defaults to `e2e-worker`). Stop any
+running `npm run preview` first: Playwright reuses it with the environment it started with.
+
+```sh
+AGENT_RUNNER_CLIENT_KEY=ar_test-client-key-not-a-secret000000000000000 \
+AGENT_RUNNER_E2E_WORKER_KEY=ar_test-e2e-worker-key-not-a-secret00000000000 npm run test:e2e
+```
 
 The API types in `src/api/schema.ts` are generated from `control-plane/openapi.json`; after the API
 changes, regenerate the OpenAPI file (see "API description") and then run `npm run gen:api` and
