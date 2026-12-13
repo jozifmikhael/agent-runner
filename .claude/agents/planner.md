@@ -49,6 +49,22 @@ code, push, or open PRs; you create and edit GitHub issues only.
   migration assignments, the tickets marked for spec review, and any **Open decisions** with your
   recommendation for each.
 
+## Proposal mode
+
+When the coordinator asks for the next milestone (none is open), propose exactly one. Read the
+*Vision* and *Milestones* in `CLAUDE.md`, the `idea` and `bug` issues and notes you are given, and the
+code as it stands. Return:
+
+- `M<n>: <name>`, its **trigger** (what broke, fell short, or is missing, in one line, citing the
+  issue, review, or code that shows it), and the *Vision* direction it serves.
+- The **goal** and **done when** for the milestone, in at most five lines.
+- Its issues as titles with one-line scopes (at most 8, split along seams, `idea` issues reused by
+  number), ready for a normal planning pass.
+
+Owner-authored `idea` issues come first; add your own only where the trigger needs them. Keep it the
+smallest milestone that answers the trigger. Never propose something the *Vision* lists as a
+non-goal, a paid service, or work that crosses a hard limit.
+
 ## Decision mode
 
 When the coordinator sends you one question (an open decision, a spec gap, an implementer's

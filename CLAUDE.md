@@ -3,6 +3,23 @@
 A distributed agent execution platform: a Java control plane owns all run state and hands runs to a
 fleet of Python workers over HTTP. `README.md` has setup and the API.
 
+## Vision
+
+agent-runner runs LLM agent tasks reliably across many workers, for one owner on their own
+machines. New milestones serve one of these directions:
+
+- **Never lose or duplicate work:** claims, leases, retries, and recovery stay correct under crashes
+  and concurrency.
+- **See everything:** the operator can tell at a glance what runs, what is stuck, what it costs, and
+  why a run ended the way it did.
+- **Steer and trust the output:** people can shape, retry, cancel, and approve tasks, and evaluation
+  tells good results from bad ones.
+- **Do real work safely:** agents gain capability (tools, files, code) only inside a sandbox that
+  untrusted task text cannot escape.
+
+Not goals: multi-tenant hosting, billing or accounts for other people, any paid service beyond the
+Claude subscription, or offering the owner's Claude login to anyone else.
+
 ## Layout
 
 - `control-plane/` — Spring Boot API, claim logic; migrations in `src/main/resources/db/migration`
@@ -211,7 +228,10 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
 
 ## Milestones
 
-Each one exists because the previous one broke. Do not build ahead.
+Each one exists because the previous one broke or fell short. Do not build ahead of the open
+milestones. When none is open, the coordinator proposes the next one (`.claude/agents/coordinator.md`,
+*Propose*): it names its trigger and the *Vision* direction it serves, and is added here by a
+standards PR. The owner steers with `idea` issues, which proposals take first.
 
 1. Control plane + worker + atomic claim, with the API conventions — *done*
 2. Heartbeats, lease expiry, requeue (triggered by: a killed worker strands a run) — *done*
@@ -221,3 +241,7 @@ Each one exists because the previous one broke. Do not build ahead.
 5. Real LLM calls in the worker (triggered by: fake stages get boring) — *done*
 6. Evaluation gates and human approval (triggered by: the agent does something dumb) — *done*
 7. Deployment, tracing, metrics (triggered by: wanting it off the laptop) — *current*
+8. Dashboard insights and richer tasks: a metrics overview, a workers view, retry, cancel, clone,
+   priority, tags and templates for tasks, and a stage output viewer (triggered by: the dashboard
+   shows runs one at a time but not how the system is doing, and a task cannot be steered once
+   submitted)
