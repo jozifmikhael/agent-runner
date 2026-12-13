@@ -139,8 +139,12 @@ def test_main_exits_3_without_claiming_when_claude_code_is_not_logged_in(
     caplog: pytest.LogCaptureFixture,
     tmp_path: Path,
 ) -> None:
+    def claim_loop(*_: object, **__: object) -> None:
+        pytest.fail("the worker started claiming without a claude.ai login")
+
     model = fake_model(tmp_path, LOGGED_IN | {"loggedIn": False}, exit_code=1)
     monkeypatch.setattr(llm, "build_model", lambda *_: model)
+    monkeypatch.setattr(worker, "run_loop", claim_loop)
 
     exit_code = _run_main(monkeypatch, AGENT_LLM="claude-code")
 
