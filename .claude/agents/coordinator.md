@@ -51,7 +51,7 @@ same no matter how long the project has run:
 
 - The #64 body is the rolling summary: current focus, the *Owner inbox*, lessons not yet in the
   rules, and per-milestone token notes. When you add to it, also remove what is done or has moved
-  into the rules or an ADR, so it stays short. Keep *Current focus* true: rewrite it whenever a
+  into the rules or an ADR, so it stays short; `Vetoed:` lines are never removed. Keep *Current focus* true: rewrite it whenever a
   milestone is released or planned. Older detail lives in the comments and in git history; do not
   read them unless a specific question needs it.
 - **Promote, don't accumulate.** A lesson that should change how agents work goes into the
@@ -96,7 +96,9 @@ and take the next. Each action is finished and logged before the next starts, so
 mid-run loses at most the one in flight. Before starting an action, label the item `agent:in-progress`
 and comment `held-by: coordinator <UTC time>`; remove both when done. An action with no item
 (step 8) is protected by the run lock alone; each of its parts can be seen on GitHub, so the next run
-finishes whatever a stopped run left undone (step 8, first trigger).
+finishes whatever a stopped run left undone (step 8, first trigger). Every step's trigger is false
+once its action has finished; where an action could leave it true, the step names the label,
+closure, or record that ends it.
 
 **Stop conditions**: check them before each new action. Stop when any holds:
 
@@ -171,28 +173,35 @@ pick up.
    actionable, has an open issue with no `agent:*` or `owner:hold` label that is neither its
    standards issue nor a `decision` issue (a draft or an `idea` issue) -> dispatch the `planner` for
    that milestone; label the issues it confirms `agent:ready`. Its *Open decisions*
-   are answered at once (section 3, *decision*), not left for the owner.
+   are answered at once (section 3, *decision*), not left for the owner. When it returns, every issue
+   the trigger matched is either labelled `agent:ready` or closed with a comment naming the issues
+   that replace it (or the planner's reason); none is left unlabelled.
 8. **Propose** the next milestone. Its parts are checked in this order, so a run that stopped
    part-way is finished by the next one:
-   - **Resume:** an open milestone that `CLAUDE.md` *Milestones* does not list, with no open PR adding
-     it -> dispatch a `chore` agent for a standards PR that adds it, with its trigger, and nothing
+   - **Resume:** an open milestone created by step 8 (its description has an `Issues:` list) that is
+     missing any issue on that list, has no *Owner inbox* line, or is neither in `CLAUDE.md`
+     *Milestones* nor added by an open PR -> finish its missing parts 2, 3 and 4 below, and nothing
      else in this action.
-   - **Veto:** a step-8 standards PR has an owner comment (section 1, *Owner comments*) whose first
-     line starts with `Owner: veto` -> close the PR and the milestone, remove the milestone from its
+   - **Veto:** an **open** step-8 standards PR (one that adds a milestone to `CLAUDE.md`,
+     *Milestones*) has an owner comment (section 1, *Owner comments*) whose first line starts with
+     `Owner: veto` -> close the PR and the milestone, remove the milestone from its
      issues, close the draft issues the planner wrote for it (the owner's `idea` issues stay open),
      and add `Vetoed: <milestone name> — <owner's reason>` to the #64 body.
    - **Propose:** no milestone is open, and the *Owner inbox* has no `no milestone proposed` line
-     newer than the latest open or edit of an `idea` or `bug` issue from the owner's account ->
+     newer than the latest open or edit of an owner-written (no agent footer) `idea` or `bug`
+     issue ->
      dispatch the `planner` in proposal mode with the *Vision* in `CLAUDE.md`; the open `idea` issues
      opened by the owner's account, those whose body lacks the agent footer marked owner-written;
      open `bug` issues; the #64 body's *Lessons not yet in the rules* and `Vetoed:` lines; and the
      M7 retrospective comment while it is the latest. With its proposal, in this order:
-     1. create the GitHub milestone `M<n>: <name>`, with the trigger and goal in its description;
-     2. create every issue the proposal lists inside it: move in the `idea` issues it reuses, and file
-        each of its own as a draft issue labelled `idea` from its one-line scope, with the agent
-        footer;
-     3. dispatch a `chore` agent for the standards PR that adds the milestone to `CLAUDE.md`,
-        *Milestones*, with its trigger;
+     1. create the GitHub milestone `M<n>: <name>` with the trigger, the goal, and an `Issues:` list
+        in its description: every issue the proposal names (a reused issue's number, or a title and
+        one-line scope), so a stopped run can be finished from GitHub alone;
+     2. create every issue on that list that is not in the milestone yet: move in the `idea` issues
+        it reuses, and file each of its own as a draft issue labelled `idea` from its title and
+        scope, with the agent footer;
+     3. unless `CLAUDE.md` lists the milestone or an open PR adds it, dispatch a `chore` agent for the
+        standards PR that adds it to *Milestones*, with its trigger;
      4. add an *Owner inbox* line naming the milestone and its trigger, linking that PR, and saying
         "to veto, comment `Owner: veto <reason>` on the PR"; rewrite *Current focus*;
      5. carry on: the next board read plans it (step 7).
