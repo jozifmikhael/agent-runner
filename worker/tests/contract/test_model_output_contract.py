@@ -19,6 +19,7 @@ def _detail(session: requests.Session, base_url: str, run_id: str) -> dict[str, 
 
 def test_stage_completed_event_with_output_and_usage_appears_on_run_detail(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -38,7 +39,7 @@ def test_stage_completed_event_with_output_and_usage_appears_on_run_detail(
         usage=USAGE,
     )
 
-    events = _detail(session, base_url, run_id)["events"]
+    events = _detail(client_session, base_url, run_id)["events"]
     completed = [e for e in events if e["kind"] == "stage_completed"]
     assert len(completed) == 1
     assert completed[0]["output"] == OUTPUT
@@ -49,6 +50,7 @@ def test_stage_completed_event_with_output_and_usage_appears_on_run_detail(
 
 def test_completion_with_result_and_message_shows_on_run_detail(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -66,7 +68,7 @@ def test_completion_with_result_and_message_shows_on_run_detail(
         message="output truncated",
     )
 
-    detail = _detail(session, base_url, run_id)
+    detail = _detail(client_session, base_url, run_id)
     assert detail["status"] == "failed"
     assert detail["result"] == OUTPUT
     completed = [e for e in detail["events"] if e["kind"] == "completed"]

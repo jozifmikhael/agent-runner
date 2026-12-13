@@ -18,11 +18,13 @@ import llm
 from control_plane import (
     KIND_STAGE_COMPLETED,
     POLL_INTERVAL_SECONDS,
+    ControlPlaneAuthError,
     Evaluation,
     RunLostError,
     StageUsage,
     claim_run,
     complete_run,
+    new_session,
     post_event,
     send_heartbeat,
 )
@@ -33,6 +35,12 @@ DEFAULT_BASE_URL = "http://127.0.0.1:8080"
 # only fail it too.
 MODEL_ERROR_BACKOFF_SECONDS = 60
 EXIT_MODEL_CONFIG = 3
+EXIT_AUTH_CONFIG = 4
+API_KEY_ENV = "AGENT_RUNNER_API_KEY"
+# Printable ASCII without space: anything else could split or corrupt the header;
+# the key format itself is the control plane's rule.
+FIRST_KEY_CHAR = "\x21"
+LAST_KEY_CHAR = "\x7e"
 
 # A third of the control plane's default 30s lease (`agent-runner.lease.duration`), so a
 # run survives two missed beats. The lease length itself is read from the claim.
@@ -65,6 +73,8 @@ def _heartbeat_until_stopped(
     lease_seconds: float,
     stop: threading.Event,
     lost: threading.Event,
+    *,
+    api_key: str,
 ) -> None:
     """Runs on its own thread with its own Session, since Session is not thread-safe.
 
@@ -79,12 +89,12 @@ def _heartbeat_until_stopped(
     """
     last_renewed = time.monotonic()
     try:
-        with requests.Session() as session:
+        with new_session(api_key) as session:
             while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
                 try:
                     send_heartbeat(session, base_url, worker_id, run_id, attempt)
                     last_renewed = time.monotonic()
-                except RunLostError as error:
+                except (RunLostError, ControlPlaneAuthError) as error:
                     log.warning("%s; heartbeat stopping", error)
                     lost.set()
                     return
@@ -102,13 +112,20 @@ def _heartbeat_until_stopped(
 
 
 def start_heartbeat(
-    base_url: str, worker_id: str, run_id: str, attempt: int, lease_seconds: float
+    base_url: str,
+    worker_id: str,
+    run_id: str,
+    attempt: int,
+    lease_seconds: float,
+    *,
+    api_key: str,
 ) -> HeartbeatHandle:
     stop = threading.Event()
     lost = threading.Event()
     thread = threading.Thread(
         target=_heartbeat_until_stopped,
         args=(base_url, worker_id, run_id, attempt, lease_seconds, stop, lost),
+        kwargs={"api_key": api_key},
         name=f"heartbeat-{run_id}",
         daemon=True,
     )
@@ -270,12 +287,19 @@ def process_run(
     worker_id: str,
     run: dict[str, Any],
     model: ChatModel,
+    *,
+    api_key: str,
 ) -> None:
     run_id = run["id"]
     attempt = run["attempt"]
     task = run["task"]
     heartbeat = start_heartbeat(
-        base_url, worker_id, run_id, attempt, lease_length_seconds(run)
+        base_url,
+        worker_id,
+        run_id,
+        attempt,
+        lease_length_seconds(run),
+        api_key=api_key,
     )
     context = RunContext(
         session, base_url, worker_id, run_id, attempt, heartbeat, model
@@ -308,7 +332,12 @@ def process_run(
 
 
 def poll_once(
-    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    model: ChatModel,
+    *,
+    api_key: str,
 ) -> None:
     try:
         claim = claim_run(session, base_url, worker_id)
@@ -327,7 +356,7 @@ def poll_once(
 
     log.info("claimed run %s", run["id"])
     try:
-        process_run(session, base_url, worker_id, run, model)
+        process_run(session, base_url, worker_id, run, model, api_key=api_key)
     except RunLostError as error:
         log.warning("%s; abandoning it", error)
     except ModelCallError as error:
@@ -337,10 +366,22 @@ def poll_once(
 
 
 def run_loop(
-    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    model: ChatModel,
+    *,
+    api_key: str,
 ) -> None:
     while True:
-        poll_once(session, base_url, worker_id, model)
+        poll_once(session, base_url, worker_id, model, api_key=api_key)
+
+
+def _api_key_or_none(value: str | None) -> str | None:
+    """Keeps only a valid header value; the key format is the control plane's rule."""
+    if value and all(FIRST_KEY_CHAR <= char <= LAST_KEY_CHAR for char in value):
+        return value
+    return None
 
 
 def main() -> int:
@@ -356,7 +397,14 @@ def main() -> int:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
     base_url = os.environ.get("CONTROL_PLANE_URL", DEFAULT_BASE_URL)
-    session = requests.Session()
+
+    api_key = _api_key_or_none(os.environ.get(API_KEY_ENV))
+    if api_key is None:
+        # Literal on purpose: CodeQL flags clear-text logging when the constant is
+        # interpolated.
+        log.error("AGENT_RUNNER_API_KEY is missing or not a valid header value")
+        return EXIT_AUTH_CONFIG
+    session = new_session(api_key)
 
     try:
         model = llm.build_model(
@@ -373,9 +421,12 @@ def main() -> int:
     )
     try:
         model.check_available()
-        run_loop(session, base_url, args.worker_id, model)
+        run_loop(session, base_url, args.worker_id, model, api_key=api_key)
     except KeyboardInterrupt:
         log.info("worker %s shutting down", args.worker_id)
+    except ControlPlaneAuthError as error:
+        log.error("worker %s stopping: %s", args.worker_id, error)
+        return EXIT_AUTH_CONFIG
     except (ModelUnavailableError, ModelCallError) as error:
         # A ModelCallError gets here only from the startup check.
         log.error(

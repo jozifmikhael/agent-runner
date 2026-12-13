@@ -22,6 +22,8 @@ KIND_STAGE_COMPLETED = "stage_completed"
 MAX_OUTPUT_LENGTH = 100_000
 SURROGATE_PAIR_UNITS = 2
 LAST_BMP_CODE_POINT = 0xFFFF
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
 
 
 class RunLostError(Exception):
@@ -30,6 +32,31 @@ class RunLostError(Exception):
     Not retried, because the run is already finished or held by another worker; retrying
     cannot win it back.
     """
+
+
+class ControlPlaneAuthError(Exception):
+    """Raised on 401 or 403: the control plane refused this worker's API key.
+
+    Not retried, because the key does not change while the worker runs. Carries only the
+    status, never the key or the response body.
+    """
+
+    def __init__(self, worker_id: str, status: int) -> None:
+        super().__init__(
+            f"control plane refused worker {worker_id}'s API key ({status})"
+        )
+        self.status = status
+
+
+class _BearerAuth(requests.auth.AuthBase):
+    """Set through `Session.auth` so a `.netrc` entry cannot replace the header."""
+
+    def __init__(self, api_key: str) -> None:
+        self._header = f"Bearer {api_key}"
+
+    def __call__(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
+        request.headers["Authorization"] = self._header
+        return request
 
 
 class ClaimResult(NamedTuple):
@@ -49,6 +76,17 @@ class Evaluation(NamedTuple):
     passed: bool
     score: float
     reasons: tuple[str, ...]
+
+
+def new_session(api_key: str) -> requests.Session:
+    session = requests.Session()
+    session.auth = _BearerAuth(api_key)
+    return session
+
+
+def _raise_if_refused(response: requests.Response, worker_id: str) -> None:
+    if response.status_code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+        raise ControlPlaneAuthError(worker_id, response.status_code)
 
 
 def truncate_utf16(text: str, limit: int) -> str:
@@ -82,6 +120,7 @@ def claim_run(session: requests.Session, base_url: str, worker_id: str) -> Claim
     )
     if response.status_code == 204:
         return ClaimResult(None, _retry_delay(response, time.monotonic() - started))
+    _raise_if_refused(response, worker_id)
     response.raise_for_status()
     return ClaimResult(response.json(), 0)
 
@@ -144,6 +183,7 @@ def post_event(
         raise RunLostError(
             f"Post run event failed, run {run_id} is not owned by {worker_id}"
         )
+    _raise_if_refused(response, worker_id)
     response.raise_for_status()
 
 
@@ -179,6 +219,7 @@ def complete_run(
         raise RunLostError(
             f"Complete run failed, run {run_id} is not owned by {worker_id}"
         )
+    _raise_if_refused(response, worker_id)
     response.raise_for_status()
 
 
@@ -199,4 +240,5 @@ def send_heartbeat(
         raise RunLostError(
             f"Heartbeat failed, run {run_id} is not owned by {worker_id}"
         )
+    _raise_if_refused(response, worker_id)
     response.raise_for_status()

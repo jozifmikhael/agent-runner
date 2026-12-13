@@ -1,6 +1,7 @@
 import pytest
 import requests
 import responses
+from keys import API_KEY
 
 import control_plane
 import worker
@@ -23,7 +24,7 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
     )
 
     with caplog.at_level("WARNING"):
-        worker.poll_once(session, base_url, worker_id, model)
+        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert "unreachable" in caplog.text
     assert no_sleep == [control_plane.POLL_INTERVAL_SECONDS]
@@ -43,7 +44,7 @@ def test_poll_once_backs_off_on_read_timeout(
         body=requests.ReadTimeout("read timed out"),
     )
 
-    worker.poll_once(session, base_url, worker_id, model)
+    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert no_sleep == [control_plane.POLL_INTERVAL_SECONDS]
 
@@ -63,7 +64,7 @@ def test_poll_once_sleeps_the_retry_after_on_no_work(
         headers={"Retry-After": "3"},
     )
 
-    worker.poll_once(session, base_url, worker_id, model)
+    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert no_sleep == [3]
 
@@ -85,7 +86,7 @@ def test_poll_once_does_not_sleep_after_a_full_long_poll(
         status=204,
     )
 
-    worker.poll_once(session, base_url, worker_id, model)
+    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert no_sleep == []
 
@@ -118,7 +119,7 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     )
 
     with caplog.at_level("WARNING"):
-        worker.poll_once(session, base_url, worker_id, model)
+        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
 
     assert "abandoning" in caplog.text
     # Only the claim and the 409'd event ran; a later completion call would be caught.
@@ -136,4 +137,4 @@ def test_poll_once_propagates_errors_other_than_run_lost(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.poll_once(session, base_url, worker_id, model)
+        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
