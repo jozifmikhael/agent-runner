@@ -83,7 +83,9 @@ Environment (Windows, Git Bash):
   - **Live check** (when *Done when* asks for one): the E2E test that scripts each
     *Done when* item, with its outcome and the exact requests and responses. Where no browser is involved,
     a contract test in `worker/tests/contract`, recorded the same way (see the *Done when* live-check bullet
-    under "Working with coding agents" in `CLAUDE.md`).
+    under "Working with coding agents" in `CLAUDE.md`). If you could not run it here, name the CI job
+    that runs it and quote its log lines once it has run; if the behaviour cannot be seen until a
+    later ticket lands, say which ticket under **Deviations**. Never leave it for a person.
   - **Deviations**: any check run differently from the spec, such as a local run in place of CI.
   - a **Dependencies** table (format in `.claude/rules/dependencies.md`) when the PR adds or upgrades
     any package, plugin, action, or base image.

@@ -50,7 +50,8 @@ that run.
    (`9 of 9 failed`). A test in the group that the break did not fail is left out of that row and
    gets its own row with its own break. Apart from the import-path row, the slice-group rows and the
    mock-routing row, each row covers exactly one test. The break table is complete in the PR body, with no pointers
-   elsewhere.
+   elsewhere. A reviewer blocks on the table only when a new or changed test has no row, or its row's
+   break could not fail it; a slip in a row's format is a nit, fixed without another review round.
    - **Test** is the full method name, never abbreviated or elided with `...`.
    - **Observed failure** is the assertion message or status line copied from the run output
      (`Status expected:<400> but was:<200>`), never a summary such as "failed". A count is allowed

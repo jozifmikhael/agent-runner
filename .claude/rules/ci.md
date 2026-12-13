@@ -29,6 +29,9 @@ paths:
 - **A required job must not pass by skipping.** Tests that skip without a prerequisite (a URL, a
   credential) fail instead when CI sets the matching flag (`CONTRACT_REQUIRED=1`).
 - **A new required job is added to both rulesets** by the orchestrator once it is green on its PR.
+- **A red job on a test the change does not touch is re-run once** before it counts as a failure.
+  Red again, it is a flaky test: it gets its own `fix/` issue and PR, never a fix inside the
+  unrelated PR.
 - Cache dependencies through the setup actions (`cache: gradle`, `cache: pip`, `cache: npm`).
 - Upload test reports with `actions/upload-artifact` under `if: failure()`.
 - Never echo secrets; pass them through `env:` from `secrets.*` only to the step that needs them.

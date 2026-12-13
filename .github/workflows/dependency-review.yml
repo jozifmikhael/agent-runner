@@ -31,3 +31,24 @@ jobs:
           allow-dependencies-licenses: pkg:npm/caniuse-lite
           show-openssf-scorecard: true
           warn-on-openssf-scorecard-level: 5
+
+  # GitHub's dependency graph does not read Gradle builds, so the job above never sees a Java
+  # package. This one resolves them with Gradle and checks each exact version against OSV.
+  java-osv:
+    name: "Dependency Review: Java (OSV)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+      - name: Check resolved Maven packages against OSV
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/osv_maven_check.py control-plane "$BASE_SHA"

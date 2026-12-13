@@ -23,10 +23,14 @@ or a person adds, or upgrades outside Dependabot.
   questions 1–3 below. A spec that needs one it has not vetted is not ready.
 - **Implementer** adds only what the issue names. It runs the checks again for the exact version it
   pins, because the planner's research may be days old, and puts the **Dependencies** table (below)
-  in the PR body. If the issue names nothing and the work seems to need a package, it stops and asks
-  rather than adding one.
+  in the PR body. If the issue names nothing and the work seems to need a package, it stops and
+  reports the package back rather than adding one; the coordinator has it vetted and adds it to the
+  issue, then dispatches again.
 - **Reviewer** re-runs the vulnerability and release checks itself rather than trusting the table.
-  A missing table, or a row that fails a check, is a blocking finding.
+  A missing table, or a row that fails a check, is a blocking finding. A source recorded as
+  unreachable is not a failure: the CI jobs below are the vulnerability gate.
+- **Coordinator** never waits on a person for a dependency. A check that cannot run is recorded as
+  unreachable; a check that fails is answered by *When a check fails*, below.
 
 ## The checks
 
@@ -66,17 +70,41 @@ or a person adds, or upgrades outside Dependabot.
      it gets the same checks.
    - **Exit.** Keep its use behind one small class or module, so swapping it out is a one-file change.
 
-If OSV or deps.dev cannot be reached (the cloud sandbox's proxy may refuse them), use what can be
-reached and name the source in the table:
+If OSV or deps.dev cannot be reached (the cloud sandbox's proxy refuses them, and the GitHub
+advisory endpoint is outside its token's scope), use what can be reached and name the source in the
+table:
 - **Vulnerabilities:** PyPI's JSON API returns OSV data under `vulnerabilities`
-  (`https://pypi.org/pypi/<name>/<v>/json`); `npm audit` against the lockfile; and GitHub's advisory
-  database, which the coordinator searches with the GitHub MCP tools and passes in.
-- **Release date and licence:** the registry, as above.
+  (`https://pypi.org/pypi/<name>/<v>/json`); `npm audit` against the lockfile. For **Maven** there is
+  no reachable source in the sandbox: record `CI (Java OSV)` and let the PR's
+  `Dependency Review: Java (OSV)` job be the check.
+- **Release date:** the registry, as above. For Maven, the `Last-Modified` header of the artifact's
+  POM on Maven Central (`curl -sI https://repo1.maven.org/maven2/<group/as/path>/<artifact>/<v>/<artifact>-<v>.pom`).
+- **Licence:** the registry, or the POM's `<licenses>` for Maven.
 - **Scorecard:** if deps.dev is unreachable, record `n/a (unreachable)`. The CI Dependency Review
   shows it on the PR.
 
-A source that could not be reached is never a reason to stop. CI's Dependency Review runs the
-vulnerability and licence checks against GitHub's advisory database either way.
+A source that could not be reached is never a reason to stop or to label an item `agent:blocked`.
+The CI jobs below run the vulnerability checks on every PR, whatever the sandbox could reach.
+
+## When a check fails
+
+Take the first of these that works, record what was chosen and why in the issue's *Dependencies*
+section, and carry on. None of them waits for a person.
+
+1. **An advisory, or a version under 7 days old:** pin the newest version that passes every check.
+   For a BOM-managed Java package, that is the newest patch the BOM line allows, set with the
+   dependency-management `ext` property or an explicit version with a comment naming the advisory.
+2. **No version passes, or the package fails on maintenance, footprint, cost or install-time code:**
+   use an alternative package that passes, or build our own under the 150-line rule in check 1.
+3. **A licence outside the allowlist:**
+   - A spelling or variant of an allowlisted licence (`Python-2.0.1` for PSF), or a permissive
+     licence on data that is not code (`CC-BY-4.0` browser data): a standards PR adds a
+     single-package exception to `allow-dependencies-licenses` with the reason beside it.
+   - A copyleft or source-available licence (GPL, LGPL, AGPL, SSPL, BUSL, Elastic, Commons
+     Clause): never. Use an alternative, or build our own.
+4. **Nothing above works:** the coordinator asks the `planner` for a decision (see
+   `.claude/agents/coordinator.md`, *Unblock*) on scoping the feature down so it needs no new
+   package, and records it on the issue.
 
 ## Pinning
 
@@ -105,7 +133,13 @@ Every PR that adds or upgrades a dependency outside Dependabot carries this tabl
 ## CI backstop (applies to every PR, Dependabot's included)
 
 - Dependency Review fails on an advisory of any severity and on a licence outside the allowlist,
-  and shows each new package's OpenSSF Scorecard.
+  and shows each new package's OpenSSF Scorecard. It covers npm, PyPI and Actions only: GitHub's
+  dependency graph does not read Gradle builds.
+- `Dependency Review: Java (OSV)` (`.github/scripts/osv_maven_check.py`) resolves every Gradle
+  configuration and the build's plugins, and checks each exact version against OSV. An advisory on a
+  package the PR adds or changes fails the job. One on a package already on the base branch is a
+  warning, and the coordinator opens a `fix/` issue to upgrade it, so an old dependency's new
+  advisory is fixed without stopping unrelated work.
 - Dependency Review enforces `allow-licenses` plus the named single-package exceptions in
   `allow-dependencies-licenses`; an exception is added only by a standards PR with the reason
   recorded next to it.
