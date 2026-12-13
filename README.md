@@ -120,7 +120,8 @@ End-to-end tests (`npm run test:e2e`, Playwright) drive the built app against a 
 Run `npm run build` first and `npx playwright install chromium` once, then start a control plane
 with `./gradlew bootTestRun` in `control-plane/` (a throwaway database; prefer it to `bootRun`, which
 uses the dev database). For a control plane on another port set `CONTROL_PLANE_URL` for both the
-preview proxy and the tests, e.g. `CONTROL_PLANE_URL=http://127.0.0.1:8081 npm run test:e2e`.
+preview proxy and the tests, e.g. `CONTROL_PLANE_URL=http://127.0.0.1:8090 npm run test:e2e`. Two control planes on one
+machine each need their own management port too: add `--management.server.port=<m>`.
 
 The suite needs two keys and fails without them (`E2E_WORKER_ID` defaults to `e2e-worker`). Stop any
 running `npm run preview` first: Playwright reuses it with the environment it started with.
@@ -134,6 +135,21 @@ The API types in `src/api/schema.ts` are generated from `control-plane/openapi.j
 changes, regenerate the OpenAPI file (see "API description") and then run `npm run gen:api` and
 commit both. The package lock must be written by npm 11 (`npx npm@11 install --ignore-scripts`):
 Node 22's bundled npm 10 cannot resolve it, though it installs from the lock fine.
+
+## Operating
+
+Health is served on a separate management port, `127.0.0.1:8081` (`management.server.port`), so the
+API port never serves `/actuator`. The management port is bound to localhost like the API. Two
+instances on one machine need distinct ports: pass `--management.server.port=<m>` to the second.
+
+| URL | Meaning |
+|---|---|
+| `GET /actuator/health/liveness` | `200 {"status":"UP"}` while the process runs. Never checks the database or the listener, so an outage there does not restart the process. |
+| `GET /actuator/health/readiness` | `200 {"status":"UP"}` only when the application is accepting traffic, the database answers and the notification listener holds its `LISTEN` connection; otherwise `503` (`DOWN`, or `OUT_OF_SERVICE` during shutdown). |
+| `GET /actuator/health` | The aggregate status only; no component names, database URL or error text. |
+
+A readiness `DOWN` because of the listener means long-poll claims would wait out their deadline
+instead of being woken; it clears once the listener reconnects.
 
 ## API
 

@@ -43,6 +43,13 @@ class RunNotificationListenerTest {
     }
 
     @Test
+    void isNotListeningBeforeStart() {
+        var listener = runningListener(Duration.ofHours(1));
+
+        assertThat(listener.isListening()).isFalse();
+    }
+
+    @Test
     void aFailedLivenessCheckEndsTheListenLoopSoTheListenerReconnects() throws SQLException {
         var listener = runningListener(Duration.ZERO);
         when(connection.isValid(anyInt())).thenReturn(false);
