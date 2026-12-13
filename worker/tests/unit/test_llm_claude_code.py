@@ -83,6 +83,13 @@ def test_reply_runs_the_isolation_flags_then_model_effort_and_system_prompt(
     ]
 
 
+def test_reply_passes_the_configured_model_id_to_the_cli(tmp_path: Path) -> None:
+    _reply(fake_model(tmp_path, result(), model_id="claude-opus-5-5"))
+
+    argv = records(tmp_path)[0]["argv"]
+    assert argv[argv.index("--model") + 1] == "claude-opus-5-5"
+
+
 def test_a_json_schema_is_appended_compact(tmp_path: Path) -> None:
     _reply(fake_model(tmp_path, result()), schema=SCHEMA)
 
