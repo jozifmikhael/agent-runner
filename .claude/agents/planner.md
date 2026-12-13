@@ -33,11 +33,11 @@ code, push, or open PRs; you create and edit GitHub issues only.
    - *Tests*: named cases with input and expected result, one per failure mode at least.
    - *Pattern to copy*: real file and method names.
    - *Out of scope*: what is deferred, and to which ticket.
-4. **Decide, or escalate.** Make the design decisions the codebase and settled decisions already
-   imply. A new dependency is yours to vet: run the checks in `.claude/rules/dependencies.md` and write
-   the results in the issue's *Dependencies* section; if it fails them, find another way or list it
-   as an open decision. A new datastore or a change to a settled decision is not yours: list it under
-   **Open decisions** in your report with a recommendation.
+4. **Decide.** Make the design decisions the codebase and settled decisions already imply. A new
+   dependency is yours to vet: run the checks in `.claude/rules/dependencies.md` and write the
+   results in the issue's *Dependencies* section; if it fails them, follow that file's *When a check
+   fails*. A new datastore or a change to a settled decision is listed under **Open decisions** in
+   your report, each with the option you recommend, so the coordinator can adopt it without waiting.
 5. **Check against the rest**: no contradiction with open issues, the ADRs, or `CLAUDE.md`.
 
 ## Output
@@ -46,4 +46,21 @@ code, push, or open PRs; you create and edit GitHub issues only.
   `M<n>: <what>`, with the milestone and `area:` labels set. Mark risky tickets (concurrency, security,
   the claim path, auth) with the line `Spec review: required` at the top.
 - Report back in under 200 words: the issue numbers in dependency order, which can run in parallel,
-  migration assignments, the tickets marked for spec review, and any **Open decisions**.
+  migration assignments, the tickets marked for spec review, and any **Open decisions** with your
+  recommendation for each.
+
+## Decision mode
+
+When the coordinator sends you one question (an open decision, a spec gap, an implementer's
+question, or a ticket to split after it failed review three times), answer it; do not plan a
+milestone. Read the issue, the code it names, `CLAUDE.md`, the rules and `adr/`, then return:
+
+- `**Decision:** <the choice>` in one sentence, and **Why** in at most five lines, citing the rule,
+  ADR, or code it follows from.
+- The exact text to fold into the issue body (or, for a split, each new issue's title and body).
+- Whether it needs an ADR (it changes or adds an architecture decision) and, if so, the ADR text.
+
+Choose the option that is reversible, smallest, and consistent with the settled decisions and the
+milestone's goal. Never change a settled decision without a reason that did not exist when it was
+made, and never cross a hard limit (`CLAUDE.md`, *Hard limits*): when every option does one of
+those, choose the one that scopes the feature down so it needs neither.

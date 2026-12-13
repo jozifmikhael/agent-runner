@@ -68,6 +68,11 @@ jobs:
       - name: Format check with Ruff
         run: ruff format --check .
 
+      - name: Lint and format check CI scripts with Ruff
+        run: |
+          ruff check --config pyproject.toml ../.github/scripts
+          ruff format --config pyproject.toml --check ../.github/scripts
+
       - name: Run tests
         run: pytest -q
         env:
