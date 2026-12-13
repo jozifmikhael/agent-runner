@@ -8,9 +8,11 @@ Advisories on entries the change leaves alone are reported as warnings, so a new
 advisory on an old dependency surfaces without blocking unrelated work; the coordinator
 turns each warning into a fix issue.
 
-The parser fails closed: a dependency line it cannot read, a FAILED resolution, or an
-empty result stops the job, because a required check must not pass by skipping
-(.claude/rules/ci.md).
+The parser fails closed, because a required check must not pass by skipping
+(.claude/rules/ci.md). A FAILED resolution or a Gradle error is retried in a new Gradle
+process with --refresh-dependencies, its cause is printed, and it stops the job after
+the last attempt. A dependency line it cannot read, or an empty result, stops the job
+at once.
 
 Usage: osv_maven_check.py <gradle project dir> [<base commit>]
 """
@@ -21,12 +23,21 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_TIMEOUT_SECONDS = 60
 GRADLE_TASKS = ("dependencies", "buildEnvironment")
+# The wait before each retry; one more attempt than there are delays.
+RETRY_DELAYS_SECONDS = (30, 120)
+REFRESH_FLAG = "--refresh-dependencies"
+INSIGHT_TASK = "dependencyInsight"
+# The configuration `buildEnvironment` prints; dependencyInsight cannot read it.
+BUILDSCRIPT_CONFIGURATION = "classpath"
+MODULE_NAME = re.compile(r"^[\w.-]+:[\w.-]+$")
 # A configuration header: "runtimeClasspath - Runtime classpath of ...", or
 # "classpath" alone.
 CONFIGURATION_HEADER = re.compile(r"^(?P<name>[A-Za-z][\w.-]*)(?: - .*)?$")
@@ -41,10 +52,21 @@ PROJECT_PREFIXES = ("project ", "root project ")
 
 Package = tuple[str, str]
 Entry = tuple[str, str, str]
+GradleRun = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+Sleep = Callable[[float], None]
 
 
 class UnreadableTreeError(Exception):
     """Gradle printed a dependency line this script cannot read as a package."""
+
+
+class UnresolvedDependencyError(UnreadableTreeError):
+    """Gradle printed FAILED for a dependency in a configuration."""
+
+    def __init__(self, configuration: str, module: str, line: str) -> None:
+        super().__init__(f"unresolved dependency in {configuration}: {line}")
+        self.configuration = configuration
+        self.module = module
 
 
 def parse_coordinates(text: str, line: str) -> Package:
@@ -66,6 +88,14 @@ def parse_dependency(text: str, line: str) -> Package:
     return f"{name_parts[0]}:{name_parts[1]}", resolved
 
 
+def failed_line_error(configuration: str, text: str, line: str) -> UnreadableTreeError:
+    requested = text.removesuffix(FAILED_MARKER).split(RESOLVES_TO, 1)[0]
+    module = ":".join(requested.split(":")[:2])
+    if not configuration or not MODULE_NAME.match(module):
+        return UnreadableTreeError(line)
+    return UnresolvedDependencyError(configuration, module, line)
+
+
 def parse_dependency_tree(output: str) -> set[Entry]:
     entries: set[Entry] = set()
     configuration = ""
@@ -81,7 +111,7 @@ def parse_dependency_tree(output: str) -> set[Entry]:
         if text.startswith(PROJECT_PREFIXES) or text.endswith(SKIPPED_MARKERS):
             continue
         if text.endswith(FAILED_MARKER):
-            raise UnreadableTreeError(f"unresolved dependency: {line}")
+            raise failed_line_error(configuration, text, line)
         text = text.removesuffix(REPEAT_MARKER)
         name, version = parse_dependency(text, line)
         entries.add((configuration, name, version))
@@ -90,28 +120,87 @@ def parse_dependency_tree(output: str) -> set[Entry]:
     return entries
 
 
-def resolve_entries(project_dir: Path) -> set[Entry]:
+def gradle_runner(project_dir: Path) -> GradleRun:
     gradlew = project_dir.resolve() / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    result = subprocess.run(
-        [str(gradlew), "-q", "--no-daemon", *GRADLE_TASKS],
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
+
+    def run_gradle(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(gradlew), "-q", "--no-daemon", *args],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+        )
+
+    return run_gradle
+
+
+def print_resolution_cause(
+    run_gradle: GradleRun, error: UnresolvedDependencyError
+) -> None:
+    if error.configuration == BUILDSCRIPT_CONFIGURATION:
+        print(
+            "dependencyInsight cannot read the buildscript classpath; "
+            "Gradle's stderr above has the cause",
+            file=sys.stderr,
+        )
+        return
+    insight = run_gradle(
+        (
+            INSIGHT_TASK,
+            "--configuration",
+            error.configuration,
+            "--dependency",
+            error.module,
+        )
     )
-    if result.returncode != 0:
-        print(result.stderr, file=sys.stderr)
-        result.check_returncode()
-    return parse_dependency_tree(result.stdout)
+    print(
+        f"Cause of the unresolved {error.module} in {error.configuration} "
+        f"({INSIGHT_TASK}, exit {insight.returncode}):",
+        file=sys.stderr,
+    )
+    print(insight.stdout, file=sys.stderr)
+    print(insight.stderr, file=sys.stderr)
 
 
-def resolve_entries_at(commit: str, project: str) -> set[Entry]:
+def resolve_entries(run_gradle: GradleRun, sleep: Sleep) -> set[Entry]:
+    total = 1 + len(RETRY_DELAYS_SECONDS)
+    for attempt in range(1, total + 1):
+        tasks = GRADLE_TASKS if attempt == 1 else (*GRADLE_TASKS, REFRESH_FLAG)
+        result = run_gradle(tasks)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
+        failure: UnresolvedDependencyError | None = None
+        if result.returncode != 0:
+            reason = f"gradle exited {result.returncode}"
+        else:
+            try:
+                return parse_dependency_tree(result.stdout)
+            except UnresolvedDependencyError as error:
+                failure = error
+                reason = str(error)
+                print_resolution_cause(run_gradle, error)
+        if attempt == total:
+            print(f"::error::Gradle resolution failed after {total} attempts: {reason}")
+            if failure is not None:
+                raise failure
+            result.check_returncode()
+        delay = RETRY_DELAYS_SECONDS[attempt - 1]
+        print(
+            f"::warning::Gradle resolution attempt {attempt} of {total} failed: "
+            f"{reason}; retrying in {delay}s with {REFRESH_FLAG}"
+        )
+        sleep(delay)
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
+def resolve_entries_at(commit: str, project: str, sleep: Sleep) -> set[Entry]:
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch) / "base"
         subprocess.run(
             ["git", "worktree", "add", "--detach", str(tree), commit], check=True
         )
         try:
-            return resolve_entries(tree / project)
+            return resolve_entries(gradle_runner(tree / project), sleep)
         finally:
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(tree)], check=True
@@ -138,8 +227,10 @@ def advisories(packages: list[Package]) -> dict[Package, list[str]]:
 
 
 def main(project: str, base_commit: str | None) -> int:
-    head = resolve_entries(Path(project))
-    base = resolve_entries_at(base_commit, project) if base_commit else set()
+    head = resolve_entries(gradle_runner(Path(project)), time.sleep)
+    base = (
+        resolve_entries_at(base_commit, project, time.sleep) if base_commit else set()
+    )
     changed = head - base
     packages = sorted({(name, version) for _, name, version in head})
     print(
