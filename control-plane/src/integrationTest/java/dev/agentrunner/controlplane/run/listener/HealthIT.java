@@ -2,20 +2,20 @@ package dev.agentrunner.controlplane.run.listener;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 
@@ -28,7 +28,8 @@ class HealthIT {
     private static final Duration LISTEN_WAIT = Duration.ofSeconds(10);
     private static final Duration RECONNECT_WAIT = Duration.ofSeconds(15);
 
-    private final HttpClient http = HttpClient.newHttpClient();
+    private static final String UP_BODY = "{\"status\":\"UP\"}";
+    private static final String DOWN_BODY = "{\"status\":\"DOWN\"}";
 
     @LocalManagementPort
     private int managementPort;
@@ -42,26 +43,29 @@ class HealthIT {
     @Autowired
     private JdbcClient jdbcClient;
 
+    @Autowired
+    private JdbcConnectionDetails connectionDetails;
+
     @Test
-    void readinessIsUpOnceTheListenerIsListening() throws Exception {
+    void readinessIsUpOnceTheListenerIsListening() {
         awaitListening();
 
         var response = get(managementPort, READINESS);
 
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).isEqualTo("{\"status\":\"UP\"}");
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(UP_BODY);
     }
 
     @Test
-    void readinessIsDownWhileTheListenerIsStoppedAndUpAfterRestart() throws Exception {
+    void readinessIsDownWhileTheListenerIsStoppedAndUpAfterRestart() {
         awaitListening();
         try {
             listener.stop();
 
             var down = get(managementPort, READINESS);
 
-            assertThat(down.statusCode()).isEqualTo(503);
-            assertThat(down.body()).isEqualTo("{\"status\":\"DOWN\"}");
+            assertThat(down.status()).isEqualTo(503);
+            assertThat(down.body()).isEqualTo(DOWN_BODY);
         } finally {
             listener.start();
         }
@@ -70,15 +74,15 @@ class HealthIT {
     }
 
     @Test
-    void livenessStaysUpWhileTheListenerIsStopped() throws Exception {
+    void livenessStaysUpWhileTheListenerIsStopped() {
         awaitListening();
         try {
             listener.stop();
 
             var response = get(managementPort, LIVENESS);
 
-            assertThat(response.statusCode()).isEqualTo(200);
-            assertThat(response.body()).isEqualTo("{\"status\":\"UP\"}");
+            assertThat(response.status()).isEqualTo(200);
+            assertThat(response.body()).isEqualTo(UP_BODY);
         } finally {
             listener.start();
         }
@@ -86,35 +90,46 @@ class HealthIT {
     }
 
     @Test
-    void readinessRecoversAfterTheListenerBackendIsTerminated() {
+    void readinessIsDownWhileTheListenerCannotReconnectAndUpOnceItCan() throws SQLException {
         awaitListening();
+        var database = jdbcClient.sql("SELECT current_database()").query(String.class).single();
+        try {
+            setAllowConnections(database, false);
+            var terminated = jdbcClient.sql("SELECT pg_terminate_backend(pid) "
+                    + "FROM pg_stat_activity WHERE application_name = :name")
+                    .param("name", listener.applicationName())
+                    .query(Boolean.class)
+                    .list();
+            assertThat(terminated).containsExactly(true);
 
-        jdbcClient.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                + "WHERE application_name = :name")
-                .param("name", listener.applicationName())
-                .query(Boolean.class)
-                .list();
+            Awaitility.await().atMost(RECONNECT_WAIT).until(() -> {
+                var down = get(managementPort, READINESS);
+                return down.status() == 503 && DOWN_BODY.equals(down.body());
+            });
+        } finally {
+            setAllowConnections(database, true);
+        }
 
         awaitReadiness(RECONNECT_WAIT);
     }
 
     @Test
-    void healthBodyHasNoComponentDetails() throws Exception {
+    void healthBodyHasNoComponentDetails() {
         awaitListening();
 
         var response = get(managementPort, "/actuator/health");
 
         // Boot always lists the group names; they are fixed strings, not component names.
-        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.status()).isEqualTo(200);
         assertThat(response.body())
                 .isEqualTo("{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}");
     }
 
     @Test
-    void actuatorIsNotServedOnTheApiPort() throws Exception {
+    void actuatorIsNotServedOnTheApiPort() {
         var response = get(serverPort, "/actuator/health");
 
-        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.status()).isEqualTo(404);
     }
 
     private void awaitListening() {
@@ -122,13 +137,40 @@ class HealthIT {
     }
 
     private void awaitReadiness(final Duration atMost) {
-        Awaitility.await().atMost(atMost).until(() -> get(managementPort, READINESS)
-                .statusCode() == 200);
+        Awaitility.await().atMost(atMost).until(() -> isReadinessUp());
     }
 
-    private HttpResponse<String> get(final int port, final String path) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build();
+    // Postgres refuses to disallow connections for the database the session is connected to, so
+    // this connects to the maintenance database. The name comes from current_database(), not input.
+    private void setAllowConnections(final String database, final boolean allowed)
+            throws SQLException {
+        var maintenanceUrl = connectionDetails.getJdbcUrl().replace("/" + database, "/postgres");
+        try (var connection = DriverManager.getConnection(maintenanceUrl,
+                connectionDetails.getUsername(), connectionDetails.getPassword());
+                var statement = connection.createStatement()) {
+            statement.execute("ALTER DATABASE " + database + " WITH ALLOW_CONNECTIONS " + allowed);
+        }
+    }
 
-        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    private boolean isReadinessUp() {
+        var response = get(managementPort, READINESS);
+
+        return response.status() == 200 && UP_BODY.equals(response.body());
+    }
+
+    private Response get(final int port, final String path) {
+        var result = RestTestClient.bindToServer()
+                .baseUrl("http://127.0.0.1:" + port)
+                .build()
+                .get()
+                .uri(path)
+                .exchange()
+                .expectBody(String.class)
+                .returnResult();
+
+        return new Response(result.getStatus().value(), result.getResponseBody());
+    }
+
+    private record Response(int status, String body) {
     }
 }
