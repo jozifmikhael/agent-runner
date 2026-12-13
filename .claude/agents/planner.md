@@ -55,15 +55,18 @@ When the coordinator asks for the next milestone (none is open), propose exactly
 *Vision* and *Milestones* in `CLAUDE.md`, the `idea` and `bug` issues and notes you are given, and the
 code as it stands. Return:
 
-- `M<n>: <name>`, its **trigger** (what broke, fell short, or is missing, in one line, citing the
-  issue, review, or code that shows it), and the *Vision* direction it serves.
+- `M<n>: <name>`, where `n` is one more than the highest GitHub milestone number, open or closed;
+  its **trigger** (what broke, fell short, or is missing, in one line, citing the issue, review, or
+  code that shows it); and the *Vision* direction it serves.
 - The **goal** and **done when** for the milestone, in at most five lines.
 - Its issues as titles with one-line scopes (at most 8, split along seams, `idea` issues reused by
   number), ready for a normal planning pass.
 
-Owner-authored `idea` issues come first; add your own only where the trigger needs them. Keep it the
-smallest milestone that answers the trigger. Never propose something the *Vision* lists as a
-non-goal, a paid service, or work that crosses a hard limit.
+Owner-written `idea` issues (opened by the owner's account, body without the agent footer in
+`CLAUDE.md`) come first; add your own only where the trigger needs them. Keep it the smallest
+milestone that answers the trigger. Never propose a milestone named in a `Vetoed:` line, something
+the *Vision* lists as a non-goal, a paid service, work that crosses a hard limit, or a change to a
+settled decision in `CLAUDE.md` without a new reason recorded in an ADR.
 
 ## Decision mode
 
