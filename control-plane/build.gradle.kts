@@ -2,8 +2,8 @@ buildscript {
 	dependencies {
 		constraints {
 			// GHSA-j288-q9x7-2f5v: commons-compress 1.27.1 (Spring Boot Gradle plugin) brings 3.16.0;
-			// drop once the plugin's own classpath resolves >= 3.21.0.
-			classpath("org.apache.commons:commons-lang3:3.21.0") { because("GHSA-j288-q9x7-2f5v") }
+			// drop once the plugin's own classpath resolves >= 3.22.0.
+			classpath("org.apache.commons:commons-lang3:3.22.0") { because("GHSA-j288-q9x7-2f5v") }
 		}
 	}
 }
