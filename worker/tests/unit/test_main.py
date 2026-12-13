@@ -1,7 +1,9 @@
 import sys
+from pathlib import Path
 
 import pytest
 import responses
+from claude_fake import LOGGED_IN, fake_model
 from keys import API_KEY
 from scripted import ScriptedModel
 
@@ -33,7 +35,7 @@ def test_main_exits_3_before_claiming_when_the_backend_is_unset_or_invalid(
     exit_code = _run_main(monkeypatch, AGENT_LLM=backend)
 
     assert exit_code == worker.EXIT_MODEL_CONFIG == 3
-    assert "anthropic or fake" in caplog.text
+    assert "AGENT_LLM must be set to anthropic, claude-code or fake" in caplog.text
     assert len(responses.calls) == 0
 
 
@@ -115,6 +117,38 @@ def test_main_exits_3_before_claiming_when_fake_eval_is_invalid(
 
     assert exit_code == worker.EXIT_MODEL_CONFIG
     assert "AGENT_FAKE_EVAL must be pass or fail" in caplog.text
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_main_exits_3_before_claiming_when_claude_is_not_on_path(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    exit_code = _run_main(monkeypatch, AGENT_LLM="claude-code", PATH=str(tmp_path))
+
+    assert exit_code == worker.EXIT_MODEL_CONFIG
+    assert "claude-code needs the claude executable on PATH" in caplog.text
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_main_exits_3_without_claiming_when_claude_code_is_not_logged_in(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    model = fake_model(tmp_path, LOGGED_IN | {"loggedIn": False}, exit_code=1)
+    monkeypatch.setattr(llm, "build_model", lambda *_: model)
+
+    exit_code = _run_main(monkeypatch, AGENT_LLM="claude-code")
+
+    assert exit_code == worker.EXIT_MODEL_CONFIG
+    assert (
+        "worker worker-1 stopping: ModelUnavailableError (ClaudeCodeNotLoggedInError)"
+        in caplog.text
+    )
     assert len(responses.calls) == 0
 
 
