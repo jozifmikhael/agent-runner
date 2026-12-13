@@ -98,7 +98,8 @@ and comment `held-by: coordinator <UTC time>`; remove both when done. An action 
 (step 8) is protected by the run lock alone; each of its parts can be seen on GitHub, so the next run
 finishes whatever a stopped run left undone (step 8, first trigger). Every step's trigger is false
 once its action has finished; where an action could leave it true, the step names the label,
-closure, or record that ends it.
+closure, or record that ends it. That record must outlive the trigger: a label, a closure, a
+milestone description, or a `Vetoed:` line, never an *Owner inbox* line, which is pruned.
 
 **Stop conditions**: check them before each new action. Stop when any holds:
 
@@ -174,19 +175,21 @@ pick up.
    standards issue nor a `decision` issue (a draft or an `idea` issue) -> dispatch the `planner` for
    that milestone; label the issues it confirms `agent:ready`. Its *Open decisions*
    are answered at once (section 3, *decision*), not left for the owner. When it returns, every issue
-   the trigger matched is either labelled `agent:ready` or closed with a comment naming the issues
-   that replace it (or the planner's reason); none is left unlabelled.
+   the trigger matched or the planner created is either labelled `agent:ready` or closed with a
+   comment naming the issues that replace it (or the planner's reason); none is left unlabelled.
 8. **Propose** the next milestone. Its parts are checked in this order, so a run that stopped
    part-way is finished by the next one:
-   - **Resume:** an open milestone created by step 8 (its description has an `Issues:` list) that is
-     missing any issue on that list, has no *Owner inbox* line, or is neither in `CLAUDE.md`
-     *Milestones* nor added by an open PR -> finish its missing parts 2, 3 and 4 below, and nothing
-     else in this action.
-   - **Veto:** an **open** step-8 standards PR (one that adds a milestone to `CLAUDE.md`,
-     *Milestones*) has an owner comment (section 1, *Owner comments*) whose first line starts with
-     `Owner: veto` -> close the PR and the milestone, remove the milestone from its
-     issues, close the draft issues the planner wrote for it (the owner's `idea` issues stay open),
-     and add `Vetoed: <milestone name> — <owner's reason>` to the #64 body.
+   - **Resume:** an open milestone created by step 8 (its description has an `Issues:` list) whose
+     list still has an entry that is a title rather than a `#<number>`, or that has no `Announced:`
+     line, or that is neither in `CLAUDE.md` *Milestones* nor added by an open PR -> finish its
+     missing parts 2, 3 and 4 below, and nothing else in this action.
+   - **Veto:** a step-8 standards PR (one that adds a milestone to `CLAUDE.md`, *Milestones*), open
+     or merged, whose milestone is still open, has an owner comment (section 1, *Owner comments*)
+     whose first line starts with `Owner: veto` -> close the milestone, remove it from its issues,
+     close the draft issues the planner wrote for it (the owner's `idea` issues stay open), and add
+     `Vetoed: <milestone name> — <owner's reason>` to the #64 body. Close the PR if it is open; if it
+     has merged, dispatch a `chore` agent for a standards PR that removes the milestone from
+     *Milestones*. Closing the milestone ends this trigger.
    - **Propose:** no milestone is open, and the *Owner inbox* has no `no milestone proposed` line
      newer than the latest open or edit of an owner-written (no agent footer) `idea` or `bug`
      issue ->
@@ -197,18 +200,21 @@ pick up.
      1. create the GitHub milestone `M<n>: <name>` with the trigger, the goal, and an `Issues:` list
         in its description: every issue the proposal names (a reused issue's number, or a title and
         one-line scope), so a stopped run can be finished from GitHub alone;
-     2. create every issue on that list that is not in the milestone yet: move in the `idea` issues
-        it reuses, and file each of its own as a draft issue labelled `idea` from its title and
-        scope, with the agent footer;
+     2. for each entry on that list that is still a title, file a draft issue labelled `idea` in the
+        milestone from its title and scope, with the agent footer, and at once replace the entry
+        with `#<number>`; move in the `idea` issues it reuses. An entry counts as done once it is a
+        number, whatever the issue's title or state later;
      3. unless `CLAUDE.md` lists the milestone or an open PR adds it, dispatch a `chore` agent for the
         standards PR that adds it to *Milestones*, with its trigger;
      4. add an *Owner inbox* line naming the milestone and its trigger, linking that PR, and saying
-        "to veto, comment `Owner: veto <reason>` on the PR"; rewrite *Current focus*;
+        "to veto, comment `Owner: veto <reason>` on the PR"; rewrite *Current focus*; then append
+        `Announced: <date>` to the milestone description;
      5. carry on: the next board read plans it (step 7).
    One milestone at a time: never propose while any milestone is open. A proposal that names no
    trigger, serves no *Vision* direction, is vetoed in the #64 body, or crosses a hard limit or a
    settled decision is rejected; ask the planner once more. A second rejection adds the *Owner inbox*
-   line `<date> — no milestone proposed: <reason>`, and the run goes on to step 9.
+   line `<date> — no milestone proposed: <reason>`, and the run goes on to step 9. That line is
+   pruned after 14 days like any other, so an unchanged board is tried again at most every 14 days.
 9. **Nothing to do** -> end the run. The `Run ended` comment lists each open issue and PR in the
    current and next milestone with the reason it is not actionable: a hold, an open `Depends on`
    (name the blocker), `owner:hold`, or `agent:parked` (section 3, last rung). Anything else is actionable,
