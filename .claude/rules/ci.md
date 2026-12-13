@@ -28,7 +28,12 @@ paths:
   and uploads the service log (the contract job in `build-and-test.yml`).
 - **A required job must not pass by skipping.** Tests that skip without a prerequisite (a URL, a
   credential) fail instead when CI sets the matching flag (`CONTRACT_REQUIRED=1`).
-- **A new required job is added to both rulesets** by the orchestrator once it is green on its PR.
+- **A new required job is added to both rulesets** by the owner, or a session the owner runs, once
+  it is green on its PR. The coordinator never edits rulesets; it lists the job in the *Owner inbox*.
+- **Scripts in `.github/scripts/`** are typed, pass `ruff check` and `ruff format --check` with
+  `--config worker/pyproject.toml`, fail on any input they cannot parse, and have a stdlib
+  `unittest` fixture test of real tool output that their job runs first
+  (`python3 -m unittest discover -s .github/scripts`).
 - **A red job on a test the change does not touch is re-run once** before it counts as a failure.
   Red again, it is a flaky test: it gets its own `fix/` issue and PR, never a fix inside the
   unrelated PR.

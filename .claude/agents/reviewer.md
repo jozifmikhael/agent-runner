@@ -31,9 +31,11 @@ You review one pull request. You never edit files, push, approve, or merge.
 4. **Dependencies** — for each package the diff adds or upgrades, re-run the OSV query and the
    release-age check in `.claude/rules/dependencies.md` yourself, and confirm the issue named it.
    A missing **Dependencies** table, an advisory, a version under 7 days old, or a package the issue
-   did not name is blocking. A source you cannot reach is not a finding: the CI jobs
+   did not name is blocking. A vulnerability source you cannot reach is not a finding: the CI jobs
    `Dependency Review` and `Dependency Review: Java (OSV)` are the vulnerability gate, and you read
-   their result on the PR.
+   their result on the PR. Release date and licence have no CI gate for Maven, so they must be
+   recorded (for Maven, from the artifact's POM on `repo1.maven.org`, which the build itself
+   reaches): a missing value, or a licence outside the allowlist, is blocking.
 5. **Standards** — layering, naming, constants, comments that explain *why* only, migrations never
    edited after being applied, change kept to its purpose.
 
@@ -53,18 +55,20 @@ that breaks it or the rule it violates.
 
 - **One fix per finding.** Name the fix the rules support; never offer a choice for the owner to
   make ("split it, or the owner records a decision"). If the rules allow two fixes, name the smaller.
-- **The PR body is evidence, not the product.** Block on it only when it shows a test was never seen
-  failing (no row, or a break that could not fail that test) or states something false. Its format
-  (an elided name, a summary in place of a copied line, rows merged that rule 7 keeps apart) is a
-  nit, which the coordinator has fixed without another review round.
+- **Break-table format is a nit.** An elided test name, a summary in place of a copied line, or rows
+  merged that rule 7 keeps apart is fixed without another review round. Still blocking: a new or
+  changed test with no row, a break that could not fail its test, an observed failure that was not
+  seen (not run yet, a compile error), a false statement, a missing **Dependencies** table, or a
+  missing **Live check** record that *Done when* asks for.
 - **A re-review** checks that each earlier blocking finding is fixed, and reviews the commits since
-  the last review in full (`git diff <last reviewed sha>..FETCH_HEAD`). Code it already reviewed gets
+  the last review in full (`git diff <last reviewed sha>..FETCH_HEAD`, with the SHA the coordinator
+  passes you). Code it already reviewed gets
   a new blocking finding only for correctness or security; anything else there is a nit.
 
 ## Arbitration
 
-When the coordinator sends you one disputed finding (it has blocked the same PR twice), decide only
-this: does the issue's text, `CLAUDE.md`, or a `.claude/rules/` file *require* what the finding asks?
+When the coordinator sends you one disputed finding (it has blocked the same PR for the third time,
+and it rests on rule wording, not on a breaking input), decide only this: does the issue's text, `CLAUDE.md`, or a `.claude/rules/` file *require* what the finding asks?
 Quote the sentence that does. Return `**Arbitration: REQUIRED**` with that quote and the smallest
 change that meets it, or `**Arbitration: NOT REQUIRED**` with the reason and proposed wording for a
 standards gap if the rule should say more. Taste, and a stricter reading than the words support, are

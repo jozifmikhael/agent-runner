@@ -62,5 +62,5 @@ milestone. Read the issue, the code it names, `CLAUDE.md`, the rules and `adr/`,
 
 Choose the option that is reversible, smallest, and consistent with the settled decisions and the
 milestone's goal. Never change a settled decision without a reason that did not exist when it was
-made, and never cross a hard limit (spending, keys, settings, rulesets): when every option does one of
+made, and never cross a hard limit (`CLAUDE.md`, *Hard limits*): when every option does one of
 those, choose the one that scopes the feature down so it needs neither.
