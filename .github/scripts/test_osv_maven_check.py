@@ -7,6 +7,7 @@ import contextlib
 import io
 import subprocess
 import unittest
+from collections.abc import Sequence
 
 from osv_maven_check import (
     UnreadableTreeError,
@@ -166,7 +167,7 @@ class ScriptedGradle:
         self.responses = list(responses)
         self.calls: list[tuple[str, ...]] = []
 
-    def __call__(self, args: "tuple[str, ...]") -> subprocess.CompletedProcess[str]:
+    def __call__(self, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(args))
         return self.responses.pop(0)
 
