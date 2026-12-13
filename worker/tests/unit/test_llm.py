@@ -1,4 +1,5 @@
 import json
+import shutil
 from types import SimpleNamespace
 from typing import Any
 
@@ -7,7 +8,13 @@ import httpx2
 import pytest
 
 import llm
-from llm import AnthropicModel, FakeModel, ModelCallError, ModelUnavailableError
+from llm import (
+    AnthropicModel,
+    ClaudeCodeModel,
+    FakeModel,
+    ModelCallError,
+    ModelUnavailableError,
+)
 
 REQUEST = httpx2.Request("POST", "http://api.test/v1/messages")
 
@@ -298,9 +305,14 @@ def test_fake_verify_passes() -> None:
 
 
 def test_build_model_requires_an_explicit_backend() -> None:
-    for backend in (None, "", "openai", "FAKE"):
-        with pytest.raises(llm.ModelConfigError, match="anthropic or fake"):
+    for backend in (None, "", "openai", "FAKE", "Claude-Code", "claude_code"):
+        with pytest.raises(llm.ModelConfigError) as error:
             llm.build_model(backend, None, None)
+
+        assert (
+            str(error.value)
+            == "AGENT_LLM must be set to anthropic, claude-code or fake"
+        )
 
 
 def test_build_model_returns_the_fake_without_any_credential() -> None:
@@ -362,3 +374,115 @@ def test_build_model_ignores_fake_eval_for_anthropic(
     model = llm.build_model("anthropic", None, "garbage")
 
     assert isinstance(model, AnthropicModel)
+
+
+MODEL_ERROR = (
+    "AGENT_MODEL for claude-code must be opus, sonnet, haiku or a claude-opus-, "
+    "claude-sonnet- or claude-haiku- model id"
+)
+
+
+def _claude_on_path(monkeypatch: pytest.MonkeyPatch, path: str | None) -> None:
+    monkeypatch.setattr(shutil, "which", lambda _: path)
+
+
+def test_build_model_builds_claude_code_with_the_resolved_executable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/opt/bin/{name}")
+
+    model = llm.build_model("claude-code", None, None)
+
+    assert isinstance(model, ClaudeCodeModel)
+    assert model.command == ("/opt/bin/claude",)
+    assert model.name == "claude-code model sonnet"
+
+
+@pytest.mark.parametrize("model_id", [None, ""], ids=repr)
+def test_build_model_defaults_claude_code_to_sonnet(
+    monkeypatch: pytest.MonkeyPatch, model_id: str | None
+) -> None:
+    _claude_on_path(monkeypatch, "/opt/bin/claude")
+
+    model = llm.build_model("claude-code", model_id, None)
+
+    assert model.name == "claude-code model sonnet"
+
+
+@pytest.mark.parametrize(
+    "model_id", ["opus", "haiku", "claude-sonnet-5-5", "claude-opus-5-5"]
+)
+def test_build_model_accepts_claude_code_model_ids(
+    monkeypatch: pytest.MonkeyPatch, model_id: str
+) -> None:
+    _claude_on_path(monkeypatch, "/opt/bin/claude")
+
+    model = llm.build_model("claude-code", model_id, None)
+
+    assert model.name == f"claude-code model {model_id}"
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "-p",
+        "--dangerously-skip-permissions",
+        "fable",
+        "claude-fable-5-1",
+        "opus[1m]",
+        "claude-sonnet-5-5[1m]",
+        "Sonnet",
+        "sonnet ",
+        "gpt-5",
+    ],
+    ids=repr,
+)
+def test_build_model_rejects_unsafe_or_credit_billed_models(
+    monkeypatch: pytest.MonkeyPatch, model_id: str
+) -> None:
+    def fail(_: str) -> None:
+        pytest.fail("the executable was looked up before the model was validated")
+
+    monkeypatch.setattr(shutil, "which", fail)
+
+    with pytest.raises(llm.ModelConfigError) as error:
+        llm.build_model("claude-code", model_id, None)
+
+    assert str(error.value) == MODEL_ERROR
+
+
+def test_build_model_rejects_a_missing_claude_executable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _claude_on_path(monkeypatch, None)
+
+    with pytest.raises(llm.ModelConfigError) as error:
+        llm.build_model("claude-code", None, None)
+
+    assert str(error.value) == "claude-code needs the claude executable on PATH"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["C:/npm/claude.cmd", "C:/npm/CLAUDE.CMD", "C:/x/claude.bat", "C:/x/claude.ps1"],
+)
+def test_build_model_rejects_a_shim(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    _claude_on_path(monkeypatch, path)
+
+    with pytest.raises(llm.ModelConfigError) as error:
+        llm.build_model("claude-code", None, None)
+
+    assert str(error.value) == (
+        "claude resolves to a .cmd, .bat or .ps1 shim; "
+        "install the native build with: claude install"
+    )
+
+
+def test_build_model_ignores_fake_eval_for_claude_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _claude_on_path(monkeypatch, "/opt/bin/claude")
+
+    model = llm.build_model("claude-code", None, "garbage")
+
+    assert isinstance(model, ClaudeCodeModel)
