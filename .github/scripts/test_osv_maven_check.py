@@ -141,6 +141,11 @@ class ParseDependencyTreeTest(unittest.TestCase):
             parse_dependency_tree(tree_with("+--- lib FAILED"))
         self.assertNotIsInstance(caught.exception, UnresolvedDependencyError)
 
+    def test_failed_line_before_any_configuration_raises_plain_error(self) -> None:
+        with self.assertRaises(UnreadableTreeError) as caught:
+            parse_dependency_tree("+--- com.example:lib:1.0 FAILED\n")
+        self.assertNotIsInstance(caught.exception, UnresolvedDependencyError)
+
     def test_unreadable_line_raises(self) -> None:
         with self.assertRaisesRegex(UnreadableTreeError, "com.example:lib:1.0 extra"):
             parse_dependency_tree(tree_with("+--- com.example:lib:1.0 extra"))
