@@ -11,7 +11,8 @@ public class CorsConfig implements WebMvcConfigurer {
 
     private static final String CLIENT_API_PATTERN = "/api/v1/runs/**";
     private static final String[] ALLOWED_METHODS = { "GET", "POST" };
-    private static final String[] ALLOWED_HEADERS = { "Content-Type", "Idempotency-Key" };
+    private static final String[] ALLOWED_HEADERS = { "Content-Type", "Idempotency-Key",
+            "Authorization" };
     private static final String[] EXPOSED_HEADERS = { "Location", "Retry-After" };
 
     private final CorsProperties corsProperties;

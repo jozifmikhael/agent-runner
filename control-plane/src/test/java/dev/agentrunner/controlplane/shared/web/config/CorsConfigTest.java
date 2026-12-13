@@ -5,17 +5,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+import dev.agentrunner.controlplane.auth.ApiKeyRegistry;
+import dev.agentrunner.controlplane.auth.SecurityConfig;
 import dev.agentrunner.controlplane.run.controller.RunController;
 import dev.agentrunner.controlplane.run.controller.WorkerController;
 import dev.agentrunner.controlplane.run.service.RunService;
+import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
 
+// Preflights now pass through the security chain, so the chain is part of what is under test.
 @WebMvcTest({ RunController.class, WorkerController.class })
+@Import({ SecurityConfig.class, ApiKeyRegistry.class, ProblemDetailsWriter.class })
 @TestPropertySource(properties = "agent-runner.cors.allowed-origins=http://localhost:5173")
 class CorsConfigTest {
 
@@ -47,6 +53,27 @@ class CorsConfigTest {
         assertThat(result).hasStatusOk();
         assertThat(result.getResponse().getHeader("Access-Control-Allow-Headers"))
                 .containsIgnoringCase("Idempotency-Key");
+    }
+
+    @Test
+    void preflightAllowsTheAuthorizationHeader() {
+        var result = mvc.options()
+                .uri("/api/v1/runs")
+                .header("Origin", ALLOWED_ORIGIN)
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "Authorization")
+                .exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result.getResponse().getHeader("Access-Control-Allow-Headers"))
+                .containsIgnoringCase("Authorization");
+    }
+
+    @Test
+    void preflightNeedsNoKey() {
+        assertThat(preflight("/api/v1/runs", ALLOWED_ORIGIN, "POST"))
+                .hasStatusOk()
+                .hasHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
     }
 
     @Test

@@ -18,6 +18,7 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
@@ -40,6 +41,7 @@ import dev.agentrunner.controlplane.run.service.RunStreamBroadcaster;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 import dev.agentrunner.controlplane.support.SseTestClient;
 import dev.agentrunner.controlplane.support.SseTestClient.Message;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -133,6 +135,7 @@ class RunStreamIT {
                 new StageUsageRequest("test-model", 1, 2, 3, 4));
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(event)
                 .exchange()
                 .expectStatus().isCreated();
@@ -169,6 +172,7 @@ class RunStreamIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         new EvaluationRequest(false, 0.2, List.of())))
                 .exchange()
@@ -185,6 +189,7 @@ class RunStreamIT {
         claim();
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         new EvaluationRequest(false, 0.2, List.of())))
                 .exchange()
@@ -193,6 +198,7 @@ class RunStreamIT {
 
         restTestClient.post()
                 .uri("/api/v1/runs/{runId}/decision", created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(Decision.APPROVED, "alice", null))
                 .exchange()
                 .expectStatus().isOk();
@@ -226,6 +232,7 @@ class RunStreamIT {
         claim();
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new HeartbeatRequest(FIRST_ATTEMPT))
                 .exchange()
                 .expectStatus().isOk();
@@ -269,8 +276,8 @@ class RunStreamIT {
     }
 
     private SseTestClient connect() throws Exception {
-        return SseTestClient
-                .connect(URI.create("http://localhost:" + port + "/api/v1/runs/stream"));
+        return SseTestClient.connect(URI.create("http://localhost:" + port + "/api/v1/runs/stream"),
+                TestApiKeys.clientAuthorization());
     }
 
     private static Predicate<Message> isRunEventFor(final UUID runId) {
@@ -288,6 +295,7 @@ class RunStreamIT {
     private RunResponse submit(final String task) {
         return restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest(task))
                 .exchange()
                 .expectStatus().isCreated()
@@ -299,6 +307,7 @@ class RunStreamIT {
     private void claim() {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .exchange()
                 .expectStatus().isOk();
     }
@@ -306,6 +315,7 @@ class RunStreamIT {
     private void postEvent(final UUID runId, final RunStage stage, final String message) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunEventRequest(FIRST_ATTEMPT, stage, message))
                 .exchange()
                 .expectStatus().isCreated();
@@ -314,6 +324,7 @@ class RunStreamIT {
     private void complete(final UUID runId) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         PASSING_EVALUATION))
                 .exchange()

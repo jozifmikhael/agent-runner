@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -24,6 +25,7 @@ import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
 import dev.agentrunner.controlplane.run.service.LeaseSweepService;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -57,6 +59,7 @@ class RunOutputUsageIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -84,6 +87,7 @@ class RunOutputUsageIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -101,6 +105,7 @@ class RunOutputUsageIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -115,6 +120,7 @@ class RunOutputUsageIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.FAILED,
                         "verification failed", "the final answer", null))
                 .exchange()
@@ -124,6 +130,7 @@ class RunOutputUsageIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -179,6 +186,7 @@ class RunOutputUsageIT {
             final UUID runId) {
         return restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(request)
                 .exchange();
     }
@@ -186,6 +194,7 @@ class RunOutputUsageIT {
     private UUID submitAndClaim() {
         var created = restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest("do the thing"))
                 .exchange()
                 .expectStatus().isCreated()
@@ -200,6 +209,7 @@ class RunOutputUsageIT {
     private void claim() {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .exchange()
                 .expectStatus().isOk();
     }

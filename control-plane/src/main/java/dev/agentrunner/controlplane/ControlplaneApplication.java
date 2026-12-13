@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
+import dev.agentrunner.controlplane.auth.AuthProperties;
 import dev.agentrunner.controlplane.run.config.ClaimProperties;
 import dev.agentrunner.controlplane.run.config.GateProperties;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
@@ -15,7 +16,7 @@ import dev.agentrunner.controlplane.shared.web.config.CorsProperties;
 @SpringBootApplication
 @EnableConfigurationProperties({ LeaseProperties.class, ClaimProperties.class,
         QueueProperties.class, GateProperties.class, StreamProperties.class,
-        CorsProperties.class })
+        CorsProperties.class, AuthProperties.class })
 @EnableScheduling
 public class ControlplaneApplication {
 

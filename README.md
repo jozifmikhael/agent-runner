@@ -156,6 +156,45 @@ instead of being woken; it clears once the listener reconnects.
 All paths are under `/api/v1`. Client endpoints manage runs; worker endpoints claim and report.
 Errors use Problem Details (RFC 9457).
 
+### Authentication
+
+Every `/api/v1` request carries `Authorization: Bearer <key>`. A key is `ar_` plus 43 URL-safe
+base64 characters (32 random bytes). The control plane stores only the SHA-256 of each key, as 64
+lowercase hex characters, and never the key. A **client** key may call `/api/v1/runs/**`; a
+**worker** key is bound to one worker id and may call only `/api/v1/workers/{workerId}/**` for that
+id. Without a valid key a request gets `401` (`unauthenticated`, with
+`WWW-Authenticate: Bearer realm="agent-runner"`); with a key that may not call the endpoint, `403`
+(`forbidden`). CORS preflights, the actuator (management port) and the API description need no key.
+
+Configure the hashes by property (`application.yaml`, or any Spring Boot property source):
+
+```yaml
+agent-runner:
+  auth:
+    clients:
+      - name: dashboard
+        sha256: <64 hex characters>
+    workers:
+      - worker-id: worker-1
+        sha256: <64 hex characters>
+```
+
+or by environment variable (Boot drops the dash in `agent-runner`):
+`AGENTRUNNER_AUTH_CLIENTS_0_NAME`, `AGENTRUNNER_AUTH_CLIENTS_0_SHA256`,
+`AGENTRUNNER_AUTH_WORKERS_0_WORKERID`, `AGENTRUNNER_AUTH_WORKERS_0_SHA256` (index `1`, `2`, ... for
+more). A hash that is not 64 lowercase hex characters, a pasted key in place of its hash, or a
+duplicate hash, client name or worker id stops the application at startup, with a message that
+names the property and never its value. With no keys configured the application starts, logs a
+warning, and refuses every `/api/v1` request. Changes take effect on restart.
+
+Give each worker its key as `AGENT_RUNNER_API_KEY` (see "Running a worker") and the dashboard's dev
+and preview proxies the client key as `AGENT_RUNNER_CLIENT_KEY` (see "Dashboard"). `./gradlew
+bootTestRun` configures the public test keys (`TestApiKeys` in `control-plane/src/testFixtures`):
+`ar_test-client-key-not-a-secret000000000000000` for client `test-client`, and the keys of workers
+`worker-1`, `worker-2`, `contract-worker` and `e2e-worker` (for example
+`ar_test-worker-1-key-not-a-secret0000000000000`). They are fixtures, not secrets: never configure
+them anywhere else.
+
 ### Client
 
 | Method & path | Success | Purpose |
@@ -234,7 +273,7 @@ whose message is the reviewer, and show a `decision` (`decision`, `reviewer`, `c
 times out after the control plane committed it, the retry gets `409`: read the run to learn the
 outcome.
 
-`reviewer` is asserted by the caller, not authenticated, until milestone 7. Enum fields (`decision`,
+`reviewer` is a label the authenticated client supplies; the API key identifies the client, not the person. Enum fields (`decision`,
 and the worker's `status` and event `kind`) accept only their documented strings, never numbers.
 
 #### Errors
@@ -244,6 +283,8 @@ on `detail`:
 
 | `type` | Status | Meaning |
 |---|---|---|
+| `urn:agent-runner:problem:unauthenticated` | `401` | No valid API key |
+| `urn:agent-runner:problem:forbidden` | `403` | The key may not call this endpoint |
 | `urn:agent-runner:problem:validation-failed` | `400` | A path, query, header, or body value is invalid; `errors` lists each `field` |
 | `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
@@ -252,8 +293,8 @@ on `detail`:
 | `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
 
-Errors raised by the web layer itself for other reasons (an unknown path, a wrong method) keep the
-default `about:blank` type.
+Errors raised by the web layer itself for other reasons (a wrong method) keep the default
+`about:blank` type; an unknown path under `/api/v1` answers `401` without a key and `403` with one.
 
 #### API description
 

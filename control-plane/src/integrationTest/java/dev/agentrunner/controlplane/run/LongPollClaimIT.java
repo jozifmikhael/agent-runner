@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -25,6 +26,7 @@ import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.run.service.ClaimSignal;
 import dev.agentrunner.controlplane.run.service.LeaseSweepService;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -119,6 +121,7 @@ class LongPollClaimIT {
             var result = restTestClient.post()
                     .uri("/api/v1/workers/{workerId}/claims?waitSeconds={waitSeconds}", workerId,
                             waitSeconds)
+                    .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(workerId))
                     .exchange()
                     .returnResult(RunResponse.class);
             var finishedAt = System.nanoTime();
@@ -138,6 +141,7 @@ class LongPollClaimIT {
     private RunResponse submit(final String task) {
         return restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest(task))
                 .exchange()
                 .expectStatus().isCreated()
