@@ -159,6 +159,56 @@ changes, regenerate the OpenAPI file (see "API description") and then run `npm r
 commit both. The package lock must be written by npm 11 (`npx npm@11 install --ignore-scripts`):
 Node 22's bundled npm 10 cannot resolve it, though it installs from the lock fine.
 
+## Container images
+
+Each component has a `Dockerfile` in its folder. Build one with
+`docker build -t agent-runner/<name>:local <dir>`, where `<name>` and `<dir>` are `control-plane`,
+`worker` or `dashboard`. Images are built locally and never published. No image contains a key or a
+key hash, and each refuses to work without one. Every example publishes ports with
+`-p 127.0.0.1:<host>:<container>` only.
+
+**control-plane** listens on 8080 (the API) and 8081 (management). Never publish 8081: the actuator
+is open to anyone who reaches it.
+
+```sh
+docker run -d --name control-plane -p 127.0.0.1:8080:8080 \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://<db-host>:5432/agent_runner \
+  -e DATABASE_USER -e DATABASE_PASSWORD \
+  -e AGENTRUNNER_AUTH_CLIENTS_0_NAME=<client> -e AGENTRUNNER_AUTH_CLIENTS_0_SHA256=<hash> \
+  -e AGENTRUNNER_AUTH_WORKERS_0_WORKERID=<worker-id> -e AGENTRUNNER_AUTH_WORKERS_0_SHA256=<hash> \
+  agent-runner/control-plane:local
+```
+
+`SPRING_DATASOURCE_URL` must be set: the built-in default points at `localhost`, which inside the
+container is the container itself. Key hashes are `AGENTRUNNER_AUTH_CLIENTS_<n>_NAME` / `_SHA256`
+and `AGENTRUNNER_AUTH_WORKERS_<n>_WORKERID` / `_SHA256`. There is no dash after `AGENT`: Boot drops
+it, and with a dash nothing binds and every call gets 401.
+
+**worker**: the command is the worker id, and `AGENT_RUNNER_API_KEY` is that worker id's key.
+`CONTROL_PLANE_URL` is required: the default is the container's own loopback.
+
+```sh
+docker run --rm -e AGENT_RUNNER_API_KEY -e AGENT_LLM=fake \
+  -e CONTROL_PLANE_URL=http://<control-plane-host>:8080 agent-runner/worker:local worker-1
+```
+
+`AGENT_LLM` is `fake` or `anthropic`. `claude-code` exits 3, because the `claude` CLI is not in the
+image. The only real model in a container is the paid API (`anthropic` with `ANTHROPIC_API_KEY`),
+which only a person runs, by hand. Exit codes: 3 for model config, 4 for the key.
+
+**dashboard** serves the built app and proxies `/api/v1/runs` to the control plane, adding the
+client key, on port 8080.
+
+```sh
+docker run -d --name dashboard -p 127.0.0.1:8090:8080 -e AGENT_RUNNER_CLIENT_KEY \
+  -e CONTROL_PLANE_UPSTREAM=http://<control-plane-host>:8080 agent-runner/dashboard:local
+```
+
+`AGENT_RUNNER_CLIENT_KEY` is required. `CONTROL_PLANE_UPSTREAM` is an `http://host[:port]` origin,
+default `http://control-plane:8080`. nginx resolves it once at start, so restart the dashboard when
+the control plane's address changes. Anyone who can reach the dashboard has its client key's rights
+(submit, approve): do not publish it beyond 127.0.0.1 without an authenticating proxy in front.
+
 ## Operating
 
 Health is served on a separate management port, `127.0.0.1:8081` (`management.server.port`), so the
