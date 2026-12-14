@@ -9,14 +9,14 @@ RUN ./gradlew --no-daemon bootJar \
 
 FROM eclipse-temurin:21-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443
 RUN groupadd --system --gid 10001 app \
-    && useradd --system --gid 10001 --no-create-home app
+    && useradd --system --uid 10001 --gid 10001 --no-create-home app
 WORKDIR /application
 # JarLauncher loads the layers from the working directory; order is least to most changing.
 COPY --from=build /extracted/dependencies/ ./
 COPY --from=build /extracted/spring-boot-loader/ ./
 COPY --from=build /extracted/snapshot-dependencies/ ./
 COPY --from=build /extracted/application/ ./
-USER app
+USER 10001:10001
 # Listen on all interfaces inside the container; `-p` or compose decides what is reachable.
 ENV SERVER_ADDRESS=0.0.0.0 MANAGEMENT_SERVER_ADDRESS=0.0.0.0 JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75
 EXPOSE 8080 8081
