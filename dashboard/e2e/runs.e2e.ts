@@ -50,7 +50,7 @@ async function postWorker(
 ): Promise<void> {
   const response = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}/runs/${run.id}/${path}`,
-    { data: { attempt: run.attempt, ...body } },
+    { headers: WORKER_AUTH, data: { attempt: run.attempt, ...body } },
   );
   expect(response.ok(), `${path} rejected: ${response.status()}`).toBe(true);
 }
@@ -224,6 +224,7 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   const decision = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/runs/${run.id}/decision`,
     {
+      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
       data: { decision: 'approved', reviewer: 'e2e-reviewer' },
     },
   );

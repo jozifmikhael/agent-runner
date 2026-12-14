@@ -25,7 +25,6 @@ export default defineConfig({
     command: 'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
     url: DASHBOARD_URL,
     reuseExistingServer: !process.env.CI,
-    env: { AGENT_RUNNER_CLIENT_KEY: '' },
     timeout: DASHBOARD_START_TIMEOUT_MS,
   },
 });
