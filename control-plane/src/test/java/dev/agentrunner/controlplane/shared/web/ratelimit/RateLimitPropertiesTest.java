@@ -12,7 +12,7 @@ class RateLimitPropertiesTest {
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
-    void aSubmitPerMinuteOfZeroIsRejectedBecauseItWouldRefuseEverySubmit() {
+    void aSubmitPerMinuteOfZeroIsRejected() {
         assertThat(validator.validate(new RateLimitProperties(0))).hasSize(1);
     }
 
