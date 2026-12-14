@@ -29,19 +29,4 @@ esac
 # request paths. https is refused because nginx does not verify upstream certificates by default.
 upstream="${CONTROL_PLANE_UPSTREAM:-}"
 UPSTREAM_ERROR="CONTROL_PLANE_UPSTREAM must be an http origin"
-case "$upstream" in
-    http://*) rest="${upstream#http://}" ;;
-    *) fail "$UPSTREAM_ERROR" ;;
-esac
-host="${rest%%:*}"
-[ -n "$host" ] || fail "$UPSTREAM_ERROR"
-case "$host" in
-    *[!A-Za-z0-9.-]*) fail "$UPSTREAM_ERROR" ;;
-esac
-if [ "$host" != "$rest" ]; then
-    port="${rest#*:}"
-    case "$port" in
-        *[!0-9]*) fail "$UPSTREAM_ERROR" ;;
-    esac
-    [ "${#port}" -ge 1 ] && [ "${#port}" -le 5 ] || fail "$UPSTREAM_ERROR"
-fi
+printf '%s' "$upstream" | grep -Eq '^http://[A-Za-z0-9.-]+(:[0-9]{1,5})?$' || fail "$UPSTREAM_ERROR"
