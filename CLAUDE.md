@@ -260,3 +260,6 @@ with `Owner: veto <reason>` on its standards PR.
    priority, tags and templates for tasks, and a stage output viewer (triggered by: the dashboard
    shows runs one at a time but not how the system is doing, and a task cannot be steered once
    submitted)
+9. Sandboxed agent with tools: a worker reads, writes and runs files in a throwaway sandbox per run,
+   tests its own work, and returns the files it made (triggered by: a worker can only write text, so
+   the code it returns was never saved, run or tested)
