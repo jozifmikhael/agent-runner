@@ -30,7 +30,7 @@ esac
 upstream="${CONTROL_PLANE_UPSTREAM:-}"
 UPSTREAM_ERROR="CONTROL_PLANE_UPSTREAM must be an http origin"
 case "$upstream" in
-    http://*|https://*) rest="${upstream#*://}" ;;
+    http://*) rest="${upstream#http://}" ;;
     *) fail "$UPSTREAM_ERROR" ;;
 esac
 host="${rest%%:*}"
