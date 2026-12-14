@@ -11,6 +11,7 @@ COPY --from=build /build/dist/ /usr/share/nginx/html/
 # `$http_host` and friends stay intact.
 COPY nginx/default.conf.template /etc/nginx/templates/
 # Runs before 20-envsubst-on-templates.sh, which writes the values into the nginx config.
+COPY --chmod=0755 nginx/15-check-env.sh /docker-entrypoint.d/
 ENV CONTROL_PLANE_UPSTREAM=http://control-plane:8080
 EXPOSE 8080
 USER 101
