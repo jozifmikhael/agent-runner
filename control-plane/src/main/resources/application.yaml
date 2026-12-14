@@ -84,4 +84,4 @@ agent-runner:
   rate-limit:
     submit-per-minute: 60
   limits:
-    max-request-bytes: 1MB
+    max-request-bytes: 2MB
