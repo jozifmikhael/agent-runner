@@ -3,12 +3,6 @@
 # plane treats as same-origin, and borrows the dashboard's key. This is the nginx counterpart of
 # Vite's default `allowedHosts`.
 server {
-    listen 8080 default_server;
-    server_tokens off;
-    return 421;
-}
-
-server {
     listen 8080;
     server_name localhost 127.0.0.1;
     server_tokens off;
