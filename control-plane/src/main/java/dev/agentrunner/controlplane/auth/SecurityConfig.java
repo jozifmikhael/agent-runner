@@ -99,6 +99,8 @@ public class SecurityConfig {
     }
 
     private static HttpSecurity stateless(final HttpSecurity http) throws Exception {
+        // No cookie or session carries a credential; the dashboard proxy's key is guarded by CORS
+        // refusing a foreign Origin (CorsConfigTest).
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)

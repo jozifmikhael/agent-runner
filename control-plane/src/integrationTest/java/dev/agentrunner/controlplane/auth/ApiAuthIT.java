@@ -23,6 +23,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
@@ -57,6 +58,9 @@ class ApiAuthIT {
 
     @LocalManagementPort
     private int managementPort;
+
+    @Autowired
+    private JdbcClient jdbcClient;
 
     @Autowired
     private RestTestClient restTestClient;
@@ -211,6 +215,7 @@ class ApiAuthIT {
 
     @Test
     void noGeneratedPasswordKeyOrHashIsLogged(final CapturedOutput output) {
+        jdbcClient.sql("TRUNCATE TABLE run_events, runs").update();
         var running = SpringApplication.from(ControlplaneApplication::main)
                 .with(PostgresContainerConfig.class)
                 .withAdditionalProfiles("test-keys")
@@ -226,7 +231,7 @@ class ApiAuthIT {
                     .exchange().expectStatus().isOk();
             client.post().uri(CLAIMS_PATH + "?waitSeconds=0")
                     .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization("worker-1"))
-                    .exchange().expectStatus().value((status) -> assertThat(status).isIn(200, 204));
+                    .exchange().expectStatus().isNoContent();
             client.get().uri(RUNS_PATH)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer ar_" + "x".repeat(43))
                     .exchange().expectStatus().isUnauthorized();

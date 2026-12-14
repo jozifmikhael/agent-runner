@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -18,11 +19,16 @@ import dev.agentrunner.controlplane.run.controller.RunController;
 import dev.agentrunner.controlplane.run.controller.WorkerController;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 // Preflights now pass through the security chain, so the chain is part of what is under test.
 @WebMvcTest({ RunController.class, WorkerController.class })
 @Import({ SecurityConfig.class, ApiKeyRegistry.class, ProblemDetailsWriter.class })
-@TestPropertySource(properties = "agent-runner.cors.allowed-origins=http://localhost:5173")
+@TestPropertySource(properties = {
+        "agent-runner.cors.allowed-origins=http://localhost:5173",
+        "agent-runner.auth.clients[0].name=test-client",
+        "agent-runner.auth.clients[0].sha256="
+                + "c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e" })
 class CorsConfigTest {
 
     private static final String ALLOWED_ORIGIN = "http://localhost:5173";
@@ -101,6 +107,20 @@ class CorsConfigTest {
         assertThat(preflight("/api/v1/workers/worker-1/claims", ALLOWED_ORIGIN, "POST"))
                 .headers()
                 .doesNotContainHeader("Access-Control-Allow-Origin");
+    }
+
+    @Test
+    void crossOriginPostWithAValidClientKeyIsRefused() {
+        var result = mvc.post()
+                .uri("/api/v1/runs")
+                .header("Origin", OTHER_ORIGIN)
+                .header("Authorization", TestApiKeys.clientAuthorization())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"task\":\"x\"}")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).body().asString().isEqualTo("Invalid CORS request");
     }
 
     private MvcTestResult preflight(

@@ -30,7 +30,8 @@ class AuthPropertiesTest {
         var properties = new AuthProperties(List.of(),
                 List.of(new WorkerKey("worker 1", HASH)));
 
-        assertThat(violationsFor(properties)).isNotEmpty();
+        assertThat(violationsFor(properties)).extracting((violation) -> violation.getPropertyPath().toString())
+                .containsExactly("workers[0].workerId");
     }
 
     @Test
@@ -38,7 +39,8 @@ class AuthPropertiesTest {
         var properties = new AuthProperties(List.of(new ClientKey("test client", HASH)),
                 List.of());
 
-        assertThat(violationsFor(properties)).isNotEmpty();
+        assertThat(violationsFor(properties)).extracting((violation) -> violation.getPropertyPath().toString())
+                .containsExactly("clients[0].name");
     }
 
     private static Set<ConstraintViolation<AuthProperties>> violationsFor(
