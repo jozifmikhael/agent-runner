@@ -316,3 +316,190 @@ jobs:
         with:
           name: e2e-control-plane-log
           path: control-plane.log
+
+  images:
+    name: "Images: build and smoke test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: agent_runner
+          POSTGRES_USER: images
+          POSTGRES_PASSWORD: images
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U images -d agent_runner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Fixed test values (TestApiKeys), not secrets.
+      DATABASE_USER: images
+      DATABASE_PASSWORD: images
+      AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: test-client
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: "1. Build images"
+        run: |
+          for name in control-plane worker dashboard; do
+            docker build -t "agent-runner/$name:ci" "$name"
+            echo "1: build $name -> built"
+          done
+
+      - name: "2. Images run as non-root"
+        run: |
+          for name in control-plane worker dashboard; do
+            u=$(docker image inspect -f '{{.Config.User}}' "agent-runner/$name:ci")
+            echo "2: $name Config.User -> '$u' (expected 10001:10001, or 101 for the dashboard)"
+            if [ -z "${u%%:*}" ] || [ "${u%%:*}" = "0" ] || [ "${u%%:*}" = "root" ]; then
+              echo "$name runs as root" >&2
+              exit 1
+            fi
+          done
+
+      - name: "3. No key in any image"
+        run: |
+          rc=0
+          docker run --rm -e AGENT_RUNNER_CLIENT_KEY --entrypoint sh agent-runner/dashboard:ci \
+            -c 'test -n "$AGENT_RUNNER_CLIENT_KEY" || exit 2; if grep -rqF -- "$AGENT_RUNNER_CLIENT_KEY" /usr/share/nginx/html; then exit 1; fi' || rc=$?
+          echo "3a: key in dashboard html -> rc=$rc"
+          [ "$rc" -eq 0 ] || exit 1
+          for name in control-plane worker dashboard; do
+            env_json=$(docker image inspect -f '{{json .Config.Env}}' "agent-runner/$name:ci")
+            for var in AGENT_RUNNER_CLIENT_KEY AGENT_RUNNER_API_KEY AGENTRUNNER_AUTH_ ANTHROPIC_API_KEY; do
+              case "$env_json" in
+                *"$var"*) echo "$name image sets $var" >&2; exit 1 ;;
+              esac
+            done
+            echo "3b: $name Config.Env -> no key variables"
+          done
+
+      - name: "4. The control plane starts"
+        run: |
+          docker run -d --name cp --network host \
+            -e SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/agent_runner \
+            -e DATABASE_USER -e DATABASE_PASSWORD \
+            -e AGENTRUNNER_AUTH_CLIENTS_0_NAME -e AGENTRUNNER_AUTH_CLIENTS_0_SHA256 \
+            agent-runner/control-plane:ci
+          status=""
+          for _ in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' cp)
+            [ "$status" = "healthy" ] && break
+            sleep 2
+          done
+          echo "4: cp health -> $status"
+          [ "$status" = "healthy" ] || exit 1
+          uid=$(docker exec cp id -u)
+          echo "4: cp id -u -> $uid"
+          [ "$uid" = "10001" ]
+
+      - name: "5. Dashboard refuses bad settings and proxies with the key"
+        run: |
+          good_key="$AGENT_RUNNER_CLIENT_KEY"
+          key_msg="AGENT_RUNNER_CLIENT_KEY must be set to an API key"
+          upstream_msg="CONTROL_PLANE_UPSTREAM must be an http origin"
+
+          # refuse <name> <expected message> <key> <upstream>: the container must exit non-zero
+          # (not 124, the timeout) with the message, so the check script is what refused it.
+          refuse() {
+            name="$1"; msg="$2"; key="$3"; upstream="$4"
+            out=$(timeout 15 docker run --rm -e AGENT_RUNNER_CLIENT_KEY="$key" -e CONTROL_PLANE_UPSTREAM="$upstream" \
+              agent-runner/dashboard:ci 2>&1) && rc=0 || rc=$?
+            echo "5: refusal $name -> exit $rc: $(printf '%s' "$out" | grep -F -- "$msg" | head -n 1)"
+            if [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]; then echo "unexpected exit $rc" >&2; exit 1; fi
+            case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+          }
+          default_upstream="http://control-plane:8080"
+          nl=$(printf '\nx'); nl="${nl%x}"
+          refuse "no key" "$key_msg" "" "$default_upstream"
+          refuse "quote key" "$key_msg" 'ar_test-client-key-not-a-secret000000000000000"; return 200;' "$default_upstream"
+          refuse "newline key" "$key_msg" "$good_key$nl"'"; } location /api/ { return 200; }' "$default_upstream"
+          refuse "final quote key" "$key_msg" 'ar_test-client-key-not-a-secret00000000000000"' "$default_upstream"
+          refuse "https upstream" "$upstream_msg" "$good_key" "https://control-plane:8080"
+          refuse "trailing slash upstream" "$upstream_msg" "$good_key" "http://control-plane:8080/"
+          refuse "semicolon host" "$upstream_msg" "$good_key" "http://control-plane;:8080"
+          refuse "letter port" "$upstream_msg" "$good_key" "http://control-plane:80a"
+          refuse "newline upstream" "$upstream_msg" "$good_key" "http://control-plane:8080$nl}"
+          refuse "short key remainder" "$key_msg" "ar_$(printf 'x%.0s' $(seq 1 42))" "$default_upstream"
+          refuse "empty host" "$upstream_msg" "$good_key" "http://:8080"
+          refuse "empty port" "$upstream_msg" "$good_key" "http://control-plane:"
+          refuse "long port" "$upstream_msg" "$good_key" "http://control-plane:123456"
+
+          docker run -d --name dash -p 127.0.0.1:18080:8080 --add-host control-plane:host-gateway \
+            -e AGENT_RUNNER_CLIENT_KEY agent-runner/dashboard:ci
+          base=http://127.0.0.1:18080
+          code=""
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$base/healthz" || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          [ "$code" = "200" ]
+
+          # check <label> <expected status> <curl args...>
+          check() {
+            label="$1"; want="$2"; shift 2
+            got=$(curl -s -o /dev/null -w '%{http_code}' "$@")
+            echo "5: $label -> $got"
+            [ "$got" = "$want" ]
+          }
+          body='{"task":"image smoke"}'
+          check "POST /api/v1/runs no Authorization" 201 -X POST -H 'Content-Type: application/json' -d "$body" "$base/api/v1/runs"
+          check "POST /api/v1/runs same Origin" 201 -X POST -H 'Content-Type: application/json' -H "Origin: $base" -d "$body" "$base/api/v1/runs"
+          check "POST /api/v1/runs foreign Origin" 403 -X POST -H 'Content-Type: application/json' -H 'Origin: http://evil.example' -d "$body" "$base/api/v1/runs"
+          other_key="ar_$(printf 'x%.0s' $(seq 1 43))"
+          check "POST /api/v1/runs browser Authorization" 201 -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $other_key" -d "$body" "$base/api/v1/runs"
+          check "GET /api/v1/workers/x/claims" 404 "$base/api/v1/workers/x/claims"
+          check "POST /api/v1/runs rebinding Host" 421 -X POST -H 'Content-Type: application/json' -H 'Host: rebind.example:18080' -H 'Origin: http://rebind.example:18080' -d "$body" "$base/api/v1/runs"
+
+          stream=$(curl -sN --max-time 5 "$base/api/v1/runs/stream" || true)
+          echo "5: GET /api/v1/runs/stream -> $(printf '%s' "$stream" | head -n 1)"
+          case "$stream" in *":connected"*) ;; *) echo "stream not delivered" >&2; exit 1 ;; esac
+
+          head -c 1048577 /dev/zero | tr '\0' x > big.txt
+          res=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -X POST -H 'Content-Type: application/json' --data-binary @big.txt "$base/api/v1/runs")
+          echo "5: POST /api/v1/runs 1048577 bytes -> $res"
+          case "$res" in "413 text/html"*) ;; *) exit 1 ;; esac
+
+      - name: "6. Worker refuses to start without a key"
+        env:
+          AGENT_LLM: fake
+        run: |
+          # AGENT_LLM is deliberately not passed into the container: with neither variable set
+          # the worker checks the key first and exits 4 (EXIT_AUTH_CONFIG).
+          msg="AGENT_RUNNER_API_KEY is missing or not a valid header value"
+          out=$(timeout 15 docker run --rm agent-runner/worker:ci smoke-worker 2>&1) && rc=0 || rc=$?
+          echo "6: worker without key -> exit $rc: $(printf '%s' "$out" | grep -F -- "$msg" | head -n 1)"
+          [ "$rc" -eq 4 ]
+          case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+
+      - name: Print service logs
+        if: failure()
+        run: |
+          for c in cp dash; do
+            if docker container inspect "$c" >/dev/null 2>&1; then
+              docker logs "$c" > "$c.log" 2>&1
+              cat "$c.log"
+            fi
+          done
+
+      - name: Upload service logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-service-logs
+          path: |
+            cp.log
+            dash.log
+          if-no-files-found: ignore
+
+      - name: Remove containers
+        if: always()
+        run: docker rm -f cp dash
