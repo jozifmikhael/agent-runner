@@ -31,6 +31,7 @@ server {
         # $http_host, not the upstream's: the control plane then sees the browser's Origin and
         # Host agree, as with `changeOrigin: false` in vite.config.ts, and its CORS check
         # refuses a foreign Origin.
+        proxy_set_header Host $http_host;
         # Replaces any Authorization the browser sent: the browser never holds the key.
         proxy_set_header Authorization "Bearer ${AGENT_RUNNER_CLIENT_KEY}";
         # The stream is endless; never spool it to a temporary file for a slow client.
