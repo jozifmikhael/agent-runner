@@ -35,7 +35,9 @@ You review one pull request. You never edit files, push, approve, or merge.
    `Dependency Review` and `Dependency Review: Java (OSV)` are the vulnerability gate, and you read
    their result on the PR. Release date and licence have no CI gate for Maven, so they must be
    recorded (for Maven, from the artifact's POM on `repo1.maven.org`, which the build itself
-   reaches): a missing value, or a licence outside the allowlist, is blocking.
+   reaches): a missing value, or a licence outside the allowlist, is blocking. For a Dependabot PR,
+   which has no issue and no table, the reviewer still runs the checks and puts the table in its
+   review comment; the missing PR table and issue are not findings.
 5. **Standards** — layering, naming, constants, comments that explain *why* only, migrations never
    edited after being applied, change kept to its purpose.
 

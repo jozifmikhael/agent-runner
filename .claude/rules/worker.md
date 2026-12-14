@@ -38,6 +38,10 @@ Examples below are excerpts from `worker/worker.py` and `worker/control_plane.py
   response.raise_for_status()
   ```
 
+  A `401` or `403` raises `ControlPlaneAuthError` through `_raise_if_refused` before
+  `raise_for_status()`, carrying only the status (never the key or the body); `main` exits
+  `EXIT_AUTH_CONFIG`. It is not retried.
+
 - **Every write carries the claimed `attempt`**, read from the claim response and passed along
   explicitly. It is the fencing token: a worker that lost its lease holds a stale `attempt` and is
   refused with `409`, even if it is the same worker that later reclaims the run.
@@ -47,7 +51,7 @@ Examples below are excerpts from `worker/worker.py` and `worker/control_plane.py
     immediate;
   - report a lost run through a second `Event` that the main thread checks between stages and
     before completing, never by raising across threads;
-  - are always `join()`ed in a `finally`;
+  - are always `join()`ed in a `finally`, and joined with a timeout before any call that stops them;
   - report *every* exit other than a requested stop: the loop is wrapped so any exception sets the
     lost `Event` before re-raising. A thread that dies quietly is worse than one never started.
 - **A heartbeat that fails transiently is retried on the next interval**: check `409` first (lost,

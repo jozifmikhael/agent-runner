@@ -17,11 +17,13 @@ paths:
   (`gh api repos/{owner}/{repo}/rulesets/<id>`).
 - **Linux runners.** Testcontainers needs a Docker daemon running Linux containers; `ubuntu-latest`
   has one. CI never uses `docker compose`: test suites get Postgres from Testcontainers, and a job
-  that runs the built jar gets it from a job `services:` container with throwaway credentials in
+  that runs the built jar or the built control-plane image (the image with `--network host`) gets it from a job `services:` container with throwaway credentials in
   job `env:` (they are not secrets). The one exception is the compose smoke job, which runs
   `docker compose` because the compose file is what it tests; no other job may use it. Fixed fake
   test keys (`test-key-...`) are throwaway credentials too: set them in job `env:` or let compose
   defaults apply; never in `secrets.*`.
+- **Fail-on-match steps.** A step that fails on a match uses `if grep ...; then exit 1; fi` and first
+  checks the value it greps for is non-empty, so an empty value cannot pass the check.
 - **Image scanning** runs the `aquasec/trivy` image against `docker save` tarballs, with no Docker
   socket, no token and no third-party action.
 - **A job that starts a service waits on a readiness URL in a bounded loop** and, on failure, prints

@@ -29,7 +29,7 @@ code, push, or open PRs; you create and edit GitHub issues only.
    - *Contract*: exact paths, fields, types, limits, status codes, problem-type slugs, events.
    - *Untrusted inputs*: every value crossing a boundary and its rule when malformed.
    - *Failure modes*: timeout, crash, restart, concurrent callers, retries, and the expected behaviour
-     of each.
+     of each. Each bullet names the test whose break is its code path.
    - *Tests*: named cases with input and expected result, one per failure mode at least.
    - *Pattern to copy*: real file and method names.
    - *Out of scope*: what is deferred, and to which ticket.
