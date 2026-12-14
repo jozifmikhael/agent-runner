@@ -33,6 +33,7 @@ server {
         # refuses a foreign Origin.
         proxy_set_header Host $http_host;
         # Replaces any Authorization the browser sent: the browser never holds the key.
+        proxy_set_header Authorization "Bearer ${AGENT_RUNNER_CLIENT_KEY}";
         # The stream is endless; never spool it to a temporary file for a slow client.
         proxy_buffering off;
         # Must outlast agent-runner.stream.keep-alive-interval (15 s).
