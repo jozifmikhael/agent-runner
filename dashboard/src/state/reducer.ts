@@ -37,6 +37,8 @@ export interface ApprovalsState {
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
+  /** Ids delivered while the queue's request is in flight; null when none is. */
+  arrivals: ReadonlySet<string> | null;
 }
 
 export interface State {
@@ -46,6 +48,8 @@ export interface State {
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
+  /** Ids delivered while the list's request is in flight; null when none is. */
+  listArrivals: ReadonlySet<string> | null;
   approvals: ApprovalsState;
   detail: DetailState | null;
   connected: boolean;
@@ -58,12 +62,14 @@ export const initialState: State = {
   list: { kind: 'loading' },
   loadingMore: false,
   moreError: null,
+  listArrivals: null,
   approvals: {
     runs: [],
     nextCursor: null,
     list: { kind: 'loading' },
     loadingMore: false,
     moreError: null,
+    arrivals: null,
   },
   detail: null,
   connected: false,
@@ -71,12 +77,14 @@ export const initialState: State = {
 
 export type Action =
   | { type: 'filterChanged'; filter: StatusFilter }
+  | { type: 'listRequested' }
   | { type: 'listLoading' }
   | { type: 'listLoaded'; runs: readonly Run[]; nextCursor: string | null }
   | { type: 'listFailed'; message: string }
   | { type: 'moreStarted' }
   | { type: 'moreLoaded'; runs: readonly Run[]; nextCursor: string | null }
   | { type: 'moreFailed'; message: string }
+  | { type: 'approvalsRequested' }
   | { type: 'approvalsLoaded'; runs: readonly Run[]; nextCursor: string | null }
   | { type: 'approvalsFailed'; message: string }
   | { type: 'approvalsMoreStarted' }
@@ -94,6 +102,15 @@ export type Action =
   | { type: 'detailFailed'; id: string; load: DetailLoad }
   | { type: 'connection'; connected: boolean };
 
+const NO_ARRIVALS: ReadonlySet<string> = new Set();
+
+function withArrival(
+  arrivals: ReadonlySet<string> | null,
+  id: string,
+): ReadonlySet<string> | null {
+  return arrivals && new Set(arrivals).add(id);
+}
+
 function withRun(detail: DetailState, run: Run): DetailState {
   if (detail.run && !isNewerOrSame(run, detail.run)) return detail;
   return { ...detail, run };
@@ -110,23 +127,37 @@ export function reducer(state: State, action: Action): State {
         list: { kind: 'loading' },
         loadingMore: false,
         moreError: null,
+        listArrivals: null,
       };
+    case 'listRequested':
+      return { ...state, listArrivals: new Set() };
     case 'listLoading':
       return { ...state, list: { kind: 'loading' } };
     case 'listLoaded':
       return {
         ...state,
-        runs: mergeSnapshot(state.runs, action.runs, state.filter),
+        runs: mergeSnapshot(
+          state.runs,
+          action.runs,
+          state.filter,
+          state.listArrivals ?? NO_ARRIVALS,
+          action.nextCursor !== null,
+        ),
         nextCursor: action.nextCursor,
         list: { kind: 'ready' },
         loadingMore: false,
         moreError: null,
+        listArrivals: null,
       };
     case 'listFailed':
       // Keep what is on screen when only a background refresh failed.
       return state.list.kind === 'ready'
-        ? state
-        : { ...state, list: { kind: 'error', message: action.message } };
+        ? { ...state, listArrivals: null }
+        : {
+            ...state,
+            list: { kind: 'error', message: action.message },
+            listArrivals: null,
+          };
     case 'moreStarted':
       return { ...state, loadingMore: true, moreError: null };
     case 'moreLoaded':
@@ -138,6 +169,11 @@ export function reducer(state: State, action: Action): State {
       };
     case 'moreFailed':
       return { ...state, loadingMore: false, moreError: action.message };
+    case 'approvalsRequested':
+      return {
+        ...state,
+        approvals: { ...state.approvals, arrivals: new Set() },
+      };
     case 'approvalsLoaded':
       return {
         ...state,
@@ -146,22 +182,26 @@ export function reducer(state: State, action: Action): State {
             state.approvals.runs,
             action.runs,
             AWAITING_APPROVAL,
+            state.approvals.arrivals ?? NO_ARRIVALS,
+            action.nextCursor !== null,
           ),
           nextCursor: action.nextCursor,
           list: { kind: 'ready' },
           loadingMore: false,
           moreError: null,
+          arrivals: null,
         },
       };
     case 'approvalsFailed':
       // As with the runs list: a failed background refresh leaves the queue showing.
       return state.approvals.list.kind === 'ready'
-        ? state
+        ? { ...state, approvals: { ...state.approvals, arrivals: null } }
         : {
             ...state,
             approvals: {
               ...state.approvals,
               list: { kind: 'error', message: action.message },
+              arrivals: null,
             },
           };
     case 'approvalsMoreStarted':
@@ -199,6 +239,7 @@ export function reducer(state: State, action: Action): State {
             AWAITING_APPROVAL,
             state.approvals.nextCursor !== null,
           ),
+          arrivals: withArrival(state.approvals.arrivals, action.run.id),
         },
         runs: upsertRun(
           state.runs,
@@ -206,6 +247,7 @@ export function reducer(state: State, action: Action): State {
           state.filter,
           state.nextCursor !== null,
         ),
+        listArrivals: withArrival(state.listArrivals, action.run.id),
         detail:
           state.detail?.id === action.run.id
             ? withRun(state.detail, action.run)

@@ -2,6 +2,7 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type APIResponse,
   type Locator,
   type Page,
 } from '@playwright/test';
@@ -53,6 +54,17 @@ async function postWorker(
     { headers: WORKER_AUTH, data: { attempt: run.attempt, ...body } },
   );
   expect(response.ok(), `${path} rejected: ${response.status()}`).toBe(true);
+}
+
+async function postRun(
+  request: APIRequestContext,
+  task: string,
+): Promise<void> {
+  const response = await request.post(`${CONTROL_PLANE_URL}/api/v1/runs`, {
+    headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+    data: { task },
+  });
+  expect(response.status(), `submit rejected: ${response.status()}`).toBe(201);
 }
 
 async function claimRunWithTask(
@@ -231,4 +243,63 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   expect(decision.ok(), `decision rejected: ${decision.status()}`).toBe(true);
   await expect(row).toHaveCount(0);
   await expect(header).toHaveText(`Needs approval (${before})`);
+});
+
+test('runCreatedDuringAReconnectRefetchStaysListed', async ({
+  page,
+  request,
+}) => {
+  // The stream's `open` handler refetches the list while the table stays on screen, which
+  // a filter change would not do. Every run here comes from another client, so only the
+  // stream can deliver it: a submit response could put back a row a broken merge dropped.
+  const runsRows = page.getByRole('table', { name: 'Runs' }).getByRole('row');
+  const seed = `e2e-${crypto.randomUUID()}`;
+  const marker = `e2e-${crypto.randomUUID()}`;
+  const task = `e2e-${crypto.randomUUID()}`;
+  await postRun(request, seed);
+  let openStream: () => void = () => {};
+  const streamGate = new Promise<void>((resolve) => (openStream = resolve));
+  await page.route(
+    '**/api/v1/runs/stream',
+    async (route) => {
+      await streamGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/');
+  await expect(runsRows.filter({ hasText: seed })).toBeVisible();
+
+  // The stream is held and the first list has answered: the marker can only reach the
+  // page through the next snapshot.
+  await postRun(request, marker);
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let snapshotRead: (response: APIResponse) => void = () => {};
+  const snapshot = new Promise<APIResponse>(
+    (resolve) => (snapshotRead = resolve),
+  );
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/runs' &&
+      !url.searchParams.has('status') &&
+      !url.searchParams.has('cursor'),
+    async (route) => {
+      const response = await route.fetch();
+      snapshotRead(response);
+      await released;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  openStream();
+  await expect(page.getByRole('status')).toHaveText('live');
+  expect((await snapshot).status()).toBe(200);
+
+  await postRun(request, task);
+  await expect(runsRows.filter({ hasText: task })).toBeVisible();
+  release();
+
+  await expect(runsRows.filter({ hasText: marker })).toBeVisible();
+  await expect(runsRows.filter({ hasText: task })).toHaveCount(1);
 });
