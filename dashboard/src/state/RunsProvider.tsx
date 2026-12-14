@@ -100,9 +100,9 @@ export function RunsProvider({
     async (filter: StatusFilter) => {
       const request = ++listRequest.current;
       // A run delivered after this point may be missing from the snapshot.
+      dispatch({ type: 'listRequested' });
       try {
         const page = await client.listRuns({ status: filter });
-        dispatch({ type: 'listRequested' });
         if (request !== listRequest.current) return;
         dispatch({
           type: 'listLoaded',
