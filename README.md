@@ -180,9 +180,10 @@ docker run -d --name control-plane -p 127.0.0.1:8080:8080 \
 ```
 
 `SPRING_DATASOURCE_URL` must be set: the built-in default points at `localhost`, which inside the
-container is the container itself. Key hashes are `AGENTRUNNER_AUTH_CLIENTS_<n>_NAME` / `_SHA256`
-and `AGENTRUNNER_AUTH_WORKERS_<n>_WORKERID` / `_SHA256`. There is no dash after `AGENT`: Boot drops
-it, and with a dash nothing binds and every call gets 401.
+container is the container itself. `<hash>` is the `sha256` line from
+[Generating a key](#generating-a-key). Key hashes are `AGENTRUNNER_AUTH_CLIENTS_<n>_NAME` /
+`_SHA256` and `AGENTRUNNER_AUTH_WORKERS_<n>_WORKERID` / `_SHA256`. There is no dash after `AGENT`:
+Boot drops it, and with a dash nothing binds and every call gets 401.
 
 **worker**: the command is the worker id, and `AGENT_RUNNER_API_KEY` is that worker id's key.
 `CONTROL_PLANE_URL` is required: the default is the container's own loopback.
@@ -269,6 +270,25 @@ bootTestRun` configures the public test keys (`TestApiKeys` in `control-plane/sr
 `worker-1`, `worker-2`, `contract-worker` and `e2e-worker` (for example
 `ar_test-worker-1-key-not-a-secret0000000000000`). They are fixtures, not secrets: never configure
 them anywhere else.
+
+#### Generating a key
+
+Generate one key per client name or worker id, locally, from `control-plane/` (`gradlew.bat -q
+classes` in cmd or PowerShell). `java` on `PATH` must be JDK 21 or later (see *Prerequisites*); an
+older one fails with `UnsupportedClassVersionError` and prints no key.
+
+```sh
+./gradlew -q classes
+java -cp build/classes/java/main dev.agentrunner.controlplane.auth.ApiKeyGenerator
+```
+
+It prints two lines, `key: ar_...` and `sha256: <64 hex characters>`. Keep the key for the worker
+(`AGENT_RUNNER_API_KEY`) or the dashboard (`AGENT_RUNNER_CLIENT_KEY`). Put only the `sha256` into
+configuration: `agent-runner.auth.*.sha256`, or `AGENTRUNNER_AUTH_*_SHA256` in the environment. A
+reused key is a duplicate hash and stops startup.
+
+Never run it through a Gradle task (Gradle copies task output into its daemon log, which would
+write the key to disk) and never in CI (a CI log is public).
 
 ### Client
 
