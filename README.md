@@ -206,7 +206,9 @@ docker run -d --name dashboard -p 127.0.0.1:8090:8080 -e AGENT_RUNNER_CLIENT_KEY
 
 `AGENT_RUNNER_CLIENT_KEY` is required. `CONTROL_PLANE_UPSTREAM` is an `http://host[:port]` origin,
 default `http://control-plane:8080`. nginx resolves it once at start, so restart the dashboard when
-the control plane's address changes. Anyone who can reach the dashboard has its client key's rights
+the control plane's address changes. The dashboard answers only `Host: localhost` and
+`Host: 127.0.0.1` (any other Host gets `421`, which stops DNS rebinding from using its key), so
+reach it by one of those names. Anyone who can reach the dashboard has its client key's rights
 (submit, approve): do not publish it beyond 127.0.0.1 without an authenticating proxy in front.
 
 ## Operating

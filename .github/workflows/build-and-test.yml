@@ -366,9 +366,11 @@ jobs:
 
       - name: "3. No key in any image"
         run: |
+          rc=0
           docker run --rm -e AGENT_RUNNER_CLIENT_KEY --entrypoint sh agent-runner/dashboard:ci \
-            -c 'test -n "$AGENT_RUNNER_CLIENT_KEY" || exit 2; if grep -rqF -- "$AGENT_RUNNER_CLIENT_KEY" /usr/share/nginx/html; then exit 1; fi'
-          echo "3a: key in dashboard html -> absent"
+            -c 'test -n "$AGENT_RUNNER_CLIENT_KEY" || exit 2; if grep -rqF -- "$AGENT_RUNNER_CLIENT_KEY" /usr/share/nginx/html; then exit 1; fi' || rc=$?
+          echo "3a: key in dashboard html -> rc=$rc"
+          [ "$rc" -eq 0 ] || exit 1
           for name in control-plane worker dashboard; do
             env_json=$(docker image inspect -f '{{json .Config.Env}}' "agent-runner/$name:ci")
             for var in AGENT_RUNNER_CLIENT_KEY AGENT_RUNNER_API_KEY AGENTRUNNER_AUTH_ ANTHROPIC_API_KEY; do
@@ -425,6 +427,10 @@ jobs:
           refuse "semicolon host" "$upstream_msg" "$good_key" "http://control-plane;:8080"
           refuse "letter port" "$upstream_msg" "$good_key" "http://control-plane:80a"
           refuse "newline upstream" "$upstream_msg" "$good_key" "http://control-plane:8080$nl}"
+          refuse "short key remainder" "$key_msg" "ar_$(printf 'x%.0s' $(seq 1 42))" "$default_upstream"
+          refuse "empty host" "$upstream_msg" "$good_key" "http://:8080"
+          refuse "empty port" "$upstream_msg" "$good_key" "http://control-plane:"
+          refuse "long port" "$upstream_msg" "$good_key" "http://control-plane:123456"
 
           docker run -d --name dash -p 127.0.0.1:18080:8080 --add-host control-plane:host-gateway \
             -e AGENT_RUNNER_CLIENT_KEY agent-runner/dashboard:ci
@@ -451,6 +457,7 @@ jobs:
           other_key="ar_$(printf 'x%.0s' $(seq 1 43))"
           check "POST /api/v1/runs browser Authorization" 201 -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $other_key" -d "$body" "$base/api/v1/runs"
           check "GET /api/v1/workers/x/claims" 404 "$base/api/v1/workers/x/claims"
+          check "POST /api/v1/runs rebinding Host" 421 -X POST -H 'Content-Type: application/json' -H 'Host: rebind.example:18080' -H 'Origin: http://rebind.example:18080' -d "$body" "$base/api/v1/runs"
 
           stream=$(curl -sN --max-time 5 "$base/api/v1/runs/stream" || true)
           echo "5: GET /api/v1/runs/stream -> $(printf '%s' "$stream" | head -n 1)"

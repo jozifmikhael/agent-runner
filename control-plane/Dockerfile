@@ -1,6 +1,5 @@
 FROM eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1 AS build
 WORKDIR /build
-# Build files first, so the dependency download layer is reused until they change.
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle/ gradle/
 COPY src/ src/
