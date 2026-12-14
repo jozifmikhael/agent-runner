@@ -6,6 +6,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
+USER 10001:10001
 # The worker serves nothing, so there is nothing to probe: a crash exits and the restart policy
 # restarts it, and a hang loses its lease and the run is requeued.
 HEALTHCHECK NONE
