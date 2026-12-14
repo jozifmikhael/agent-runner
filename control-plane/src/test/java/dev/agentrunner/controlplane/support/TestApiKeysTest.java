@@ -21,6 +21,7 @@ class TestApiKeysTest {
         var configured = configuredHashes();
         var keys = Map.of(
                 "test-client", TestApiKeys.CLIENT_KEY,
+                "contract-limit-client", TestApiKeys.LIMIT_CLIENT_KEY,
                 "contract-worker", TestApiKeys.CONTRACT_WORKER_KEY,
                 "e2e-worker", TestApiKeys.E2E_WORKER_KEY,
                 "worker-1", TestApiKeys.WORKER_1_KEY,

@@ -47,6 +47,12 @@ def client_session() -> requests.Session:
 
 
 @pytest.fixture
+def limit_client_session() -> requests.Session:
+    """A second client, so the rate-limit test never drains test-client's bucket."""
+    return control_plane.new_session(_required_env("CONTRACT_LIMIT_CLIENT_KEY"))
+
+
+@pytest.fixture
 def worker_id() -> str:
     """Fixed, because a worker key is bound to one worker id."""
     return os.environ.get("CONTRACT_WORKER_ID", "contract-worker")

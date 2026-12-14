@@ -50,8 +50,8 @@ class ApiAuthIT {
     private static final Duration READINESS_WAIT = Duration.ofSeconds(10);
     private static final int OVERLONG_HEADER_LENGTH = 300;
     private static final List<String> ALL_KEYS = List.of(TestApiKeys.CLIENT_KEY,
-            TestApiKeys.CONTRACT_WORKER_KEY, TestApiKeys.E2E_WORKER_KEY,
-            TestApiKeys.WORKER_1_KEY, TestApiKeys.WORKER_2_KEY);
+            TestApiKeys.LIMIT_CLIENT_KEY, TestApiKeys.CONTRACT_WORKER_KEY,
+            TestApiKeys.E2E_WORKER_KEY, TestApiKeys.WORKER_1_KEY, TestApiKeys.WORKER_2_KEY);
 
     @LocalServerPort
     private int port;

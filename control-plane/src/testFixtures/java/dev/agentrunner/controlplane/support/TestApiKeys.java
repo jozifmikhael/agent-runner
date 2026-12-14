@@ -10,6 +10,8 @@ import java.util.Map;
 public final class TestApiKeys {
 
     public static final String CLIENT_KEY = "ar_test-client-key-not-a-secret000000000000000";
+    public static final String LIMIT_CLIENT_KEY =
+            "ar_test-contract-limit-key-not-a-secret0000000";
     public static final String CONTRACT_WORKER_KEY =
             "ar_test-contract-worker-key-not-a-secret000000";
     public static final String E2E_WORKER_KEY = "ar_test-e2e-worker-key-not-a-secret00000000000";
