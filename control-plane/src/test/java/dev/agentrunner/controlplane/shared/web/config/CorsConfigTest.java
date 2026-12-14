@@ -19,11 +19,13 @@ import dev.agentrunner.controlplane.run.controller.RunController;
 import dev.agentrunner.controlplane.run.controller.WorkerController;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
+import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimiter;
 import dev.agentrunner.controlplane.support.TestApiKeys;
 
 // Preflights now pass through the security chain, so the chain is part of what is under test.
 @WebMvcTest({ RunController.class, WorkerController.class })
-@Import({ SecurityConfig.class, ApiKeyRegistry.class, ProblemDetailsWriter.class })
+@Import({ SecurityConfig.class, ApiKeyRegistry.class, ProblemDetailsWriter.class,
+        SubmitRateLimiter.class })
 @TestPropertySource(properties = {
         "agent-runner.cors.allowed-origins=http://localhost:5173",
         "agent-runner.auth.clients[0].name=test-client",

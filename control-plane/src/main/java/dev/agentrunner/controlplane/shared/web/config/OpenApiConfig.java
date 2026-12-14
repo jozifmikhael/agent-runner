@@ -57,6 +57,16 @@ public class OpenApiConfig {
                         .addApiResponse("403", problemResponse(ProblemType.FORBIDDEN))));
     }
 
+    // The size filter answers on any method and path, before the controller runs.
+    @Bean
+    public OpenApiCustomizer requestLimitResponsesCustomizer() {
+        return (openApi) -> openApi.getPaths().values().forEach((pathItem) -> pathItem
+                .readOperations()
+                .forEach((operation) -> operation.getResponses()
+                        .addApiResponse("411", problemResponse(ProblemType.LENGTH_REQUIRED))
+                        .addApiResponse("413", problemResponse(ProblemType.PAYLOAD_TOO_LARGE))));
+    }
+
     @Bean
     public OpenAPI openApi() {
         return new OpenAPI()

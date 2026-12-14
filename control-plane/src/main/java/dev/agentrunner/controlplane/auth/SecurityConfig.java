@@ -13,11 +13,14 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
 import dev.agentrunner.controlplane.shared.web.model.ProblemType;
+import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimitFilter;
+import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimiter;
 import jakarta.servlet.DispatcherType;
 
 // Three chains, so each kind of path has exactly one answer to "who may call this":
@@ -39,14 +42,17 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     public SecurityFilterChain apiFilterChain(final HttpSecurity http,
-            final ApiKeyRegistry registry, final ProblemDetailsWriter problemWriter)
-            throws Exception {
+            final ApiKeyRegistry registry, final ProblemDetailsWriter problemWriter,
+            final SubmitRateLimiter submitRateLimiter) throws Exception {
         stateless(http)
                 .securityMatcher(API_PATTERN)
                 // So CorsConfig still answers preflights, which carry no key, before auth.
                 .cors(withDefaults())
                 .addFilterBefore(new ApiKeyAuthenticationFilter(registry),
                         AnonymousAuthenticationFilter.class)
+                // After authorization, so only authorized clients spend tokens.
+                .addFilterAfter(new SubmitRateLimitFilter(submitRateLimiter, problemWriter),
+                        AuthorizationFilter.class)
                 .exceptionHandling((exceptions) -> exceptions
                         .authenticationEntryPoint((request, response, exception) -> {
                             response.setHeader("WWW-Authenticate", CHALLENGE);

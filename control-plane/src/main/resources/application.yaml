@@ -80,3 +80,8 @@ agent-runner:
   queue:
     max-depth: 1000
     retry-after: 5s
+  # Per client, per control plane instance.
+  rate-limit:
+    submit-per-minute: 60
+  limits:
+    max-request-bytes: 1MB

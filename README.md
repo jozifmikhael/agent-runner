@@ -268,7 +268,9 @@ and preview proxies the client key as `AGENT_RUNNER_CLIENT_KEY` (see "Dashboard"
 bootTestRun` configures the public test keys (`TestApiKeys` in `control-plane/src/testFixtures`):
 `ar_test-client-key-not-a-secret000000000000000` for client `test-client`, and the keys of workers
 `worker-1`, `worker-2`, `contract-worker` and `e2e-worker` (for example
-`ar_test-worker-1-key-not-a-secret0000000000000`). They are fixtures, not secrets: never configure
+`ar_test-worker-1-key-not-a-secret0000000000000`), and
+`ar_test-contract-limit-key-not-a-secret0000000` for client `contract-limit-client`, which only the
+rate-limit contract test uses. They are fixtures, not secrets: never configure
 them anywhere else.
 
 #### Generating a key
@@ -289,6 +291,26 @@ reused key is a duplicate hash and stops startup.
 
 Never run it through a Gradle task (Gradle copies task output into its daemon log, which would
 write the key to disk) and never in CI (a CI log is public).
+
+### Limits
+
+- **Submit rate limit.** Each client (by key name) may call `POST /api/v1/runs` at most
+  `agent-runner.rate-limit.submit-per-minute` times a minute (default `60`): a token bucket of that
+  size, refilled continuously. A request with no token left gets `429` (`rate-limited`) with
+  `Retry-After` in seconds. Every request spends a token, including an idempotent replay and one
+  with an invalid body. Workers are not limited. A request with no valid key gets `401` and spends
+  nothing.
+- **Request size.** A request whose `Content-Length` exceeds `agent-runner.limits.max-request-bytes`
+  (default `1MB`, 1,048,576 bytes) gets `413` (`payload-too-large`) before its body is read, on
+  every path and before the key is checked. A request with any `Transfer-Encoding` (a chunked body)
+  gets `411` (`length-required`): send a `Content-Length`. Both answers close the connection. The
+  limit covers the largest valid request, a completion with a fully escaped 100,000-character
+  `result`. Tomcat reads and discards up to its `maxSwallowSize` (2 MiB by default, unchanged) of an
+  unread body so the client can see the answer; a client that keeps sending past that may see the
+  connection reset instead of the `413`.
+- **Per instance.** Each control plane process keeps its own buckets in memory, and a restart
+  refills them. With N control planes behind one address the effective submit limit is N times the
+  setting.
 
 ### Client
 
@@ -385,6 +407,9 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different `task` |
+| `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
+| `urn:agent-runner:problem:payload-too-large` | `413` | The request body is larger than `agent-runner.limits.max-request-bytes` |
+| `urn:agent-runner:problem:length-required` | `411` | The request has a `Transfer-Encoding` (a chunked body); send a `Content-Length` |
 | `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
 
