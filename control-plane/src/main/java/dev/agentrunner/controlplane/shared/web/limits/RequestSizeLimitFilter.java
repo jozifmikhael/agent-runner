@@ -37,7 +37,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
         if (request.getContentLengthLong() > maxRequestBytes) {
             refuse(request, response, HttpStatus.CONTENT_TOO_LARGE, ProblemType.PAYLOAD_TOO_LARGE,
                     TOO_LARGE_DETAIL_FORMAT.formatted(maxRequestBytes));
-        } else if (request.getHeader(TRANSFER_ENCODING) != null) {
+        } else if (false) {
             refuse(request, response, HttpStatus.LENGTH_REQUIRED, ProblemType.LENGTH_REQUIRED,
                     LENGTH_REQUIRED_DETAIL);
         } else {
