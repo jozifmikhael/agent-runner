@@ -41,7 +41,7 @@ esac
 if [ "$host" != "$rest" ]; then
     port="${rest#*:}"
     case "$port" in
-        *[!0-9]*) fail "$UPSTREAM_ERROR" ;;
+        *[!0-9a-z]*) fail "$UPSTREAM_ERROR" ;;
     esac
     [ "${#port}" -ge 1 ] && [ "${#port}" -le 5 ] || fail "$UPSTREAM_ERROR"
 fi
