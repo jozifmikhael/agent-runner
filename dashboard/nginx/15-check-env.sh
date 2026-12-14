@@ -34,7 +34,6 @@ case "$upstream" in
     *) fail "$UPSTREAM_ERROR" ;;
 esac
 host="${rest%%:*}"
-[ -n "$host" ] || fail "$UPSTREAM_ERROR"
 case "$host" in
     *[!A-Za-z0-9.-]*) fail "$UPSTREAM_ERROR" ;;
 esac
