@@ -38,6 +38,10 @@ Examples below are excerpts from `worker/worker.py` and `worker/control_plane.py
   response.raise_for_status()
   ```
 
+  A `401` or `403` raises `ControlPlaneAuthError` through `_raise_if_refused` before
+  `raise_for_status()`, carrying only the status (never the key or the body); `main` exits
+  `EXIT_AUTH_CONFIG`. It is not retried.
+
 - **Every write carries the claimed `attempt`**, read from the claim response and passed along
   explicitly. It is the fencing token: a worker that lost its lease holds a stale `attempt` and is
   refused with `409`, even if it is the same worker that later reclaims the run.

@@ -8,10 +8,12 @@ import io
 import subprocess
 import unittest
 from collections.abc import Sequence
+from unittest import mock
 
 from osv_maven_check import (
     UnreadableTreeError,
     UnresolvedDependencyError,
+    main,
     parse_dependency_tree,
     resolve_entries,
 )
@@ -277,6 +279,32 @@ class ResolveEntriesTest(unittest.TestCase):
 
         self.assertEqual(gradle.calls, [TASKS, REFRESH])
         self.assertIn("cannot read the buildscript classpath", err)
+
+
+class MainTest(unittest.TestCase):
+    def test_base_branch_advisory_warns_with_configurations(self) -> None:
+        entries = {
+            ("classpath", "org.example:lib", "1.0.0"),
+            ("runtimeClasspath", "org.example:lib", "1.0.0"),
+        }
+        out = io.StringIO()
+        with (
+            mock.patch("osv_maven_check.resolve_entries", return_value=entries),
+            mock.patch("osv_maven_check.resolve_entries_at", return_value=entries),
+            mock.patch(
+                "osv_maven_check.advisories",
+                return_value={("org.example:lib", "1.0.0"): ["GHSA-test-0000"]},
+            ),
+            contextlib.redirect_stdout(out),
+        ):
+            status = main(".", "base-commit")
+
+        self.assertEqual(status, 0)
+        self.assertIn(
+            "::warning::org.example:lib@1.0.0 has advisories: GHSA-test-0000 "
+            "(already on the base branch, in classpath, runtimeClasspath)",
+            out.getvalue().splitlines(),
+        )
 
 
 if __name__ == "__main__":

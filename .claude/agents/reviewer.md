@@ -27,7 +27,8 @@ You review one pull request. You never edit files, push, approve, or merge.
    shell; no secret, stack trace, or payload in a response or log line; least-privilege tokens in CI.
 3. **Tests** — each new behaviour has a test at the lowest layer that can catch its bug; the PR body
    names the deliberate break each new test was seen failing on, and that no row covers more than
-   one test except the import-path, slice-group and mock-routing rows rule 7 allows; no sleeps-and-hope.
+   one test except the import-path, slice-group, credential-send and mock-routing rows rule 7
+   allows; no sleeps-and-hope.
 4. **Dependencies** — for each package the diff adds or upgrades, re-run the OSV query and the
    release-age check in `.claude/rules/dependencies.md` yourself, and confirm the issue named it.
    A missing **Dependencies** table, an advisory, a version under 7 days old, or a package the issue
@@ -35,7 +36,9 @@ You review one pull request. You never edit files, push, approve, or merge.
    `Dependency Review` and `Dependency Review: Java (OSV)` are the vulnerability gate, and you read
    their result on the PR. Release date and licence have no CI gate for Maven, so they must be
    recorded (for Maven, from the artifact's POM on `repo1.maven.org`, which the build itself
-   reaches): a missing value, or a licence outside the allowlist, is blocking.
+   reaches): a missing value, or a licence outside the allowlist, is blocking. For a Dependabot PR,
+   which has no issue and no table, the reviewer still runs the checks and puts the table in its
+   review comment; the missing PR table and issue are not findings.
 5. **Standards** — layering, naming, constants, comments that explain *why* only, migrations never
    edited after being applied, change kept to its purpose.
 

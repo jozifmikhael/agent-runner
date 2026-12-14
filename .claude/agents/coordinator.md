@@ -187,8 +187,9 @@ pick up.
      Then, in this order, skipping parts already done: add `Vetoed: <milestone name> — <owner's
      reason>` to the #64 body; close open PRs whose issues are in the milestone; close the draft
      issues the planner wrote for it (the owner's `idea` issues stay open); close the step-8 PR if it
-     is open, or if it merged and no open PR removes the milestone, dispatch a `chore` agent for a
-     standards PR that removes it from *Milestones*; remove the milestone from its issues; close the
+     is open, or if it merged, `CLAUDE.md` still lists the milestone, and no open PR removes it,
+     dispatch a `chore` agent for a standards PR that removes it from *Milestones*; remove the
+     milestone from its issues; close the
      milestone last, which ends this trigger.
    - **Resume:** an open milestone created by step 8 (its description has an `Issues:` list) and not
      vetoed, whose list still has an entry that is a title rather than a `#<number>`, or that has

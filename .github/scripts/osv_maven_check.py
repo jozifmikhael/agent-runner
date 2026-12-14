@@ -245,7 +245,11 @@ def main(project: str, base_commit: str | None) -> int:
             print(f"::error::{message} (added to {', '.join(added_to)})")
             failed = True
         else:
-            print(f"::warning::{message} (already on the base branch)")
+            configurations = sorted(c for c, n, v in head if (n, v) == (name, version))
+            print(
+                f"::warning::{message} (already on the base branch, "
+                f"in {', '.join(configurations)})"
+            )
     return 1 if failed else 0
 
 

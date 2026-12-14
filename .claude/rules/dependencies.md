@@ -58,7 +58,11 @@ or a person adds, or upgrades outside Dependabot.
 3. **What else it brings.**
    - **Licence.** Must be on the allowlist in `.github/workflows/dependency-review.yml`. Check the
      SPDX id GitHub's dependency graph reports as well as the registry's: they can differ, as the
-     allowlist comment for `typing-extensions` shows.
+     allowlist comment for `typing-extensions` shows. For a Docker base image, the licence check
+     covers the software the image is pulled for (the JDK, Python, Node, nginx, Postgres, ...), not
+     the distribution's OS packages, because our images are built and run locally and never
+     published. Publishing an image reopens this rule. Record that licence in the table, and record
+     vulnerabilities as `n/a (image; no OSV ecosystem)` until an image-scan job covers it.
    - **Maintenance.** A release in the last 12 months, more than one maintainer or an organisation
      behind it, and the OpenSSF Scorecard from `https://api.deps.dev/v3/projects/github.com%2F<owner>%2F<repo>`.
      A score under 5 needs a sentence on why it is still the right choice.
@@ -99,6 +103,11 @@ section, and carry on. None of them waits for a person.
 1. **An advisory, or a version under 7 days old:** pin the newest version that passes every check.
    For a BOM-managed Java package, that is the newest patch the BOM line allows, set with the
    dependency-management `ext` property or an explicit version with a comment naming the advisory.
+   For a package on the build's plugin classpath, which the BOM does not manage, add `buildscript {
+   dependencies { constraints { classpath("<group>:<artifact>:<version>") { because("<advisory>") }
+   } } }` above `plugins {}`, with a comment naming the plugin that brings it. 'Newest' means the
+   newest on the registry that passes every check; matching a version another configuration resolves
+   is not a reason to pin an older one.
 2. **No version passes, or the package fails on maintenance, footprint, cost or install-time code:**
    use an alternative package that passes, or build our own under the 150-line rule in check 1.
 3. **A licence outside the allowlist:** only the licences in this table may get an exception, and
@@ -112,6 +121,7 @@ section, and carry on. None of them waits for a person.
    |---|---|---|
    | `Python-2.0.1` | any package | GitHub's spelling of the PSF licence, already allowed as `PSF-2.0` |
    | `CC-BY-4.0` | data-only packages (no executable code, e.g. `caniuse-lite`) | attribution-only licence on data we ship unmodified |
+   | `GPL-2.0-only WITH Classpath-exception-2.0` | JDK base images (e.g. eclipse-temurin) | every OpenJDK build carries it, the classpath exception leaves the programs it runs unaffected, and the image is never distributed |
 4. **Nothing above works:** the coordinator asks the `planner` for a decision (see
    `.claude/agents/coordinator.md`, *Unblock*) on scoping the feature down so it needs no new
    package, and records it on the issue.
@@ -122,6 +132,14 @@ section, and carry on. None of them waits for a person.
   BOM where it manages them. npm uses a committed `package-lock.json`.
 - GitHub Actions are pinned to a full commit SHA, with the version tag in a comment. The repository
   settings refuse unpinned actions, and allow only GitHub-owned actions plus the named list.
+  For a GitHub Action: confirm the pin with `git ls-remote https://github.com/<owner>/<repo>
+  'refs/tags/<tag>*'`; the pinned SHA must equal the tag's commit (the `^{}` line for an annotated
+  tag). Query OSV with ecosystem `GitHub Actions` and name `<owner>/<repo>`. Take the release date
+  from the release's `published_at`; where that is unreachable, record the tagged commit's committer
+  date and `(commit date)`. The licence is the `LICENSE` file at the tag.
+- Packages released in lockstep that pin each other exactly (e.g. `httpx2` and `httpcore2`) are put
+  in one Dependabot `groups` entry in `.github/dependabot.yml`, so they are proposed and upgraded in
+  one PR.
 - Docker base images are pinned by digest. For a Docker Official Image (e.g. `eclipse-temurin`),
   whose tags are rebuilt every few days, the 7-day rule applies to the upstream release (for
   example JDK 21.0.x), not to the re-pushed tag; record the digest's push date beside the pin. Any
@@ -140,6 +158,9 @@ Every PR that adds or upgrades a dependency outside Dependabot carries this tabl
 | `vitest@3.2.4` | test | test runner for Vite; no stdlib equivalent | none | 2026-06-12 | MIT | 7.1 | 31 |
 ```
 
+When the coordinator adds or changes a pin on a Dependabot PR, it posts the **Dependencies** table
+for every pin it touched as a PR comment, because it cannot edit a Dependabot PR body.
+
 ## CI backstop (applies to every PR, Dependabot's included)
 
 - Dependency Review fails on an advisory of any severity and on a licence outside the allowlist,
@@ -149,7 +170,9 @@ Every PR that adds or upgrades a dependency outside Dependabot carries this tabl
   configuration and the build's plugins, and checks each exact version against OSV. An advisory on a
   package the PR adds to a configuration, or changes, fails the job. An advisory on a package already
   on the base branch is a warning, and the coordinator opens a `fix/` issue to upgrade it, so an old
-  dependency's new advisory is fixed without stopping unrelated work. The job checks
+  dependency's new advisory is fixed without stopping unrelated work. The warning names the
+  configurations that carry the version; the fix issue targets those configurations. `classpath` is
+  the build's plugin classpath (`./gradlew buildEnvironment`). The job checks
   vulnerabilities only: no CI job checks a Maven licence or release date, so the reviewer reads each
   added Maven artifact's POM and blocks on a licence outside the allowlist or a version under 7 days
   old.

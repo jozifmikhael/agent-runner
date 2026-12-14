@@ -56,8 +56,11 @@ Repo root:
 
 - Setup: `python -m venv .venv`, then `.venv/Scripts/python.exe -m pip install -r requirements-dev.txt`
   (runtime plus test and lint tools)
-- Run: `AGENT_LLM=fake .venv/Scripts/python.exe worker.py <worker-id>`, or `AGENT_LLM=fake python worker.py <worker-id>`
-  with `.venv` activated. `AGENT_LLM` is required (`fake` or `anthropic`). Each worker needs a distinct id.
+- Run: `AGENT_LLM=fake AGENT_RUNNER_API_KEY=<the worker's test key> .venv/Scripts/python.exe
+  worker.py <worker-id>`, or `AGENT_LLM=fake AGENT_RUNNER_API_KEY=<the worker's test key> python
+  worker.py <worker-id>`
+  with `.venv` activated. `AGENT_LLM` is required (`fake`, `anthropic` or `claude-code`; only `fake`
+  in CI and agent runs). A missing or refused key exits 4. Each worker needs a distinct id.
 - Control plane URL: `CONTROL_PLANE_URL`, default `http://127.0.0.1:8080`
 - Tests: `.venv/Scripts/python.exe -m pytest` (unit tests, no control plane needed)
 - Lint and format: `.venv/Scripts/python.exe -m ruff check .` and `... -m ruff format --check .`;
@@ -126,8 +129,9 @@ Do not re-litigate these without a reason that did not exist when they were made
 - **Flyway owns the schema.** Never edit an applied migration; add the next `V<n>__`.
 - **`runs` holds current state, `run_events` is append-only history.** Not event sourcing: state is
   stored directly, events are supplementary.
-- **Bind to localhost** until authentication exists (milestone 7). The worker id in the path is an
-  *assertion*, not an authenticated identity, until then. Describe it accurately.
+- **Bind to localhost** until the deployment ticket (#60) overrides it. A worker key is bound to one
+  worker id, so the id in the path is authenticated (`WorkerPathAuthorizationManager`). `reviewer`
+  on a decision is a label the client supplies; the key identifies the client, not the person.
 
 ## Before opening a PR
 
@@ -137,7 +141,8 @@ Do not re-litigate these without a reason that did not exist when they were made
 - Dashboard: `npm run lint`, `npm run format:check`, `npm run build` and `npm test` pass from
   `dashboard/`.
 - The PR title is `M<n>: <what changed>`. The body says what changed, why, and how it was tested,
-  and links issues with `Closes #n`.
+  and links issues with `Closes #n`. Never write a GitHub closing keyword (`close`, `fix`, `resolve`
+  and their `-s`/`-d` forms) before `#n` in a PR body unless the PR should close #n.
 
 ## Working with coding agents
 
@@ -214,6 +219,12 @@ Work flows ticket -> branch -> PR -> review -> merge, the same for people and ag
   that, the CI job that runs the scripted check is the live check, with its log lines quoted. When the
   behaviour cannot be observed until a later ticket lands (a client sends a credential before the
   server checks it), the live check moves into that ticket's *Done when*, noted on both issues.
+  A *Done when* step that runs a command needing a host the sandbox cannot reach is met by the CI
+  job running the same command, with its log lines quoted and the host named. In the cloud sandbox,
+  Chromium for an E2E check is `/opt/pw-browsers/chromium`, passed with `--no-sandbox` through a temp
+  config's `executablePath`.
+- **A flaky test** the change did not cause goes in its own `fix/` PR (re-run the failed job first,
+  per `coordinator.md` section 3).
 
 ## Git workflow
 

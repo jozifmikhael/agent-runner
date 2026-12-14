@@ -16,6 +16,16 @@ updates:
     target-branch: develop
     cooldown:
       default-days: 7
+    groups:
+      httpx2-and-httpcore2:
+        patterns:
+          - "httpx2"
+          - "httpcore2"
+      httpx2-and-httpcore2-security:
+        applies-to: security-updates
+        patterns:
+          - "httpx2"
+          - "httpcore2"
   - package-ecosystem: github-actions
     directory: /
     schedule:

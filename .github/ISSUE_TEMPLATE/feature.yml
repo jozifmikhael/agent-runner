@@ -50,7 +50,7 @@ body:
     attributes:
       label: Failure modes
       description: |
-        Timeouts, crashes, restarts, concurrent callers, retries, partial writes. For each: the expected behaviour.
+        Timeouts, crashes, restarts, concurrent callers, retries, partial writes. For each: the expected behaviour and the test whose break is its code path.
     validations:
       required: true
   - type: textarea
