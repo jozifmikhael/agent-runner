@@ -50,7 +50,7 @@ async function postWorker(
 ): Promise<void> {
   const response = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}/runs/${run.id}/${path}`,
-    { headers: WORKER_AUTH, data: { attempt: run.attempt, ...body } },
+    { data: { attempt: run.attempt, ...body } },
   );
   expect(response.ok(), `${path} rejected: ${response.status()}`).toBe(true);
 }
