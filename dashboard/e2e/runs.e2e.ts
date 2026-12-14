@@ -224,7 +224,6 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   const decision = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/runs/${run.id}/decision`,
     {
-      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
       data: { decision: 'approved', reviewer: 'e2e-reviewer' },
     },
   );
