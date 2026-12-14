@@ -55,15 +55,16 @@ that run.
    it covers, and its one break fails each of them; the observed failure records the count
    (`9 of 9 failed`). A test in the group that the break did not fail is left out of that row and
    gets its own row with its own break. Apart from the import-path row, the slice-group rows, the
-   credential-send row and the mock-routing row, each row covers exactly one test. The break table is complete in the PR body, with no pointers
+   credential-send row and the mock-routing row, each row covers exactly one test. The break table
+   is complete in the PR body, with no pointers
    elsewhere. A reviewer blocks on the table only when a new or changed test has no row, its row's
    break could not fail it, or its observed failure was not seen (not run yet, a compile error or a
    missing symbol); any other slip in a row's format is a nit, fixed without another review round.
    - **Test** is the full method name, never abbreviated or elided with `...`.
    - **Observed failure** is the assertion message or status line copied from the run output
      (`Status expected:<400> but was:<200>`), never a summary such as "failed". A count is allowed
-     only on a slice-group or mock-routing row. A missing symbol or compile error is not a failure: break the
-     behaviour instead.
+     only on a slice-group, credential-send or mock-routing row. A missing symbol or compile error is
+     not a failure: break the behaviour instead.
    - A parameterized test gets one row per case, unless the cases form a slice group. A changed test whose only change is routing a request
      around new mocks shares one row with one break, and the row records the count.
    - One break that cannot trip every assertion of a test gets one row per break.
@@ -84,8 +85,9 @@ that run.
      enforcing PR carries the credential-removal breaks.
    - A break must fail at an assertion of the named behaviour, not at a precondition wait. A
      pure-configuration test may accept a context-start failure, quoting the exception line.
-   - When a break makes the test raise rather than fail an assertion, the observed failure is the
-     exception line copied from the run, never the assertion it would have reached.
+   - When a break makes the code under test raise (not a precondition wait in the test), the
+     observed failure is the exception line copied from the run, never the assertion it would have
+     reached.
    - A test renamed from the name the issue gives it is listed under the PR body's *Deviations*
      with the old and new names.
    - A CI step that checks build output (a grep over `dist/`) gets a break row. The break may be
@@ -130,3 +132,6 @@ that run.
   from the database being disabled.
 - Python: pytest, `responses` (fake the control plane at the transport layer so the request code
   really runs), `caplog`, `monkeypatch`. A test that expects `main` to stop before claiming patches `worker.run_loop` to `pytest.fail`.
+- A test that expects a background thread to end by itself (the heartbeat after a `409`) calls
+  `thread.join(timeout=...)` and asserts `not thread.is_alive()` before any call that stops it
+  (`stop_heartbeat`), so the stop cannot hide a thread that kept running.

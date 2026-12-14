@@ -178,9 +178,17 @@ excerpts from the codebase; the named file is the reference to copy from.
 - Swagger UI stays off unless `agent-runner.api-docs.ui-enabled` is true.
 - CORS is an explicit origin allowlist (`agent-runner.cors.allowed-origins`), never a wildcard, and
   covers `/api/v1/runs/**` only: workers are never called from a browser.
-  The dashboard proxy adds the client key on the server side, so for a browser the key acts like a cookie. CSRF protection on `/api/v1` is CORS refusing a foreign `Origin` on the actual request, not only on the preflight. Every path a browser may call sits under `CorsConfig.CLIENT_API_PATTERN`, and a slice test sends a real cross-origin `POST` with a valid client key and expects `403`.
-- CSRF stays off only while the API has no ambient credential (cookie, session, HTTP Basic); adding one turns CSRF on and removes the CodeQL exclusion in the same change.
-- Boot 4's `@WebMvcTest` includes Spring Security only with `spring-boot-security-test`, so a slice that needs the chain imports `SecurityConfig` (`@EnableWebSecurity`) and its beans; with a separate management port, `EndpointRequest` matches only on that port, so API-port paths fall to the catch-all chain.
+  The dashboard proxy adds the client key on the server side, so for a browser the key acts like a
+  cookie. CSRF protection on `/api/v1` is CORS refusing a foreign `Origin` on the actual request,
+  not only on the preflight. Every path a browser may call sits under
+  `CorsConfig.CLIENT_API_PATTERN`, and a slice test sends a real cross-origin `POST` with a valid
+  client key and expects `403`.
+- CSRF stays off only while the API has no ambient credential (cookie, session, HTTP Basic); adding
+  one turns CSRF on in the same change, and removes any CodeQL suppression of the CSRF query.
+- Boot 4's `@WebMvcTest` includes Spring Security only with `spring-boot-security-test`, so a slice
+  that needs the chain imports `SecurityConfig` (`@EnableWebSecurity`) and its beans; with a
+  separate management port, `EndpointRequest` matches only on that port, so API-port paths fall to
+  the catch-all chain.
 
 ## Style
 

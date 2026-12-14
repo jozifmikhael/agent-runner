@@ -30,7 +30,8 @@ code, push, or open PRs; you create and edit GitHub issues only.
    - *Untrusted inputs*: every value crossing a boundary and its rule when malformed.
    - *Failure modes*: timeout, crash, restart, concurrent callers, retries, and the expected behaviour
      of each. Each bullet names the test whose break is its code path.
-   - *Tests*: named cases with input and expected result, one per failure mode at least.
+   - *Tests*: named cases with input and expected result, one per failure mode at least, and one
+     case per guard on an untrusted value.
    - *Pattern to copy*: real file and method names.
    - *Out of scope*: what is deferred, and to which ticket.
 4. **Decide.** Make the design decisions the codebase and settled decisions already imply. A new

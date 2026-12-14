@@ -102,7 +102,12 @@ section, and carry on. None of them waits for a person.
 
 1. **An advisory, or a version under 7 days old:** pin the newest version that passes every check.
    For a BOM-managed Java package, that is the newest patch the BOM line allows, set with the
-   dependency-management `ext` property or an explicit version with a comment naming the advisory. For a package on the build's plugin classpath, which the BOM does not manage, add `buildscript { dependencies { constraints { classpath("<group>:<artifact>:<version>") { because("<advisory>") } } } }` above `plugins {}`, with a comment naming the plugin that brings it. 'Newest' means the newest on the registry that passes every check; matching a version another configuration resolves is not a reason to pin an older one.
+   dependency-management `ext` property or an explicit version with a comment naming the advisory.
+   For a package on the build's plugin classpath, which the BOM does not manage, add `buildscript {
+   dependencies { constraints { classpath("<group>:<artifact>:<version>") { because("<advisory>") }
+   } } }` above `plugins {}`, with a comment naming the plugin that brings it. 'Newest' means the
+   newest on the registry that passes every check; matching a version another configuration resolves
+   is not a reason to pin an older one.
 2. **No version passes, or the package fails on maintenance, footprint, cost or install-time code:**
    use an alternative package that passes, or build our own under the 150-line rule in check 1.
 3. **A licence outside the allowlist:** only the licences in this table may get an exception, and
@@ -127,8 +132,14 @@ section, and carry on. None of them waits for a person.
   BOM where it manages them. npm uses a committed `package-lock.json`.
 - GitHub Actions are pinned to a full commit SHA, with the version tag in a comment. The repository
   settings refuse unpinned actions, and allow only GitHub-owned actions plus the named list.
-  For a GitHub Action: confirm the pin with `git ls-remote https://github.com/<owner>/<repo> 'refs/tags/<tag>*'`; the pinned SHA must equal the tag's commit (the `^{}` line for an annotated tag). Query OSV with ecosystem `GitHub Actions` and name `<owner>/<repo>`. Take the release date from the release's `published_at`; where that is unreachable, record the tagged commit's committer date and `(commit date)`. The licence is the `LICENSE` file at the tag.
-- Packages released in lockstep that pin each other exactly (e.g. `httpx2` and `httpcore2`) are put in one Dependabot `groups` entry in `.github/dependabot.yml`, so they are proposed and upgraded in one PR.
+  For a GitHub Action: confirm the pin with `git ls-remote https://github.com/<owner>/<repo>
+  'refs/tags/<tag>*'`; the pinned SHA must equal the tag's commit (the `^{}` line for an annotated
+  tag). Query OSV with ecosystem `GitHub Actions` and name `<owner>/<repo>`. Take the release date
+  from the release's `published_at`; where that is unreachable, record the tagged commit's committer
+  date and `(commit date)`. The licence is the `LICENSE` file at the tag.
+- Packages released in lockstep that pin each other exactly (e.g. `httpx2` and `httpcore2`) are put
+  in one Dependabot `groups` entry in `.github/dependabot.yml`, so they are proposed and upgraded in
+  one PR.
 - Docker base images are pinned by digest. For a Docker Official Image (e.g. `eclipse-temurin`),
   whose tags are rebuilt every few days, the 7-day rule applies to the upstream release (for
   example JDK 21.0.x), not to the re-pushed tag; record the digest's push date beside the pin. Any
@@ -147,7 +158,8 @@ Every PR that adds or upgrades a dependency outside Dependabot carries this tabl
 | `vitest@3.2.4` | test | test runner for Vite; no stdlib equivalent | none | 2026-06-12 | MIT | 7.1 | 31 |
 ```
 
-When the coordinator adds or changes a pin on a Dependabot PR, it posts the **Dependencies** table for every pin it touched as a PR comment, because it cannot edit a Dependabot PR body.
+When the coordinator adds or changes a pin on a Dependabot PR, it posts the **Dependencies** table
+for every pin it touched as a PR comment, because it cannot edit a Dependabot PR body.
 
 ## CI backstop (applies to every PR, Dependabot's included)
 
@@ -158,7 +170,9 @@ When the coordinator adds or changes a pin on a Dependabot PR, it posts the **De
   configuration and the build's plugins, and checks each exact version against OSV. An advisory on a
   package the PR adds to a configuration, or changes, fails the job. An advisory on a package already
   on the base branch is a warning, and the coordinator opens a `fix/` issue to upgrade it, so an old
-  dependency's new advisory is fixed without stopping unrelated work. The warning names the configurations that carry the version; the fix issue targets those configurations. `classpath` is the build's plugin classpath (`./gradlew buildEnvironment`). The job checks
+  dependency's new advisory is fixed without stopping unrelated work. The warning names the
+  configurations that carry the version; the fix issue targets those configurations. `classpath` is
+  the build's plugin classpath (`./gradlew buildEnvironment`). The job checks
   vulnerabilities only: no CI job checks a Maven licence or release date, so the reviewer reads each
   added Maven artifact's POM and blocks on a licence outside the allowlist or a version under 7 days
   old.

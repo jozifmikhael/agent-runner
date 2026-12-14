@@ -51,7 +51,7 @@ Examples below are excerpts from `worker/worker.py` and `worker/control_plane.py
     immediate;
   - report a lost run through a second `Event` that the main thread checks between stages and
     before completing, never by raising across threads;
-  - are always `join()`ed in a `finally`, and joined with a timeout before any call that stops them;
+  - are always `join()`ed in a `finally`;
   - report *every* exit other than a requested stop: the loop is wrapped so any exception sets the
     lost `Event` before re-raising. A thread that dies quietly is worse than one never started.
 - **A heartbeat that fails transiently is retried on the next interval**: check `409` first (lost,

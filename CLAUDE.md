@@ -56,8 +56,11 @@ Repo root:
 
 - Setup: `python -m venv .venv`, then `.venv/Scripts/python.exe -m pip install -r requirements-dev.txt`
   (runtime plus test and lint tools)
-- Run: `AGENT_LLM=fake AGENT_RUNNER_API_KEY=<the worker's test key> .venv/Scripts/python.exe worker.py <worker-id>`, or `AGENT_LLM=fake AGENT_RUNNER_API_KEY=<the worker's test key> python worker.py <worker-id>`
-  with `.venv` activated. `AGENT_LLM` is required (`fake`, `anthropic` or `claude-code`; only `fake` in CI and agent runs). A missing or refused key exits 4. Each worker needs a distinct id.
+- Run: `AGENT_LLM=fake AGENT_RUNNER_API_KEY=<the worker's test key> .venv/Scripts/python.exe
+  worker.py <worker-id>`, or `AGENT_LLM=fake AGENT_RUNNER_API_KEY=<the worker's test key> python
+  worker.py <worker-id>`
+  with `.venv` activated. `AGENT_LLM` is required (`fake`, `anthropic` or `claude-code`; only `fake`
+  in CI and agent runs). A missing or refused key exits 4. Each worker needs a distinct id.
 - Control plane URL: `CONTROL_PLANE_URL`, default `http://127.0.0.1:8080`
 - Tests: `.venv/Scripts/python.exe -m pytest` (unit tests, no control plane needed)
 - Lint and format: `.venv/Scripts/python.exe -m ruff check .` and `... -m ruff format --check .`;
@@ -126,7 +129,9 @@ Do not re-litigate these without a reason that did not exist when they were made
 - **Flyway owns the schema.** Never edit an applied migration; add the next `V<n>__`.
 - **`runs` holds current state, `run_events` is append-only history.** Not event sourcing: state is
   stored directly, events are supplementary.
-- **Bind to localhost** until the deployment ticket (#60) overrides it. A worker key is bound to one worker id, so the id in the path is authenticated (`WorkerPathAuthorizationManager`). `reviewer` on a decision is a label the client supplies; the key identifies the client, not the person.
+- **Bind to localhost** until the deployment ticket (#60) overrides it. A worker key is bound to one
+  worker id, so the id in the path is authenticated (`WorkerPathAuthorizationManager`). `reviewer`
+  on a decision is a label the client supplies; the key identifies the client, not the person.
 
 ## Before opening a PR
 
@@ -136,7 +141,8 @@ Do not re-litigate these without a reason that did not exist when they were made
 - Dashboard: `npm run lint`, `npm run format:check`, `npm run build` and `npm test` pass from
   `dashboard/`.
 - The PR title is `M<n>: <what changed>`. The body says what changed, why, and how it was tested,
-  and links issues with `Closes #n`. Never write `fix #n`, `fixes #n` or `closes #n` in a PR body unless the PR should close #n.
+  and links issues with `Closes #n`. Never write a GitHub closing keyword (`close`, `fix`, `resolve`
+  and their `-s`/`-d` forms) before `#n` in a PR body unless the PR should close #n.
 
 ## Working with coding agents
 
