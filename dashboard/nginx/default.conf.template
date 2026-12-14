@@ -38,7 +38,7 @@ server {
         proxy_buffering off;
         # Must outlast agent-runner.stream.keep-alive-interval (15 s).
         proxy_read_timeout 60s;
-        client_max_body_size 2m;
+        client_max_body_size 1m;
     }
 
     location /api/v1/runs/ {
