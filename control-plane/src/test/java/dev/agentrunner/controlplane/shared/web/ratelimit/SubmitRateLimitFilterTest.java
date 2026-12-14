@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,11 +26,12 @@ import tools.jackson.databind.json.JsonMapper;
 class SubmitRateLimitFilterTest {
 
     private static final String RUNS_PATH = "/api/v1/runs";
+    private static final int PER_MINUTE = 60;
     private static final String RATE_LIMITED_TYPE = "urn:agent-runner:problem:rate-limited";
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
-    private final SubmitRateLimiter limiter = new SubmitRateLimiter(new RateLimitProperties(1),
-            new AtomicLong()::get);
+    private final SubmitRateLimiter limiter = new SubmitRateLimiter(
+            new RateLimitProperties(PER_MINUTE), new AtomicLong()::get);
     private final SubmitRateLimitFilter filter = new SubmitRateLimitFilter(limiter,
             new ProblemDetailsWriter(jsonMapper));
     private final MockHttpServletResponse response = new MockHttpServletResponse();
@@ -53,7 +55,7 @@ class SubmitRateLimitFilterTest {
     @Test
     void onlyPostRunsIsLimited() throws Exception {
         authenticate(new ClientPrincipal("dashboard"));
-        limiter.tryAcquire("dashboard");
+        emptyBucket("dashboard");
 
         var list = new MockFilterChain();
         filter.doFilter(new MockHttpServletRequest("GET", RUNS_PATH), response, list);
@@ -69,13 +71,13 @@ class SubmitRateLimitFilterTest {
     @Test
     void refusalWrites429ProblemWithRetryAfter() throws Exception {
         authenticate(new ClientPrincipal("dashboard"));
-        limiter.tryAcquire("dashboard");
+        emptyBucket("dashboard");
 
         filter.doFilter(new MockHttpServletRequest("POST", RUNS_PATH), response, chain);
 
         var body = jsonMapper.readTree(response.getContentAsString());
         assertThat(response.getStatus()).isEqualTo(429);
-        assertThat(response.getHeader("Retry-After")).isEqualTo("60");
+        assertThat(response.getHeader("Retry-After")).isEqualTo("1");
         assertThat(response.getContentType()).isEqualTo("application/problem+json");
         assertThat(body.get("type").asString()).isEqualTo(RATE_LIMITED_TYPE);
         assertThat(body.get("detail").asString()).isEqualTo("Too many submissions; retry later");
@@ -85,7 +87,7 @@ class SubmitRateLimitFilterTest {
     @Test
     void percentEncodedPathIsStillLimited() throws Exception {
         authenticate(new ClientPrincipal("dashboard"));
-        limiter.tryAcquire("dashboard");
+        emptyBucket("dashboard");
         var request = new MockHttpServletRequest("POST", "/api/v1/%72uns");
         request.setServletPath(RUNS_PATH);
 
@@ -97,7 +99,7 @@ class SubmitRateLimitFilterTest {
 
     @Test
     void theBucketBelongsToTheAuthenticatedClient() throws Exception {
-        limiter.tryAcquire("dashboard");
+        emptyBucket("dashboard");
         authenticate(new ClientPrincipal("other"));
 
         filter.doFilter(new MockHttpServletRequest("POST", RUNS_PATH), response, chain);
@@ -119,6 +121,10 @@ class SubmitRateLimitFilterTest {
         assertThatThrownBy(() -> filter.doFilter(new MockHttpServletRequest("POST", RUNS_PATH),
                 response, chain)).isInstanceOf(IllegalStateException.class);
         assertThat(chain.getRequest()).isNull();
+    }
+
+    private void emptyBucket(final String client) {
+        IntStream.range(0, PER_MINUTE).forEach((i) -> limiter.tryAcquire(client));
     }
 
     private static void authenticate(final ApiPrincipal principal) {
