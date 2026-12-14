@@ -123,21 +123,96 @@ describe('mergeSnapshot', () => {
     status: 'running',
     updatedAt: '2026-01-01T00:00:09Z',
   });
+  const NO_ARRIVALS: ReadonlySet<string> = new Set();
 
   it('keepsAStoredRunThatIsNewerThanTheSnapshotCopy', () => {
-    expect(mergeSnapshot([fresh], [stale], null)).toEqual([fresh]);
+    expect(mergeSnapshot([fresh], [stale], null, NO_ARRIVALS, false)).toEqual([
+      fresh,
+    ]);
   });
 
   it('takesTheSnapshotCopyWhenItIsNewerOrSame', () => {
-    expect(mergeSnapshot([stale], [fresh], null)).toEqual([fresh]);
-    expect(mergeSnapshot([fresh], [fresh], null)).toEqual([fresh]);
+    expect(mergeSnapshot([stale], [fresh], null, NO_ARRIVALS, false)).toEqual([
+      fresh,
+    ]);
+    expect(mergeSnapshot([fresh], [fresh], null, NO_ARRIVALS, false)).toEqual([
+      fresh,
+    ]);
   });
 
   it('dropsAStoredRunTheSnapshotDoesNotContain', () => {
-    expect(mergeSnapshot([fresh], [], null)).toEqual([]);
+    expect(mergeSnapshot([fresh], [], null, NO_ARRIVALS, false)).toEqual([]);
   });
 
   it('dropsANewerStoredRunThatLeftTheFilter', () => {
-    expect(mergeSnapshot([fresh], [stale], 'queued')).toEqual([]);
+    expect(
+      mergeSnapshot([fresh], [stale], 'queued', NO_ARRIVALS, false),
+    ).toEqual([]);
+  });
+
+  it('keepsAnArrivedRunTheSnapshotDoesNotContain', () => {
+    const result = mergeSnapshot(
+      [NEWEST],
+      [NEWER, OLDER],
+      null,
+      new Set(['c']),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('placesAKeptRunInCreatedAtOrder', () => {
+    const result = mergeSnapshot(
+      [NEWER],
+      [NEWEST, OLDER],
+      null,
+      new Set(['b']),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('dropsAnArrivedRunOutsideTheFilter', () => {
+    const running = makeRun({
+      id: 'x',
+      status: 'running',
+      createdAt: NEWEST.createdAt,
+    });
+
+    const result = mergeSnapshot(
+      [running],
+      [NEWER],
+      'queued',
+      new Set(['x']),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['b']);
+  });
+
+  it('dropsAnArrivedRunBeyondTheLastRowWhenMorePagesExist', () => {
+    const result = mergeSnapshot(
+      [OLDER],
+      [NEWEST, NEWER],
+      null,
+      new Set(['a']),
+      true,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b']);
+  });
+
+  it('keepsAnArrivedRunBeyondTheLastRowWhenNoMorePagesRemain', () => {
+    const result = mergeSnapshot(
+      [OLDER],
+      [NEWEST, NEWER],
+      null,
+      new Set(['a']),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
   });
 });
