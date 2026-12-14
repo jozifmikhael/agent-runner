@@ -4,6 +4,9 @@
 #
 # The sweep interval is set far longer than any IT runs for, so @EnableScheduling never fires it
 # mid-test; LeaseExpiryIT calls LeaseSweepService.sweepExpiredLeases() directly instead.
+spring:
+  profiles:
+    active: test-keys
 agent-runner:
   lease:
     sweep-interval: 1h

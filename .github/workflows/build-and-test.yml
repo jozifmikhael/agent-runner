@@ -102,10 +102,14 @@ jobs:
       DATABASE_PASSWORD: contract
       CONTROL_PLANE_URL: http://127.0.0.1:8080
       CONTRACT_REQUIRED: "1"
-      # Fixed test keys from #58, not secrets. The control plane before #58 ignores them.
+      # Fixed test keys and their hashes (TestApiKeys), not secrets.
       AGENT_RUNNER_API_KEY: ar_test-contract-worker-key-not-a-secret000000
       AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
       CONTRACT_WORKER_ID: contract-worker
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: test-client
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+      AGENTRUNNER_AUTH_WORKERS_0_WORKERID: contract-worker
+      AGENTRUNNER_AUTH_WORKERS_0_SHA256: 2476db31112b94dfa0bf19fd511c620b4119fcc80b25bd53ea2845af14dc994b
       APP_LOG: ${{ github.workspace }}/control-plane.log
     steps:
       - name: Checkout
@@ -232,10 +236,14 @@ jobs:
       DATABASE_USER: e2e
       DATABASE_PASSWORD: e2e
       CONTROL_PLANE_URL: http://127.0.0.1:8080
-      # Fixed test keys, not secrets. The control plane before #58 ignores them.
+      # Fixed test keys and their hashes (TestApiKeys), not secrets.
       AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
       AGENT_RUNNER_E2E_WORKER_KEY: ar_test-e2e-worker-key-not-a-secret00000000000
       E2E_WORKER_ID: e2e-worker
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: test-client
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+      AGENTRUNNER_AUTH_WORKERS_0_WORKERID: e2e-worker
+      AGENTRUNNER_AUTH_WORKERS_0_SHA256: f5faadef86a8f350b691f1638fbbb5d4338c0385c99d14b4a6e6961eceaaf815
       APP_LOG: ${{ github.workspace }}/control-plane.log
     defaults:
       run:

@@ -23,6 +23,7 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -40,6 +41,7 @@ import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.service.LeaseSweepService;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -106,6 +108,7 @@ class EvaluationGateIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -128,6 +131,7 @@ class EvaluationGateIT {
         assertThat(storedScore(rounded)).isEqualByComparingTo("0.800");
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", rounded)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -141,6 +145,7 @@ class EvaluationGateIT {
 
         restTestClient.post()
                 .uri(COMPLETION_URI, WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.FAILED))
                 .exchange()
                 .expectStatus().isOk()
@@ -149,6 +154,7 @@ class EvaluationGateIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -162,6 +168,7 @@ class EvaluationGateIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "late"))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT)
@@ -169,6 +176,7 @@ class EvaluationGateIT {
                 .jsonPath("$.type").isEqualTo("urn:agent-runner:problem:run-not-held");
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new HeartbeatRequest(FIRST_ATTEMPT))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT)
@@ -176,6 +184,7 @@ class EvaluationGateIT {
                 .jsonPath("$.type").isEqualTo("urn:agent-runner:problem:run-not-held");
         restTestClient.post()
                 .uri(COMPLETION_URI, WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         evaluation(true, 1.0)))
                 .exchange()
@@ -191,6 +200,7 @@ class EvaluationGateIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", "worker-2")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization("worker-2"))
                 .exchange()
                 .expectStatus().isNoContent();
     }
@@ -255,6 +265,7 @@ class EvaluationGateIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs?status=awaiting_approval")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -279,6 +290,7 @@ class EvaluationGateIT {
     private UUID submitAndClaim() {
         var created = restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest("do the thing"))
                 .exchange()
                 .expectStatus().isCreated()
@@ -287,6 +299,7 @@ class EvaluationGateIT {
                 .getResponseBody();
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -298,6 +311,7 @@ class EvaluationGateIT {
     private void complete(final UUID runId, final EvaluationRequest evaluation) {
         restTestClient.post()
                 .uri(COMPLETION_URI, WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         evaluation))
                 .exchange()

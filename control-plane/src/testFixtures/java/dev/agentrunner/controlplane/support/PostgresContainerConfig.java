@@ -19,8 +19,16 @@ public class PostgresContainerConfig {
 
     private static final String POSTGRES_IMAGE = "postgres:16";
 
+    // stop() does nothing: Spring stops a container bean when its context closes, and the one
+    // shared container must outlive any single context (a test that starts and closes its own
+    // application would otherwise take the database from every other class). Ryuk removes it when
+    // the JVM exits.
     private static final PostgreSQLContainer POSTGRES_CONTAINER = new PostgreSQLContainer(
-            DockerImageName.parse(POSTGRES_IMAGE));
+            DockerImageName.parse(POSTGRES_IMAGE)) {
+        @Override
+        public void stop() {
+        }
+    };
 
     static {
         POSTGRES_CONTAINER.start();

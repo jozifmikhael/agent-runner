@@ -6,5 +6,5 @@ export { CLIENT_KEY, CONTROL_PLANE_URL };
 declare const process: { env: Record<string, string | undefined> };
 
 export const E2E_WORKER_KEY = process.env.AGENT_RUNNER_E2E_WORKER_KEY;
-// A fixed id: the control plane will bind the worker key to one id (#58).
+// A fixed id: the control plane binds each worker key to one id.
 export const E2E_WORKER_ID = process.env.E2E_WORKER_ID || 'e2e-worker';

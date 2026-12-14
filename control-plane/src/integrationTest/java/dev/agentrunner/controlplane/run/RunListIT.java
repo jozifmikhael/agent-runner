@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
@@ -22,6 +23,7 @@ import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -99,6 +101,7 @@ class RunListIT {
     void aMalformedCursorReturnsABadRequestProblemNamingTheCursor() {
         restTestClient.get()
                 .uri("/api/v1/runs?cursor=not-a-cursor")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isBadRequest()
                 .expectBody()
@@ -115,6 +118,7 @@ class RunListIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs?cursor=" + tampered)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isBadRequest()
                 .expectBody()
@@ -126,6 +130,7 @@ class RunListIT {
     void anUnknownStatusReturnsABadRequestProblem() {
         restTestClient.get()
                 .uri("/api/v1/runs?status=sleeping")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isBadRequest()
                 .expectBody()
@@ -136,6 +141,7 @@ class RunListIT {
     void aMissingRunReturnsANotFoundProblemWithItsType() {
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", UUID.randomUUID())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isNotFound()
                 .expectBody()
@@ -145,6 +151,7 @@ class RunListIT {
     private RunPageResponse getPage(final String query) {
         return restTestClient.get()
                 .uri("/api/v1/runs?" + query)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody(RunPageResponse.class)

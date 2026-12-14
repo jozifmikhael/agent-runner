@@ -1,0 +1,15 @@
+# Fixed public test keys (TestApiKeys), not secrets: only the hashes are configured.
+agent-runner:
+  auth:
+    clients:
+      - name: test-client
+        sha256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+    workers:
+      - worker-id: contract-worker
+        sha256: 2476db31112b94dfa0bf19fd511c620b4119fcc80b25bd53ea2845af14dc994b
+      - worker-id: e2e-worker
+        sha256: f5faadef86a8f350b691f1638fbbb5d4338c0385c99d14b4a6e6961eceaaf815
+      - worker-id: worker-1
+        sha256: c9b32e6c8a7e626b5b3fa514b8776810cc69341cfdbf05a071af40aed25f0bc1
+      - worker-id: worker-2
+        sha256: f1b3ff303dd48c82e778dd347466e197e447573253927eaec5960dd2069f304a

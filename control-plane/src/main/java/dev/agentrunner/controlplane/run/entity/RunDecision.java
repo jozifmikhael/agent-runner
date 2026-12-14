@@ -2,6 +2,6 @@ package dev.agentrunner.controlplane.run.entity;
 
 import java.time.Instant;
 
-// reviewer is an assertion, not an authenticated identity, until milestone 7; comment may be null.
+// reviewer is a label the authenticated client supplies; the API key identifies the client, not the person. comment may be null.
 public record RunDecision(Decision decision, String reviewer, String comment, Instant decidedAt) {
 }

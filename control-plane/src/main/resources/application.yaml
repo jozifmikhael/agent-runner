@@ -3,7 +3,7 @@ server:
   port: 8080
 
 # Health lives on its own port so the API port never serves /actuator, and so a later
-# authentication filter on the API does not have to exempt it. Bound to localhost like the API.
+# API key authentication does not have to exempt it. Bound to localhost like the API.
 management:
   server:
     port: 8081
@@ -28,6 +28,10 @@ management:
 spring:
   application:
     name: control-plane
+  autoconfigure:
+    exclude:
+      # Else Boot generates a user and logs its password; the API authenticates by key only.
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   config:
     import: "optional:file:./.env[.properties],optional:file:../.env[.properties]"
   datasource:
@@ -56,6 +60,11 @@ agent-runner:
   # Browser origins allowed to call /api/v1/runs/**. Empty means no cross-origin access.
   cors:
     allowed-origins: []
+  # SHA-256 hashes of API keys, never the keys. Empty means every /api/v1 request is refused.
+  # Each entry: {name, sha256} for a client, {worker-id, sha256} for a worker.
+  auth:
+    clients: []
+    workers: []
   stream:
     timeout: 30m
     keep-alive-interval: 15s
