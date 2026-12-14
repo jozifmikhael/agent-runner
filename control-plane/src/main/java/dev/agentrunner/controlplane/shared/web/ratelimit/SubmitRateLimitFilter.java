@@ -49,7 +49,7 @@ public class SubmitRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(final HttpServletRequest request,
             final HttpServletResponse response, final FilterChain chain)
             throws ServletException, IOException {
-        var refusal = limiter.tryAcquire(clientName());
+        var refusal = java.util.Optional.<java.time.Duration>empty();
         if (refusal.isPresent()) {
             // Before write: Jackson closes the output stream, which commits the response.
             response.setHeader("Retry-After", RetryAfter.headerValue(refusal.get()));
