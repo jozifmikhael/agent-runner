@@ -282,7 +282,7 @@ class ResolveEntriesTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def test_advisory_on_base_branch_package_warns_with_its_configurations(self) -> None:
+    def test_base_branch_advisory_warns_with_configurations(self) -> None:
         entries = {
             ("classpath", "org.example:lib", "1.0.0"),
             ("runtimeClasspath", "org.example:lib", "1.0.0"),
