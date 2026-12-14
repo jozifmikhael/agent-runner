@@ -20,10 +20,6 @@ case "$key" in
     "${KEY_PREFIX}"*) body="${key#"${KEY_PREFIX}"}" ;;
     *) fail "AGENT_RUNNER_CLIENT_KEY must be set to an API key" ;;
 esac
-[ "${#body}" -eq "$KEY_BODY_LENGTH" ] || fail "AGENT_RUNNER_CLIENT_KEY must be set to an API key"
-case "$body" in
-    *[!A-Za-z0-9_-]*) fail "AGENT_RUNNER_CLIENT_KEY must be set to an API key" ;;
-esac
 
 # An origin only: a path or trailing slash would become a URI part in `proxy_pass` and rewrite
 # request paths. https is refused because nginx does not verify upstream certificates by default.
