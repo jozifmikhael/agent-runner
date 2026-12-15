@@ -71,7 +71,7 @@ The key above is the public test key for `worker-1`; a real deployment gets its 
 
 | Variable | Meaning |
 |---|---|
-| `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty or not printable ASCII exits `4` before any request. |
+| `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty, or containing a space or a character outside printable ASCII exits `4` before any request. |
 | `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential), `anthropic` (real model calls) or `claude-code` (stages run through your local Claude Code CLI on your claude.ai subscription login). Unset or anything else exits `3` before claiming a run. |
 | `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic` and `claude-code`. |
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan. |
@@ -138,7 +138,7 @@ npm run lint && npm run format:check
 
 The dev and preview proxies add `Authorization: Bearer $AGENT_RUNNER_CLIENT_KEY` to every `/api`
 request when the variable is set, so the browser never holds the key (`EventSource` cannot set
-headers either). `npm test` and `npm run build` do not need it. A key with a character outside
+headers either). `npm test` and `npm run build` do not need it. A key with a space or a character outside
 printable ASCII is rejected at startup.
 
 End-to-end tests (`npm run test:e2e`, Playwright) drive the built app against a live control plane.
