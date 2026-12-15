@@ -322,6 +322,7 @@ test('listShowsTheMissingKeyTextOnARealRefusal', async ({ page }) => {
       const url = new URL(route.request().url());
       const response = await route.fetch({
         url: CONTROL_PLANE_URL + url.pathname + url.search,
+        headers: { Authorization: `Bearer ${CLIENT_KEY}` },
       });
       await route.fulfill({ response });
     },
