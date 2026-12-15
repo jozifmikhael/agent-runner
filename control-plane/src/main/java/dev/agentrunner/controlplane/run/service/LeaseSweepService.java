@@ -55,7 +55,7 @@ public class LeaseSweepService {
     private void recordMetrics(final LeaseSweepResult outcome) {
         metrics.leaseExpired(outcome.status());
         if (outcome.status() == RunStatus.FAILED) {
-            metrics.runFinished(RunStatus.FAILED);
+            metrics.runFinished(RunStatus.FAILED, outcome.id().toString());
         }
     }
 }

@@ -58,8 +58,8 @@ public class RunMetrics {
     }
 
     // Only a terminal status counts; the caller never passes a held or queued one.
-    public void runFinished(final RunStatus status) {
-        registry.counter(RUNS_FINISHED, TAG_STATUS, status.getStatus()).increment();
+    public void runFinished(final RunStatus status, final String runId) {
+        registry.counter(RUNS_FINISHED, TAG_STATUS, status.getStatus(), "run", runId).increment();
     }
 
     public void claimWaited(final boolean claimed, final Duration waited) {

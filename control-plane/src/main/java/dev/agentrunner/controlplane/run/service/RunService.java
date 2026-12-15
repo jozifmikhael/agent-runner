@@ -219,7 +219,7 @@ public class RunService {
         var completed = runRepository.complete(runId, workerId, attempt, completion)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
         if (gated != RunStatus.AWAITING_APPROVAL) {
-            metrics.runFinished(gated);
+            metrics.runFinished(gated, runId.toString());
         }
 
         return completed;
@@ -239,7 +239,7 @@ public class RunService {
         var decided = runRepository
                 .decide(runId, decision.resultingStatus(), decision, reviewer, comment)
                 .orElseThrow(() -> notAwaitingApprovalOrNotFound(runId));
-        metrics.runFinished(decision.resultingStatus());
+        metrics.runFinished(decision.resultingStatus(), runId.toString());
 
         return decided;
     }
