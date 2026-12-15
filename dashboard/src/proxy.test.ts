@@ -46,7 +46,18 @@ describe('api proxy', () => {
   });
 
   it('rejectsAKeyThatIsNotAValidHeaderValue', async () => {
-    const secret = 'ar_bad key\r\nX-Injected: 1';
+    const secret = 'ar_bad key';
+
+    const error = await configWithKey(secret).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      'AGENT_RUNNER_CLIENT_KEY is not a valid header value',
+    );
+  });
+
+  it('rejectsAKeyWithALineBreak', async () => {
+    const secret = 'ar_key\r\nX-Injected:1';
 
     const error = await configWithKey(secret).catch((e: unknown) => e);
 
