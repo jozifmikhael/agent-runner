@@ -101,6 +101,7 @@ jobs:
       DATABASE_USER: contract
       DATABASE_PASSWORD: contract
       CONTROL_PLANE_URL: http://127.0.0.1:8080
+      CONTROL_PLANE_MANAGEMENT_URL: http://127.0.0.1:8081
       CONTRACT_REQUIRED: "1"
       # Fixed test keys and their hashes (TestApiKeys), not secrets.
       AGENT_RUNNER_API_KEY: ar_test-contract-worker-key-not-a-secret000000

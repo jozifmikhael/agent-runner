@@ -48,6 +48,7 @@ dependencies {
 	implementation("org.postgresql:postgresql")
 	// Not in the Boot BOM. 3.2.x is the release line built against Spring Boot 4.2.
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	sharedTestDependencies.forEach { testImplementation(it) }
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
