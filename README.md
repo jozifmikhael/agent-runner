@@ -259,7 +259,7 @@ or task text. All requests are sampled (`management.tracing.sampling.probability
 
 | Variable | Meaning |
 |---|---|
-| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint (JSON bodies), e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
+| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | Set to `ecs` for JSON log lines. A line written under a span carries its ids in the fields `traceId` and `spanId` (32 and 16 hex characters); the default console format stays human-readable and shows them in the line's bracket. |
 
 The worker starts the trace: each run is a span `run` with one child span per stage (`stage plan`,
