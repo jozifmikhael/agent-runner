@@ -26,6 +26,9 @@ updates:
         patterns:
           - "httpx2"
           - "httpcore2"
+      opentelemetry:
+        patterns:
+          - "opentelemetry-*"
   - package-ecosystem: github-actions
     directory: /
     schedule:

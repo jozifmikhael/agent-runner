@@ -4,6 +4,7 @@ import time
 from typing import Any, NamedTuple
 
 import requests
+from opentelemetry import propagate
 
 REQUEST_TIMEOUT_SECONDS = 5
 # Only the back-off after a connection error or a 204 that clearly did not wait.
@@ -145,6 +146,14 @@ def _parse_retry_after(value: str | None) -> int | None:
     return int(value)
 
 
+def _trace_headers() -> dict[str, str]:
+    """`traceparent` for the current span, so the control plane's spans join the run's
+    trace; empty outside a span (the claim)."""
+    headers: dict[str, str] = {}
+    propagate.inject(headers)
+    return headers
+
+
 def post_event(
     session: requests.Session,
     base_url: str,
@@ -177,6 +186,7 @@ def post_event(
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/events",
         json=event_body,
+        headers=_trace_headers(),
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     if response.status_code == 409:
@@ -213,6 +223,7 @@ def complete_run(
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/completion",
         json=completion_body,
+        headers=_trace_headers(),
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     if response.status_code == 409:
@@ -234,6 +245,7 @@ def send_heartbeat(
     response = session.post(
         f"{base_url}/api/v1/workers/{worker_id}/runs/{run_id}/heartbeat",
         json=heartbeat_body,
+        headers=_trace_headers(),
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     if response.status_code == 409:

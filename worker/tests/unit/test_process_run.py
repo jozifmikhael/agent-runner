@@ -6,6 +6,7 @@ import pytest
 import requests
 import responses
 from keys import API_KEY
+from opentelemetry.trace import Tracer
 from scripted import BAD_VERDICT, GOOD_VERDICT, USAGE, ScriptedModel, reply
 
 import agent
@@ -77,9 +78,15 @@ def _bodies(suffix: str) -> list[dict[str, Any]]:
 
 
 def _run(
-    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    model: ChatModel,
+    tracer: Tracer,
 ) -> None:
-    worker.process_run(session, base_url, worker_id, RUN, model, api_key=API_KEY)
+    worker.process_run(
+        session, base_url, worker_id, RUN, model, api_key=API_KEY, tracer=tracer
+    )
 
 
 @responses.activate
@@ -88,13 +95,14 @@ def test_process_run_reports_each_stage_then_completes_succeeded_with_result(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     started_with: list[tuple] = []
     fake_thread, stop = _patch_heartbeat(monkeypatch, started_with=started_with)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(*HAPPY_PATH)
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     events = _bodies("/events")
     assert [(e["stage"], e["kind"]) for e in events] == [
@@ -134,12 +142,13 @@ def test_process_run_passes_the_plan_and_result_to_the_next_stage(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(*HAPPY_PATH)
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     implement_request, verify_request = model.requests[1], model.requests[2]
     assert "<plan>\n1. plan\n</plan>" in implement_request["user"]
@@ -152,12 +161,13 @@ def test_process_run_completes_succeeded_with_a_failing_evaluation_when_verify_f
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(reply("1. plan"), reply("the poem"), reply(BAD_VERDICT))
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     assert _bodies("/completion") == [
         {
@@ -175,12 +185,13 @@ def test_process_run_skips_verify_and_reports_the_guard_reason_for_blank_output(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(reply("1. plan"), reply("  \n"))
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     assert len(model.requests) == 2
     assert {e["stage"] for e in _bodies("/events")} == {
@@ -202,6 +213,7 @@ def test_process_run_sends_the_unreadable_evaluation_when_verify_is_truncated(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
@@ -211,7 +223,7 @@ def test_process_run_sends_the_unreadable_evaluation_when_verify_is_truncated(
         reply('{"passed": tr', stop_reason="max_tokens"),
     )
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     assert _bodies("/completion") == [
         {
@@ -234,6 +246,7 @@ def test_process_run_sends_unreadable_evaluation_when_verify_raises_a_model_call
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
@@ -241,7 +254,7 @@ def test_process_run_sends_unreadable_evaluation_when_verify_raises_a_model_call
         reply("1. plan"), reply("the poem"), llm.ModelCallError("BadRequestError")
     )
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     completion = _bodies("/completion")[0]
     assert completion["status"] == "succeeded"
@@ -256,6 +269,7 @@ def test_process_run_completes_then_reraises_an_overload_during_verify(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
@@ -266,7 +280,7 @@ def test_process_run_completes_then_reraises_an_overload_during_verify(
     )
 
     with pytest.raises(llm.ModelCallError):
-        _run(session, base_url, worker_id, model)
+        _run(session, base_url, worker_id, model, tracer)
 
     completion = _bodies("/completion")[0]
     assert completion["status"] == "succeeded"
@@ -279,12 +293,13 @@ def test_process_run_posts_usage_without_output_and_fails_on_a_refusal(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(reply("I cannot help", stop_reason="refusal"))
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     completed = _bodies("/events")[1]
     assert completed["kind"] == "stage_completed"
@@ -304,6 +319,7 @@ def test_process_run_sends_the_partial_result_when_implement_is_truncated(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
@@ -311,7 +327,7 @@ def test_process_run_sends_the_partial_result_when_implement_is_truncated(
         reply("1. plan"), reply("half a po", stop_reason="max_tokens")
     )
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     assert "output" not in _bodies("/events")[3]
     completion = _bodies("/completion")[0]
@@ -327,12 +343,13 @@ def test_process_run_fails_only_that_run_on_a_model_call_error(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     fake_thread, _ = _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(llm.ModelCallError("APIConnectionError"))
 
-    _run(session, base_url, worker_id, model)
+    _run(session, base_url, worker_id, model, tracer)
 
     completion = _bodies("/completion")[0]
     assert completion["status"] == "failed"
@@ -347,13 +364,14 @@ def test_process_run_fails_the_run_then_reraises_an_overload(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(llm.ModelCallError("OverloadedError", overloaded=True))
 
     with pytest.raises(llm.ModelCallError):
-        _run(session, base_url, worker_id, model)
+        _run(session, base_url, worker_id, model, tracer)
 
     assert _bodies("/completion")[0]["message"] == "OverloadedError"
 
@@ -364,13 +382,14 @@ def test_process_run_does_not_complete_the_run_when_the_model_is_unavailable(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     fake_thread, stop = _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
     model = ScriptedModel(llm.ModelUnavailableError("AuthenticationError"))
 
     with pytest.raises(llm.ModelUnavailableError):
-        _run(session, base_url, worker_id, model)
+        _run(session, base_url, worker_id, model, tracer)
 
     assert _bodies("/completion") == []
     assert stop.is_set()
@@ -383,12 +402,13 @@ def test_process_run_joins_heartbeat_thread_when_run_lost_mid_stage(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     fake_thread, stop = _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id, event_status=409)
 
     with pytest.raises(control_plane.RunLostError):
-        _run(session, base_url, worker_id, FakeModel())
+        _run(session, base_url, worker_id, FakeModel(), tracer)
 
     assert stop.is_set()
     assert fake_thread.join_calls == 1
@@ -400,6 +420,7 @@ def test_process_run_stops_before_next_stage_when_heartbeat_reports_loss(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     lost = threading.Event()
 
@@ -416,7 +437,7 @@ def test_process_run_stops_before_next_stage_when_heartbeat_reports_loss(
     model = ScriptedModel(*HAPPY_PATH)
 
     with pytest.raises(control_plane.RunLostError):
-        _run(session, base_url, worker_id, model)
+        _run(session, base_url, worker_id, model, tracer)
 
     assert [e["stage"] for e in _bodies("/events")] == [agent.STAGES[0]]
     assert len(model.requests) == 1
@@ -431,6 +452,7 @@ def test_process_run_reports_nothing_for_a_call_that_outlasted_the_lease(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     lost = threading.Event()
     _patch_heartbeat(monkeypatch, lost=lost)
@@ -444,7 +466,7 @@ def test_process_run_reports_nothing_for_a_call_that_outlasted_the_lease(
     model = LoseLeaseDuringCall(reply("1. plan"))
 
     with pytest.raises(control_plane.RunLostError):
-        _run(session, base_url, worker_id, model)
+        _run(session, base_url, worker_id, model, tracer)
 
     assert [e["kind"] for e in _bodies("/events")] == ["stage_started"]
     assert _bodies("/completion") == []
@@ -456,6 +478,7 @@ def test_process_run_joins_heartbeat_thread_on_keyboard_interrupt(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     fake_thread, stop = _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
@@ -466,7 +489,7 @@ def test_process_run_joins_heartbeat_thread_on_keyboard_interrupt(
     monkeypatch.setattr(FakeModel, "reply", interrupt)
 
     with pytest.raises(KeyboardInterrupt):
-        _run(session, base_url, worker_id, FakeModel())
+        _run(session, base_url, worker_id, FakeModel(), tracer)
 
     assert stop.is_set()
     assert fake_thread.join_calls == 1
@@ -479,11 +502,12 @@ def test_process_run_with_the_fake_model_succeeds_end_to_end(
     base_url: str,
     worker_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     _patch_heartbeat(monkeypatch)
     _add_endpoints(base_url, worker_id)
 
-    _run(session, base_url, worker_id, FakeModel())
+    _run(session, base_url, worker_id, FakeModel(), tracer)
 
     completion = _bodies("/completion")[0]
     assert completion["status"] == "succeeded"

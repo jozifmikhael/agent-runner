@@ -1,20 +1,25 @@
 """Creates a worker to claim runs from the control plane."""
 
 import argparse
+import contextvars
 import logging
 import os
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, NamedTuple
 
 import requests
+from opentelemetry.trace import Span, Status, StatusCode, Tracer
 
 import agent
 import guards
 import llm
+import log_format
+import tracing
 from control_plane import (
     KIND_STAGE_COMPLETED,
     POLL_INTERVAL_SECONDS,
@@ -36,6 +41,7 @@ DEFAULT_BASE_URL = "http://127.0.0.1:8080"
 MODEL_ERROR_BACKOFF_SECONDS = 60
 EXIT_MODEL_CONFIG = 3
 EXIT_AUTH_CONFIG = 4
+EXIT_LOG_CONFIG = 5
 API_KEY_ENV = "AGENT_RUNNER_API_KEY"
 # Printable ASCII without space: anything else could split or corrupt the header;
 # the key format itself is the control plane's rule.
@@ -63,6 +69,7 @@ class RunContext(NamedTuple):
     attempt: int
     heartbeat: HeartbeatHandle
     model: ChatModel
+    tracer: Tracer
 
 
 def _heartbeat_until_stopped(
@@ -122,9 +129,20 @@ def start_heartbeat(
 ) -> HeartbeatHandle:
     stop = threading.Event()
     lost = threading.Event()
+    # A copy of the caller's context, so heartbeats carry the run's span and log fields.
+    context = contextvars.copy_context()
     thread = threading.Thread(
-        target=_heartbeat_until_stopped,
-        args=(base_url, worker_id, run_id, attempt, lease_seconds, stop, lost),
+        target=context.run,
+        args=(
+            _heartbeat_until_stopped,
+            base_url,
+            worker_id,
+            run_id,
+            attempt,
+            lease_seconds,
+            stop,
+            lost,
+        ),
         kwargs={"api_key": api_key},
         name=f"heartbeat-{run_id}",
         daemon=True,
@@ -160,6 +178,39 @@ def _stage_usage(reply: ModelReply) -> StageUsage:
     )
 
 
+@contextmanager
+def _span(
+    tracer: Tracer, name: str, attributes: dict[str, str | int]
+) -> Iterator[Span]:
+    """A span whose error status has only the class name: messages can echo the task."""
+    with tracer.start_as_current_span(
+        name,
+        record_exception=False,
+        set_status_on_exception=False,
+        attributes=attributes,
+    ) as span:
+        try:
+            yield span
+        except BaseException as error:
+            span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+            raise
+
+
+def _set_stage_attributes(span: Span, reply: ModelReply) -> None:
+    usage = reply.usage
+    attributes: dict[str, str | int | None] = {
+        "agent_runner.model": reply.model,
+        "agent_runner.input_tokens": usage.input_tokens,
+        "agent_runner.output_tokens": usage.output_tokens,
+        "agent_runner.cache_read_input_tokens": usage.cache_read_input_tokens,
+        "agent_runner.cache_creation_input_tokens": usage.cache_creation_input_tokens,
+        "agent_runner.stop_reason": reply.stop_reason,
+    }
+    for key, value in attributes.items():
+        if value is not None:
+            span.set_attribute(key, value)
+
+
 def _run_stage(context: RunContext, stage: str, call: Callable[[], ModelReply]) -> str:
     """Post a stage's start and completion around one model call; return its text.
 
@@ -167,46 +218,48 @@ def _run_stage(context: RunContext, stage: str, call: Callable[[], ModelReply]) 
     text is posted only when the stage can proceed. The lease is checked after the call:
     a call can outlast the heartbeat, and a lost run must not report its usage.
     """
-    _check_lease(context)
-    post_event(
-        context.session,
-        context.base_url,
-        context.worker_id,
-        context.run_id,
-        context.attempt,
-        stage,
-        f"Started {stage}",
-    )
-    reply = call()
-    _check_lease(context)
-    usage = reply.usage
-    log.info(
-        "run %s: %s model=%s in=%d out=%d cache_read=%d cache_write=%d stop=%s",
-        context.run_id,
-        stage,
-        reply.model,
-        usage.input_tokens,
-        usage.output_tokens,
-        usage.cache_read_input_tokens,
-        usage.cache_creation_input_tokens,
-        reply.stop_reason,
-    )
-    failure = agent.failure_message(reply)
-    post_event(
-        context.session,
-        context.base_url,
-        context.worker_id,
-        context.run_id,
-        context.attempt,
-        stage,
-        f"Completed {stage}" if failure is None else f"Failed {stage}: {failure}",
-        kind=KIND_STAGE_COMPLETED,
-        output=reply.text if failure is None else None,
-        usage=_stage_usage(reply),
-    )
-    if failure is not None:
-        raise agent.StageFailedError(stage, failure, reply.text)
-    return reply.text
+    with _span(context.tracer, f"stage {stage}", {}) as span:
+        _check_lease(context)
+        post_event(
+            context.session,
+            context.base_url,
+            context.worker_id,
+            context.run_id,
+            context.attempt,
+            stage,
+            f"Started {stage}",
+        )
+        reply = call()
+        _set_stage_attributes(span, reply)
+        _check_lease(context)
+        usage = reply.usage
+        log.info(
+            "run %s: %s model=%s in=%d out=%d cache_read=%d cache_write=%d stop=%s",
+            context.run_id,
+            stage,
+            reply.model,
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cache_read_input_tokens,
+            usage.cache_creation_input_tokens,
+            reply.stop_reason,
+        )
+        failure = agent.failure_message(reply)
+        post_event(
+            context.session,
+            context.base_url,
+            context.worker_id,
+            context.run_id,
+            context.attempt,
+            stage,
+            f"Completed {stage}" if failure is None else f"Failed {stage}: {failure}",
+            kind=KIND_STAGE_COMPLETED,
+            output=reply.text if failure is None else None,
+            usage=_stage_usage(reply),
+        )
+        if failure is not None:
+            raise agent.StageFailedError(stage, failure, reply.text)
+        return reply.text
 
 
 def _finish(
@@ -289,6 +342,32 @@ def process_run(
     model: ChatModel,
     *,
     api_key: str,
+    tracer: Tracer,
+) -> None:
+    run_id = run["id"]
+    attempt = run["attempt"]
+    run_token = log_format.RUN_CONTEXT.set((run_id, attempt))
+    try:
+        with _span(
+            tracer,
+            "run",
+            {"agent_runner.run_id": run_id, "agent_runner.attempt": attempt},
+        ):
+            _process_traced_run(
+                session, base_url, worker_id, run, model, api_key, tracer
+            )
+    finally:
+        log_format.RUN_CONTEXT.reset(run_token)
+
+
+def _process_traced_run(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    run: dict[str, Any],
+    model: ChatModel,
+    api_key: str,
+    tracer: Tracer,
 ) -> None:
     run_id = run["id"]
     attempt = run["attempt"]
@@ -302,7 +381,7 @@ def process_run(
         api_key=api_key,
     )
     context = RunContext(
-        session, base_url, worker_id, run_id, attempt, heartbeat, model
+        session, base_url, worker_id, run_id, attempt, heartbeat, model, tracer
     )
     result: str | None = None
     try:
@@ -338,6 +417,7 @@ def poll_once(
     model: ChatModel,
     *,
     api_key: str,
+    tracer: Tracer,
 ) -> None:
     try:
         claim = claim_run(session, base_url, worker_id)
@@ -356,7 +436,9 @@ def poll_once(
 
     log.info("claimed run %s", run["id"])
     try:
-        process_run(session, base_url, worker_id, run, model, api_key=api_key)
+        process_run(
+            session, base_url, worker_id, run, model, api_key=api_key, tracer=tracer
+        )
     except RunLostError as error:
         log.warning("%s; abandoning it", error)
     except ModelCallError as error:
@@ -372,9 +454,10 @@ def run_loop(
     model: ChatModel,
     *,
     api_key: str,
+    tracer: Tracer,
 ) -> None:
     while True:
-        poll_once(session, base_url, worker_id, model, api_key=api_key)
+        poll_once(session, base_url, worker_id, model, api_key=api_key, tracer=tracer)
 
 
 def _api_key_or_none(value: str | None) -> str | None:
@@ -382,6 +465,17 @@ def _api_key_or_none(value: str | None) -> str | None:
     if value and all(FIRST_KEY_CHAR <= char <= LAST_KEY_CHAR for char in value):
         return value
     return None
+
+
+def _configure_logging(value: str | None, worker_id: str) -> bool:
+    """Configure logging; False for an unknown `value`, where text is used."""
+    if value == log_format.LOG_FORMAT_JSON:
+        handler = logging.StreamHandler()
+        handler.setFormatter(log_format.JsonFormatter(worker_id))
+        logging.basicConfig(level=logging.INFO, handlers=[handler])
+        return True
+    logging.basicConfig(level=logging.INFO, format=log_format.TEXT_FORMAT)
+    return value in (None, "", log_format.LOG_FORMAT_TEXT)
 
 
 def main() -> int:
@@ -393,9 +487,13 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    log_config_ok = _configure_logging(
+        os.environ.get(log_format.LOG_FORMAT_ENV), args.worker_id
     )
+    if not log_config_ok:
+        # The value is not echoed: it is operator input headed for a log line.
+        log.error("AGENT_LOG_FORMAT must be text or json")
+        return EXIT_LOG_CONFIG
     base_url = os.environ.get("CONTROL_PLANE_URL", DEFAULT_BASE_URL)
 
     api_key = _api_key_or_none(os.environ.get(API_KEY_ENV))
@@ -416,12 +514,19 @@ def main() -> int:
         log.error("%s", error)
         return EXIT_MODEL_CONFIG
 
+    provider = tracing.build_tracer_provider(
+        args.worker_id, os.environ.get(tracing.OTLP_ENDPOINT_ENV)
+    )
+    tracer = provider.get_tracer(tracing.SERVICE_NAME)
+
     log.info(
         "worker %s starting against %s with %s", args.worker_id, base_url, model.name
     )
     try:
         model.check_available()
-        run_loop(session, base_url, args.worker_id, model, api_key=api_key)
+        run_loop(
+            session, base_url, args.worker_id, model, api_key=api_key, tracer=tracer
+        )
     except KeyboardInterrupt:
         log.info("worker %s shutting down", args.worker_id)
     except ControlPlaneAuthError as error:
@@ -436,6 +541,8 @@ def main() -> int:
             error,
         )
         return EXIT_MODEL_CONFIG
+    finally:
+        provider.shutdown()
 
     return 0
 

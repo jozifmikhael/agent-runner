@@ -10,6 +10,13 @@ httpx2==2.18.1
 idna==3.21
 jiter==0.19.0
 opentelemetry-api==1.46.1
+opentelemetry-exporter-http-transport==0.67b1
+opentelemetry-exporter-otlp-common==0.67b1
+opentelemetry-exporter-otlp-json-common==0.67b1
+opentelemetry-exporter-otlp-json-http==0.67b1
+opentelemetry-proto-json==0.67b1
+opentelemetry-sdk==1.46.1
+opentelemetry-semantic-conventions==0.67b1
 pydantic==2.14.4
 pydantic_core==2.50.5
 requests==2.34.2

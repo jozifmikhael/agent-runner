@@ -4,6 +4,7 @@ import pytest
 import requests
 import responses
 from keys import API_KEY
+from opentelemetry.trace import Tracer
 
 import control_plane
 import worker
@@ -133,6 +134,7 @@ def test_poll_once_lets_an_auth_error_from_post_event_propagate_and_stops_the_he
     worker_id: str,
     model: ChatModel,
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     started: list[worker.HeartbeatHandle] = []
     start_heartbeat = worker.start_heartbeat
@@ -151,7 +153,9 @@ def test_poll_once_lets_an_auth_error_from_post_event_propagate_and_stops_the_he
     )
 
     with pytest.raises(control_plane.ControlPlaneAuthError):
-        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+        worker.poll_once(
+            session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+        )
 
     assert not started[0].thread.is_alive()
     assert not any(call.request.url.endswith("/completion") for call in responses.calls)
