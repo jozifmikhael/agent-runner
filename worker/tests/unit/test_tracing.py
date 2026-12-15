@@ -1,5 +1,7 @@
 import json
+import sys
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import requests
@@ -295,6 +297,57 @@ def test_build_tracer_provider_adds_exporter_with_endpoint() -> None:
     processors = provider._active_span_processor._span_processors
     assert [type(processor) for processor in processors] == [BatchSpanProcessor]
     provider.shutdown()
+
+
+def test_exporter_posts_otlp_json_to_v1_traces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests_seen: list[tuple[str, str, bytes]] = []
+
+    class Collector(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers["Content-Length"])
+            requests_seen.append(
+                (self.path, self.headers["Content-Type"], self.rfile.read(length))
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Collector)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        endpoint = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setenv(tracing.OTLP_ENDPOINT_ENV, endpoint)
+        monkeypatch.setenv("no_proxy", "127.0.0.1")
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        provider = tracing.build_tracer_provider("worker-1", endpoint)
+        with provider.get_tracer("t").start_as_current_span("s"):
+            pass
+        provider.shutdown()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert len(requests_seen) == 1
+    path, content_type, body = requests_seen[0]
+    assert path == "/v1/traces"
+    assert content_type.startswith("application/json")
+    payload = json.loads(body)
+    assert "resourceSpans" in payload
+    assert b"agent-runner-worker" in body
+    assert b'"s"' in body
+
+
+def test_tracing_imports_no_protobuf() -> None:
+    tracing.build_tracer_provider("worker-1", "http://collector.test:4318").shutdown()
+
+    assert "google.protobuf" not in sys.modules
 
 
 def test_global_tracer_provider_is_untouched() -> None:

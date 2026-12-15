@@ -77,7 +77,7 @@ The key above is the public test key for `worker-1`; a real deployment gets its 
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan. |
 | `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
 | `AGENT_LOG_FORMAT` | `text` (default when unset or empty) or `json`: one object per line on stderr with `ts`, `level`, `logger`, `message` and `worker_id`; inside a run also `run_id` and `attempt`; under a span `trace_id` and `span_id`; a logged exception adds `exc`. Anything else exits `5` before any request. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318` (`/v1/traces` is appended). Unset or empty (the default): spans exist, so the control plane's spans still join the run's trace, but nothing is exported. A collector that is down drops spans; runs never wait on it. Spans are flushed on exit. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint (JSON bodies), e.g. `http://jaeger:4318` (`/v1/traces` is appended). Unset or empty (the default): spans exist, so the control plane's spans still join the run's trace, but nothing is exported. A collector that is down drops spans; runs never wait on it. Spans are flushed on exit. |
 
 `AGENT_LLM=anthropic` makes paid calls. The SDK reads its credential from the environment
 (`ANTHROPIC_API_KEY`) or an `ant auth login` profile; it is never passed on a command line or
@@ -259,7 +259,7 @@ or task text. All requests are sampled (`management.tracing.sampling.probability
 
 | Variable | Meaning |
 |---|---|
-| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
+| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint (JSON bodies), e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | Set to `ecs` for JSON log lines. A line written under a span carries its ids in the fields `traceId` and `spanId` (32 and 16 hex characters); the default console format stays human-readable and shows them in the line's bracket. |
 
 The worker starts the trace: each run is a span `run` with one child span per stage (`stage plan`,
