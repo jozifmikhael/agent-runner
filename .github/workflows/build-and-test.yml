@@ -32,6 +32,11 @@ jobs:
           distribution: temurin
           cache: gradle
 
+      - name: Resolve every configuration into the Gradle cache
+        # This job is the only one that writes the Gradle cache. The Java OSV job resolves every
+        # configuration and the plugin classpath, which check alone does not, so they are cached here.
+        run: ./gradlew -q --no-daemon dependencies buildEnvironment > /dev/null
+
       - name: Build and test
         run: ./gradlew check --no-daemon
 
@@ -125,6 +130,8 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: gradle
+          # Only "Control plane: build and test" writes the Gradle cache (build-and-test.yml).
+          cache-read-only: true
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -281,6 +288,8 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: gradle
+          # Only "Control plane: build and test" writes the Gradle cache (build-and-test.yml).
+          cache-read-only: true
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

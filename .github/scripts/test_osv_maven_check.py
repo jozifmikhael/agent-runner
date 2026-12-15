@@ -57,7 +57,21 @@ INSIGHT_OUTPUT = (
 )
 
 TASKS = ("dependencies", "buildEnvironment")
-REFRESH = (*TASKS, "--refresh-dependencies")
+# Trimmed stderr of job 152284938385, attempt 2 (run 49469174450): Maven Central refused
+# the plugin classpath POM while Gradle was configuring the build.
+RATE_LIMITED_STDERR = (
+    "FAILURE: Build failed with an exception.\n\n"
+    "* What went wrong:\n"
+    "A problem occurred configuring root project 'control-plane'.\n"
+    "> Could not resolve all artifacts for configuration 'classpath'.\n"
+    "   > Could not resolve "
+    "org.springframework.boot:spring-boot-buildpack-platform:4.2.0.\n"
+    "         > Could not get resource 'https://plugins.gradle.org/m2/org/springframework/boot/"
+    "spring-boot-buildpack-platform/4.2.0/spring-boot-buildpack-platform-4.2.0.pom'.\n"
+    "            > Could not HEAD 'https://repo.maven.apache.org/maven2/org/springframework/boot/"
+    "spring-boot-buildpack-platform/4.2.0/spring-boot-buildpack-platform-4.2.0.pom'.\n"
+    "               > Received status code 429 from server: Too Many Requests\n"
+)
 INSIGHT_CALL = (
     "dependencyInsight",
     "--configuration",
@@ -194,7 +208,7 @@ class ResolveEntriesTest(unittest.TestCase):
                 resolve_entries(gradle, delays.append)
         return delays, out.getvalue(), err.getvalue()
 
-    def test_first_attempt_passes_without_refresh(self) -> None:
+    def test_first_attempt_passes_without_waiting(self) -> None:
         gradle = ScriptedGradle([done(0, REAL_TREE, "")])
 
         entries, delays, _, _ = self.resolve(gradle)
@@ -203,7 +217,7 @@ class ResolveEntriesTest(unittest.TestCase):
         self.assertEqual(gradle.calls, [TASKS])
         self.assertEqual(delays, [])
 
-    def test_failed_entry_prints_cause_and_retries_with_refresh(self) -> None:
+    def test_failed_entry_prints_cause_and_retries_the_same_tasks(self) -> None:
         failed = tree_with("+--- com.example:lib:1.0 FAILED")
         gradle = ScriptedGradle(
             [done(0, failed, ""), done(0, INSIGHT_OUTPUT, ""), done(0, REAL_TREE, "")]
@@ -212,44 +226,54 @@ class ResolveEntriesTest(unittest.TestCase):
         entries, delays, out, err = self.resolve(gradle)
 
         self.assertEqual(entries, parse_dependency_tree(REAL_TREE))
-        self.assertEqual(gradle.calls, [TASKS, INSIGHT_CALL, REFRESH])
-        self.assertEqual(delays, [30])
-        self.assertIn("::warning::Gradle resolution attempt 1 of 3 failed", out)
+        self.assertEqual(gradle.calls, [TASKS, INSIGHT_CALL, TASKS])
+        self.assertEqual(delays, [60])
+        self.assertIn("::warning::Gradle resolution attempt 1 of 4 failed", out)
+        self.assertIn("retrying in 60s", out)
         self.assertIn("Could not resolve org.junit.jupiter:junit-jupiter:5.12.2", err)
 
     def test_nonzero_exit_prints_stderr_and_retries(self) -> None:
         gradle = ScriptedGradle(
-            [
-                done(1, "", "Received status code 429 from server: Too Many Requests"),
-                done(0, REAL_TREE, ""),
-            ]
+            [done(1, "", RATE_LIMITED_STDERR), done(0, REAL_TREE, "")]
         )
 
         entries, delays, _, err = self.resolve(gradle)
 
         self.assertEqual(entries, parse_dependency_tree(REAL_TREE))
-        self.assertIn("status code 429", err)
-        self.assertEqual(delays, [30])
+        self.assertEqual(gradle.calls, [TASKS, TASKS])
+        self.assertEqual(delays, [60])
+        self.assertIn("Received status code 429", err)
+
+    def test_rate_limited_retries_never_refresh_dependencies(self) -> None:
+        gradle = ScriptedGradle(
+            [done(1, "", RATE_LIMITED_STDERR)] * 3 + [done(0, REAL_TREE, "")]
+        )
+
+        entries, delays, out, _ = self.resolve(gradle)
+
+        self.assertEqual(entries, parse_dependency_tree(REAL_TREE))
+        self.assertEqual(gradle.calls, [TASKS] * 4)
+        self.assertNotIn("--refresh-dependencies", [a for c in gradle.calls for a in c])
+        self.assertEqual(delays, [60, 180, 300])
+        self.assertNotIn("refresh", out)
 
     def test_failed_entry_on_every_attempt_fails_the_job(self) -> None:
         failed = tree_with("+--- com.example:lib:1.0 FAILED")
-        gradle = ScriptedGradle([done(0, failed, ""), done(0, INSIGHT_OUTPUT, "")] * 3)
+        gradle = ScriptedGradle([done(0, failed, ""), done(0, INSIGHT_OUTPUT, "")] * 4)
 
         delays, out, _ = self.fails(gradle, UnresolvedDependencyError)
 
-        self.assertEqual(
-            gradle.calls,
-            [TASKS, INSIGHT_CALL, REFRESH, INSIGHT_CALL, REFRESH, INSIGHT_CALL],
-        )
-        self.assertEqual(delays, [30, 120])
-        self.assertIn("::error::Gradle resolution failed after 3 attempts", out)
+        self.assertEqual(gradle.calls, [TASKS, INSIGHT_CALL] * 4)
+        self.assertEqual(delays, [60, 180, 300])
+        self.assertIn("::error::Gradle resolution failed after 4 attempts", out)
 
     def test_nonzero_exit_on_every_attempt_raises_called_process_error(self) -> None:
-        gradle = ScriptedGradle([done(1, "", "boom")] * 3)
+        gradle = ScriptedGradle([done(1, "", "boom")] * 4)
 
         delays, _, _ = self.fails(gradle, subprocess.CalledProcessError)
 
-        self.assertEqual(delays, [30, 120])
+        self.assertEqual(gradle.calls, [TASKS] * 4)
+        self.assertEqual(delays, [60, 180, 300])
 
     def test_unreadable_line_is_not_retried(self) -> None:
         gradle = ScriptedGradle(
@@ -277,7 +301,7 @@ class ResolveEntriesTest(unittest.TestCase):
 
         _, _, _, err = self.resolve(gradle)
 
-        self.assertEqual(gradle.calls, [TASKS, REFRESH])
+        self.assertEqual(gradle.calls, [TASKS, TASKS])
         self.assertIn("cannot read the buildscript classpath", err)
 
 
