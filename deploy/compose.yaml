@@ -47,6 +47,8 @@ services:
       AGENTRUNNER_AUTH_WORKERS_0_SHA256: ${WORKER_1_KEY_SHA256:?}
       AGENTRUNNER_AUTH_WORKERS_1_WORKERID: worker-2
       AGENTRUNNER_AUTH_WORKERS_1_SHA256: ${WORKER_2_KEY_SHA256:?}
+    ports:
+      - "127.0.0.1:18082:8081"
     depends_on:
       postgres:
         condition: service_healthy
