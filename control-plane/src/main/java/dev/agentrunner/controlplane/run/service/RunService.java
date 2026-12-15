@@ -60,7 +60,6 @@ public class RunService {
         var submission = submit(task, idempotencyKey);
         if (submission.created()) {
             metrics.runSubmitted();
-            metrics.runSubmitted();
         }
 
         return submission;
