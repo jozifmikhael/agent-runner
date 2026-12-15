@@ -98,13 +98,16 @@ class MetricsIT {
     @Test
     void claimRecordsClaimedAndEmpty() {
         submit(null);
+        submit(null);
         var claimedBefore = series(CLAIMED);
         var emptyBefore = series(EMPTY);
 
         claim(200);
+        claim(200);
         claim(204);
 
-        assertThat(series(CLAIMED)).isEqualTo(claimedBefore + 1);
+        // Two claimed against one empty, so swapping the two results cannot pass.
+        assertThat(series(CLAIMED)).isEqualTo(claimedBefore + 2);
         assertThat(series(EMPTY)).isEqualTo(emptyBefore + 1);
     }
 
