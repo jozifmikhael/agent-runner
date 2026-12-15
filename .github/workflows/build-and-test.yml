@@ -572,7 +572,8 @@ jobs:
           for p in 8080 8081; do
             out=$(docker compose port control-plane "$p" 2>/dev/null || true)
             echo "C5: port control-plane $p -> '${out}'"
-            case "$out" in ""|":0") ;; *) echo "control plane publishes $p" >&2; exit 1 ;; esac
+            # An unpublished port prints "invalid IP:0" (Compose v2), not an empty line.
+            case "$out" in ""|*:0) ;; *) echo "control plane publishes $p" >&2; exit 1 ;; esac
           done
 
       - name: "C6. Logs are structured"
