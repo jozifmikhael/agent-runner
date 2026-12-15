@@ -165,7 +165,7 @@ public class RunService {
     public Optional<Run> claimNext(final String workerId, final Duration wait) {
         var startedAt = System.nanoTime();
         var claimed = claimOrWait(workerId, wait);
-        metrics.claimWaited(claimed.isPresent(), Duration.ofNanos(System.nanoTime() - startedAt));
+        metrics.claimWaited(claimed.isPresent(), Duration.ofNanos(System.nanoTime() - startedAt), workerId);
 
         return claimed;
     }

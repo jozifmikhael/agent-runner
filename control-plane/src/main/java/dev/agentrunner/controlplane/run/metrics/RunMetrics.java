@@ -62,9 +62,9 @@ public class RunMetrics {
         registry.counter(RUNS_FINISHED, TAG_STATUS, status.getStatus()).increment();
     }
 
-    public void claimWaited(final boolean claimed, final Duration waited) {
+    public void claimWaited(final boolean claimed, final Duration waited, final String workerId) {
         Timer.builder(CLAIM_WAIT)
-                .tag(TAG_RESULT, claimed ? RESULT_CLAIMED : RESULT_EMPTY)
+                .tag(TAG_RESULT, claimed ? RESULT_CLAIMED : RESULT_EMPTY).tag("worker", workerId)
                 .register(registry)
                 .record(waited);
     }
