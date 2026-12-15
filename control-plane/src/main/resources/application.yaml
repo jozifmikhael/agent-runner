@@ -24,11 +24,6 @@ management:
           include: livenessState
         readiness:
           include: readinessState,db,notificationListener
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: http://127.0.0.1:4318/v1/traces
   tracing:
     sampling:
       # Boot's default 0.1 would drop most runs; the sampler is parent-based, so a caller's
