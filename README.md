@@ -227,6 +227,27 @@ instances on one machine need distinct ports: pass `--management.server.port=<m>
 A readiness `DOWN` because of the listener means long-poll claims would wait out their deadline
 instead of being woken; it clears once the listener reconnects.
 
+### Metrics
+
+`GET /actuator/prometheus` on the management port serves the Prometheus text format; the API port
+does not serve it. No series carries a run id, worker id, client name, task or idempotency key.
+Counters start at zero on every start (Prometheus handles the reset) and are per instance.
+
+| Series | Type | Labels | Meaning |
+|---|---|---|---|
+| `agent_runner_runs_submitted_total` | counter | none | Runs created; an idempotent replay is not counted. |
+| `agent_runner_runs_finished_total` | counter | `status` = `succeeded`/`failed` | Runs that reached a final status: a completion (not one held for approval), a decision, or a lease sweep that failed the run. |
+| `agent_runner_claim_wait_seconds_count`, `_sum`, `_max` | timer | `result` = `claimed`/`empty` | Time each claim request took, from entry to return. `_count{result="claimed"}` is the number of claims. |
+| `agent_runner_lease_expirations_total` | counter | `outcome` = `requeued`/`failed` | Runs whose lease the sweep found expired. |
+| `agent_runner_queue_depth` | gauge | none | QUEUED runs at the last refresh. |
+| `agent_runner_runs_awaiting_approval` | gauge | none | AWAITING_APPROVAL runs at the last refresh. |
+| `agent_runner_llm_tokens_total` | counter | `model`, `kind` = `input`/`output`/`cache_read`/`cache_creation` | Tokens workers reported on stage events. A model name that is malformed, or beyond the first 16 distinct names since start, is labelled `other`. |
+
+The two gauges are recounted every `agent-runner.metrics.gauge-refresh-interval` (default `5s`) and
+read from memory on a scrape, so a scrape never queries the database. They are `NaN` until the
+first refresh, and keep their last value if a refresh fails. Each instance reports the whole
+database, so aggregate them across instances with `max`, not `sum`.
+
 ## API
 
 All paths are under `/api/v1`. Client endpoints manage runs; worker endpoints claim and report.

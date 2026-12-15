@@ -34,6 +34,12 @@ def _required_env(name: str) -> str:
     pytest.skip(f"{name} is not set; the control plane would refuse the requests")
 
 
+@pytest.fixture(scope="session")
+def management_url() -> str:
+    """The management port, where /actuator/prometheus is served."""
+    return _required_env("CONTROL_PLANE_MANAGEMENT_URL")
+
+
 @pytest.fixture
 def session() -> requests.Session:
     """Worker endpoints."""
@@ -68,8 +74,7 @@ def submit_run(session: requests.Session, base_url: str) -> str:
     return response.json()["id"]
 
 
-@pytest.fixture
-def claimed_run(
+def claim_submitted_run(
     session: requests.Session,
     client_session: requests.Session,
     base_url: str,
@@ -96,3 +101,13 @@ def claimed_run(
             evaluation=PASSING_EVALUATION,
         )
     pytest.fail(f"run {run_id} not claimed within {MAX_CLAIMS_PER_RUN} claims")
+
+
+@pytest.fixture
+def claimed_run(
+    session: requests.Session,
+    client_session: requests.Session,
+    base_url: str,
+    worker_id: str,
+) -> dict[str, Any]:
+    return claim_submitted_run(session, client_session, base_url, worker_id)

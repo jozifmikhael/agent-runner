@@ -9,6 +9,7 @@ import dev.agentrunner.controlplane.auth.AuthProperties;
 import dev.agentrunner.controlplane.run.config.ClaimProperties;
 import dev.agentrunner.controlplane.run.config.GateProperties;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
+import dev.agentrunner.controlplane.run.config.MetricsProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.config.StreamProperties;
 import dev.agentrunner.controlplane.shared.web.config.CorsProperties;
@@ -19,7 +20,7 @@ import dev.agentrunner.controlplane.shared.web.ratelimit.RateLimitProperties;
 @EnableConfigurationProperties({ LeaseProperties.class, ClaimProperties.class,
         QueueProperties.class, GateProperties.class, StreamProperties.class,
         CorsProperties.class, AuthProperties.class, RateLimitProperties.class,
-        RequestLimitProperties.class })
+        RequestLimitProperties.class, MetricsProperties.class })
 @EnableScheduling
 public class ControlplaneApplication {
 

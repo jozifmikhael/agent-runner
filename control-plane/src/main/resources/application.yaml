@@ -11,7 +11,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
@@ -85,3 +85,6 @@ agent-runner:
     submit-per-minute: 60
   limits:
     max-request-bytes: 1MB
+  metrics:
+    # How often the queue gauges are recounted; a scrape never queries the database.
+    gauge-refresh-interval: 5s

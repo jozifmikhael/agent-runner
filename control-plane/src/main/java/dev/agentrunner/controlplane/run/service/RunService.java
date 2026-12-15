@@ -27,6 +27,7 @@ import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
+import dev.agentrunner.controlplane.run.metrics.RunMetrics;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
@@ -40,20 +41,31 @@ public class RunService {
     private final QueueProperties queueProperties;
     private final ClaimSignal claimSignal;
     private final EvaluationGate gate;
+    private final RunMetrics metrics;
 
     public RunService(final RunRepository runRepository,
             final RunEventRepository runEventRepository, final LeaseProperties leaseProperties,
             final QueueProperties queueProperties, final ClaimSignal claimSignal,
-            final EvaluationGate gate) {
+            final EvaluationGate gate, final RunMetrics metrics) {
         this.runRepository = runRepository;
         this.runEventRepository = runEventRepository;
         this.leaseProperties = leaseProperties;
         this.queueProperties = queueProperties;
         this.claimSignal = claimSignal;
         this.gate = gate;
+        this.metrics = metrics;
     }
 
     public RunSubmission createRun(final String task, final String idempotencyKey) {
+        var submission = submit(task, idempotencyKey);
+        if (submission.created()) {
+            metrics.runSubmitted();
+        }
+
+        return submission;
+    }
+
+    private RunSubmission submit(final String task, final String idempotencyKey) {
         if (idempotencyKey == null) {
             admitOrReject();
 
@@ -151,6 +163,14 @@ public class RunService {
     // generation is read before the attempt, so a run queued right after an empty attempt wakes
     // the wait instead of being slept through.
     public Optional<Run> claimNext(final String workerId, final Duration wait) {
+        var startedAt = System.nanoTime();
+        var claimed = claimOrWait(workerId, wait);
+        metrics.claimWaited(claimed.isPresent(), Duration.ofNanos(System.nanoTime() - startedAt));
+
+        return claimed;
+    }
+
+    private Optional<Run> claimOrWait(final String workerId, final Duration wait) {
         var deadline = System.nanoTime() + wait.toNanos();
 
         while (true) {
@@ -178,7 +198,13 @@ public class RunService {
             throw notHeldOrNotFound(runId, workerId);
         }
 
-        return runEventRepository.createRunEvent(runId, event);
+        var stored = runEventRepository.createRunEvent(runId, event);
+        // Counted before the commit: a commit failure over-counts, which a rare retry accepts.
+        if (event.usage() != null) {
+            metrics.tokensUsed(event.usage());
+        }
+
+        return stored;
     }
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
@@ -190,8 +216,13 @@ public class RunService {
                 : null;
         var completion = new Completion(gated, message, result, evaluation, heldMessage);
 
-        return runRepository.complete(runId, workerId, attempt, completion)
+        var completed = runRepository.complete(runId, workerId, attempt, completion)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
+        if (gated != RunStatus.AWAITING_APPROVAL) {
+            metrics.runFinished(gated);
+        }
+
+        return completed;
     }
 
     // Single statement, so no @Transactional: the ownership check and the write are one UPDATE.
@@ -205,9 +236,12 @@ public class RunService {
     // under READ COMMITTED a second reviewer waits for the row lock, re-checks and matches nothing.
     public Run decide(final UUID runId, final Decision decision, final String reviewer,
             final String comment) {
-        return runRepository
+        var decided = runRepository
                 .decide(runId, decision.resultingStatus(), decision, reviewer, comment)
                 .orElseThrow(() -> notAwaitingApprovalOrNotFound(runId));
+        metrics.runFinished(decision.resultingStatus());
+
+        return decided;
     }
 
     // Only called after a zero-row update, so this read never decides the write.

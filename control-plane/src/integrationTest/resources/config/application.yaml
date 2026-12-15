@@ -20,3 +20,6 @@ agent-runner:
   # test-client's bucket; RequestLimitsIT sets its own.
   rate-limit:
     submit-per-minute: 1000000
+  # Out of reach so the scheduler never moves a gauge mid-test; MetricsIT calls refresh() directly.
+  metrics:
+    gauge-refresh-interval: 1h
