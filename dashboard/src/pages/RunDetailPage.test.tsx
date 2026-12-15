@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  FORBIDDEN,
   RUN_NOT_AWAITING_APPROVAL,
   RUN_NOT_FOUND,
   VALIDATION_FAILED,
@@ -200,6 +201,25 @@ describe('approval panel', () => {
     );
     expect(await screen.findByText('Approved by other')).toBeTruthy();
     expect(screen.queryByRole('form', { name: 'Approval' })).toBeNull();
+  });
+
+  it('approvalShowsTheForbiddenTextOn403', async () => {
+    const mock = vi.fn<typeof fetch>();
+    mock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/decision')) return problem(FORBIDDEN, 403);
+      if (url.includes('/runs?')) return json(page([]));
+      return json(HELD);
+    });
+    renderApp(mock, ROUTE);
+    await screen.findByRole('form', { name: 'Approval' });
+    enter('alice');
+
+    fireEvent.click(approve());
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "The dashboard's API key is not allowed to do this",
+    );
   });
 
   it('conflictStillShowsAlreadyDecidedWhenTheStreamUnmountedThePanelFirst', async () => {
