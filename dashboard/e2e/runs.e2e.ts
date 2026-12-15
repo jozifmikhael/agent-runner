@@ -303,3 +303,33 @@ test('runCreatedDuringAReconnectRefetchStaysListed', async ({
   await expect(runsRows.filter({ hasText: marker })).toBeVisible();
   await expect(runsRows.filter({ hasText: task })).toHaveCount(1);
 });
+
+test('proxyKeyOverridesABrowserSentAuthorizationHeader', async ({ page }) => {
+  // The proxy replaces any browser-sent Authorization with its own key, so a wrong one
+  // cannot make the dashboard's requests fail.
+  const response = await page.request.get('/api/v1/runs', {
+    headers: { Authorization: 'Bearer ar_wrong' },
+  });
+  expect(response.status()).toBe(200);
+});
+
+test('listShowsTheMissingKeyTextOnARealRefusal', async ({ page }) => {
+  // Fetching the control plane directly skips the proxy that adds the key, so the
+  // refusal is the real 401 rather than a canned one.
+  await page.route(
+    (url) => url.pathname === '/api/v1/runs',
+    async (route) => {
+      const url = new URL(route.request().url());
+      const response = await route.fetch({
+        url: CONTROL_PLANE_URL + url.pathname + url.search,
+      });
+      await route.fulfill({ response });
+    },
+  );
+  await page.goto('/');
+  await expect(
+    page.getByText(
+      'The dashboard server has no valid API key (AGENT_RUNNER_CLIENT_KEY)',
+    ),
+  ).toBeVisible();
+});

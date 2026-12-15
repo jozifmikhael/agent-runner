@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import {
   ApiError,
   QUEUE_FULL,
+  RATE_LIMITED,
   UnexpectedResponseError,
   VALIDATION_FAILED,
   describeError,
@@ -33,6 +34,16 @@ function toFailure(error: unknown): Failure {
         ? 'try again later'
         : `try again in ${error.retryAfterSeconds} s`;
     return { general: `Queue is full, ${wait}`, taskMessages: [] };
+  }
+  if (error instanceof ApiError && error.type === RATE_LIMITED) {
+    const wait =
+      error.retryAfterSeconds === undefined
+        ? 'shortly'
+        : `in ${error.retryAfterSeconds} s`;
+    return {
+      general: `Too many submissions. Try again ${wait}.`,
+      taskMessages: [],
+    };
   }
   // A 2xx we cannot read: the run may exist, so the draft and key stay for a safe replay.
   if (error instanceof ApiError || error instanceof UnexpectedResponseError) {
