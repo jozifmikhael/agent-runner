@@ -539,6 +539,52 @@ jobs:
           [ "$rc" -eq 4 ]
           case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
 
+      - name: Save the images for scanning
+        run: |
+          for name in control-plane worker dashboard; do
+            docker save "agent-runner/$name:local" -o "$RUNNER_TEMP/$name.tar"
+          done
+
+      # Pinned by digest because the image channel was compromised once (CVE-2026-33634,
+      # trivy < 0.70.0). The container gets no Docker socket, token or secret.
+      - name: "7. Download the Trivy databases"
+        env:
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          trivy_db() {
+            docker run --rm -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY" image --cache-dir /cache \
+              "$1" --no-progress --skip-version-check --disable-telemetry
+          }
+          ok=false
+          for attempt in $(seq 1 3); do
+            rc=0
+            trivy_db --download-db-only || rc=$?
+            if [ "$rc" -eq 0 ]; then trivy_db --download-java-db-only || rc=$?; fi
+            echo "7: trivy db download attempt $attempt -> rc=$rc"
+            if [ "$rc" -eq 0 ]; then ok=true; break; fi
+            [ "$attempt" -lt 3 ] && sleep 10
+          done
+          [ "$ok" = "true" ] || exit 1
+
+      - name: "8. No fixable critical vulnerability"
+        env:
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          # The report goes to the log; only the exit code decides. Updates are skipped, so a
+          # missing database fails the scan instead of passing it.
+          failed=false
+          for name in control-plane worker dashboard; do
+            rc=0
+            docker run --rm -v "$RUNNER_TEMP:/scan:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY" image \
+              --input "/scan/$name.tar" --cache-dir /cache --skip-db-update --skip-java-db-update --offline-scan \
+              --skip-version-check --disable-telemetry --scanners vuln --severity CRITICAL --ignore-unfixed \
+              --exit-code 1 --no-progress || rc=$?
+            echo "8: trivy $name -> rc=$rc"
+            [ "$rc" -eq 0 ] || failed=true
+          done
+          [ "$failed" = "false" ] || exit 1
+
       - name: Remove the standalone containers
         run: docker rm -f cp dash
 
