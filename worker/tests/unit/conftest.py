@@ -1,5 +1,7 @@
 import pytest
 import requests
+from opentelemetry import trace
+from opentelemetry.trace import Tracer
 
 from llm import ChatModel, FakeModel
 
@@ -36,3 +38,8 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     sleeps: list[float] = []
     monkeypatch.setattr("worker.time.sleep", sleeps.append)
     return sleeps
+
+
+@pytest.fixture
+def tracer() -> Tracer:
+    return trace.NoOpTracer()

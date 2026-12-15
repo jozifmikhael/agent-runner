@@ -2,6 +2,7 @@ import pytest
 import requests
 import responses
 from keys import API_KEY
+from opentelemetry.trace import Tracer
 
 import control_plane
 import worker
@@ -16,6 +17,7 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
     model: ChatModel,
     caplog: pytest.LogCaptureFixture,
     no_sleep: list[float],
+    tracer: Tracer,
 ) -> None:
     responses.add(
         responses.POST,
@@ -24,7 +26,9 @@ def test_poll_once_logs_warning_and_returns_on_connection_error(
     )
 
     with caplog.at_level("WARNING"):
-        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+        worker.poll_once(
+            session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+        )
 
     assert "unreachable" in caplog.text
     assert no_sleep == [control_plane.POLL_INTERVAL_SECONDS]
@@ -37,6 +41,7 @@ def test_poll_once_backs_off_on_read_timeout(
     worker_id: str,
     model: ChatModel,
     no_sleep: list[float],
+    tracer: Tracer,
 ) -> None:
     responses.add(
         responses.POST,
@@ -44,7 +49,9 @@ def test_poll_once_backs_off_on_read_timeout(
         body=requests.ReadTimeout("read timed out"),
     )
 
-    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+    worker.poll_once(
+        session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+    )
 
     assert no_sleep == [control_plane.POLL_INTERVAL_SECONDS]
 
@@ -56,6 +63,7 @@ def test_poll_once_sleeps_the_retry_after_on_no_work(
     worker_id: str,
     model: ChatModel,
     no_sleep: list[float],
+    tracer: Tracer,
 ) -> None:
     responses.add(
         responses.POST,
@@ -64,7 +72,9 @@ def test_poll_once_sleeps_the_retry_after_on_no_work(
         headers={"Retry-After": "3"},
     )
 
-    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+    worker.poll_once(
+        session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+    )
 
     assert no_sleep == [3]
 
@@ -77,6 +87,7 @@ def test_poll_once_does_not_sleep_after_a_full_long_poll(
     model: ChatModel,
     no_sleep: list[float],
     monkeypatch: pytest.MonkeyPatch,
+    tracer: Tracer,
 ) -> None:
     readings = iter((0.0, float(control_plane.CLAIM_WAIT_SECONDS)))
     monkeypatch.setattr("worker.time.monotonic", lambda: next(readings))
@@ -86,7 +97,9 @@ def test_poll_once_does_not_sleep_after_a_full_long_poll(
         status=204,
     )
 
-    worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+    worker.poll_once(
+        session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+    )
 
     assert no_sleep == []
 
@@ -98,6 +111,7 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     worker_id: str,
     model: ChatModel,
     caplog: pytest.LogCaptureFixture,
+    tracer: Tracer,
 ) -> None:
     run = {
         "id": "run-1",
@@ -119,7 +133,9 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     )
 
     with caplog.at_level("WARNING"):
-        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+        worker.poll_once(
+            session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+        )
 
     assert "abandoning" in caplog.text
     # Only the claim and the 409'd event ran; a later completion call would be caught.
@@ -128,7 +144,11 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
 
 @responses.activate
 def test_poll_once_propagates_errors_other_than_run_lost(
-    session: requests.Session, base_url: str, worker_id: str, model: ChatModel
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    model: ChatModel,
+    tracer: Tracer,
 ) -> None:
     responses.add(
         responses.POST,
@@ -137,4 +157,6 @@ def test_poll_once_propagates_errors_other_than_run_lost(
     )
 
     with pytest.raises(requests.HTTPError):
-        worker.poll_once(session, base_url, worker_id, model, api_key=API_KEY)
+        worker.poll_once(
+            session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
+        )

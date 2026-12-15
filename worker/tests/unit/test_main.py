@@ -220,3 +220,23 @@ def test_api_key_never_logged(
 
     assert exit_code == 4
     assert "secretvalue" not in caplog.text
+
+
+@responses.activate
+@pytest.mark.parametrize("log_format", ["JSON", "yaml", "json\nx"])
+def test_main_exits_5_on_unknown_log_format(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    log_format: str,
+) -> None:
+    def claim_loop(*_: object, **__: object) -> None:
+        pytest.fail("the worker started claiming with an invalid log format")
+
+    monkeypatch.setattr(worker, "run_loop", claim_loop)
+
+    exit_code = _run_main(monkeypatch, AGENT_LLM="fake", AGENT_LOG_FORMAT=log_format)
+
+    assert exit_code == worker.EXIT_LOG_CONFIG == 5
+    assert "AGENT_LOG_FORMAT must be text or json" in caplog.text
+    assert log_format not in caplog.text
+    assert len(responses.calls) == 0

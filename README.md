@@ -76,6 +76,8 @@ The key above is the public test key for `worker-1`; a real deployment gets its 
 | `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic` and `claude-code`. |
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan. |
 | `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
+| `AGENT_LOG_FORMAT` | `text` (default when unset or empty) or `json`: one object per line on stderr with `ts`, `level`, `logger`, `message` and `worker_id`; inside a run also `run_id` and `attempt`; under a span `trace_id` and `span_id`; a logged exception adds `exc`. Anything else exits `5` before any request. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318` (`/v1/traces` is appended). Unset or empty (the default): spans exist, so the control plane's spans still join the run's trace, but nothing is exported. A collector that is down drops spans; runs never wait on it. Spans are flushed on exit. |
 
 `AGENT_LLM=anthropic` makes paid calls. The SDK reads its credential from the environment
 (`ANTHROPIC_API_KEY`) or an `ant auth login` profile; it is never passed on a command line or
@@ -92,7 +94,7 @@ or implement reply was refused or truncated, or the model call failed.
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
 `AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
 at startup; for `claude-code` also the `claude` executable missing or a shim, not signed in with a claude.ai subscription, a subscription usage limit reached, or the CLI rejecting its arguments or printing output the worker cannot read), `4` when the API key is missing or invalid, or the control plane refuses it
-(401/403). When either happens mid-run the
+(401/403), `5` when `AGENT_LOG_FORMAT` is not `text` or `json`. When either happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
 ### Using your Claude subscription (`claude-code`)
@@ -195,7 +197,7 @@ docker run --rm -e AGENT_RUNNER_API_KEY -e AGENT_LLM=fake \
 
 `AGENT_LLM` is `fake` or `anthropic`. `claude-code` exits 3, because the `claude` CLI is not in the
 image. The only real model in a container is the paid API (`anthropic` with `ANTHROPIC_API_KEY`),
-which only a person runs, by hand. Exit codes: 3 for model config, 4 for the key.
+which only a person runs, by hand. Exit codes: 3 for model config, 4 for the key, 5 for the log format.
 
 **dashboard** serves the built app and proxies `/api/v1/runs` to the control plane, adding the
 client key, on port 8080.
@@ -259,6 +261,12 @@ or task text. All requests are sampled (`management.tracing.sampling.probability
 |---|---|
 | `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | Set to `ecs` for JSON log lines. A line written under a span carries its ids in the fields `traceId` and `spanId` (32 and 16 hex characters); the default console format stays human-readable and shows them in the line's bracket. |
+
+The worker starts the trace: each run is a span `run` with one child span per stage (`stage plan`,
+`stage implement`, `stage verify`), and its event, heartbeat and completion requests carry
+`traceparent`, so the control plane's spans join it. The claim is not traced. Span attributes hold
+only ids, the model name, the stop reason and token counts, never task or model text, and an error
+status carries only the exception's class name.
 
 ## API
 
