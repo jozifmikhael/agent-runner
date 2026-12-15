@@ -604,23 +604,21 @@ jobs:
 
       - name: "C8. Jaeger holds a trace across worker and control plane"
         run: |
+          # Jaeger 2.x serves only the v3 query API (the legacy /api/traces answers 404); it returns
+          # OTLP JSON, so group the spans by trace id and collect each trace's service names.
           ok=false
           for _ in $(seq 1 30); do
-            if curl -fsS 'http://127.0.0.1:16686/api/traces?service=agent-runner-worker&limit=20' \
-              | jq -e '[.data[] | [.processes[].serviceName] | (index("agent-runner-worker") != null and index("control-plane") != null)] | any' >/dev/null; then
+            t0=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)
+            t1=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
+            if curl -fsS -G http://127.0.0.1:16686/api/v3/traces --data-urlencode 'query.service_name=agent-runner-worker' \
+              --data-urlencode "query.start_time_min=$t0" --data-urlencode "query.start_time_max=$t1" \
+              | jq -e '[.result.resourceSpans[] | (.resource.attributes[] | select(.key == "service.name") | .value.stringValue) as $svc | .scopeSpans[].spans[] | {t: .traceId, s: $svc}] | group_by(.t) | map([.[].s] | unique) | any(index("agent-runner-worker") != null and index("control-plane") != null)' >/dev/null; then
               ok=true
               break
             fi
             sleep 2
           done
           echo "C8: jaeger trace with agent-runner-worker and control-plane -> $ok"
-          if [ "$ok" != "true" ]; then
-            for u in /api/v3/services /api/services /api/v2/services /api/v3/operations?service=agent-runner-worker; do
-              echo "probe $u -> $(curl -sS -o - -w ' [%{http_code}]' "http://127.0.0.1:16686$u" | cut -c1-300)"
-            done
-            t=$(date -u +%Y-%m-%dT%H:%M:%SZ); t0=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)
-            curl -sS -G http://127.0.0.1:16686/api/v3/traces --data-urlencode 'query.service_name=agent-runner-worker' --data-urlencode "query.start_time_min=$t0" --data-urlencode "query.start_time_max=$t" | cut -c1-600
-          fi
           [ "$ok" = "true" ]
 
       - name: Print service logs
