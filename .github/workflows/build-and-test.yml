@@ -615,9 +615,11 @@ jobs:
           done
           echo "C8: jaeger trace with agent-runner-worker and control-plane -> $ok"
           if [ "$ok" != "true" ]; then
-            curl -sS http://127.0.0.1:16686/api/services || true
-            echo
-            curl -sS 'http://127.0.0.1:16686/api/traces?service=agent-runner-worker&limit=3' | jq -c '[.data[] | {id: .traceID, spans: (.spans | length), services: [.processes[].serviceName]}]' || true
+            for u in /api/v3/services /api/services /api/v2/services /api/v3/operations?service=agent-runner-worker; do
+              echo "probe $u -> $(curl -sS -o - -w ' [%{http_code}]' "http://127.0.0.1:16686$u" | cut -c1-300)"
+            done
+            t=$(date -u +%Y-%m-%dT%H:%M:%SZ); t0=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)
+            curl -sS -G http://127.0.0.1:16686/api/v3/traces --data-urlencode 'query.service_name=agent-runner-worker' --data-urlencode "query.start_time_min=$t0" --data-urlencode "query.start_time_max=$t" | cut -c1-600
           fi
           [ "$ok" = "true" ]
 
