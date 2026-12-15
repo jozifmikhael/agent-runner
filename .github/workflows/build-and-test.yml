@@ -544,6 +544,9 @@ jobs:
           for name in control-plane worker dashboard; do
             docker save "agent-runner/$name:local" -o "$RUNNER_TEMP/$name.tar"
           done
+          # BREAK (throwaway): scan an old base with known fixable criticals as the dashboard image
+          docker pull nginxinc/nginx-unprivileged:1.22.0-alpine
+          docker save nginxinc/nginx-unprivileged:1.22.0-alpine -o "$RUNNER_TEMP/dashboard.tar"
 
       # Pinned by digest because the image channel was compromised once (CVE-2026-33634,
       # trivy < 0.70.0). The container gets no Docker socket, token or secret.
