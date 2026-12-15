@@ -32,10 +32,6 @@ management:
   # The starter enables these exporters; metrics go through Prometheus, and the OTLP defaults
   # would push to localhost:4318 every minute. Trace export starts only when
   # management.opentelemetry.tracing.export.otlp.endpoint is set (no default).
-  otlp:
-    metrics:
-      export:
-        enabled: false
   logging:
     export:
       otlp:
