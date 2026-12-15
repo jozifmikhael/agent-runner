@@ -13,7 +13,7 @@ FROM nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4b
 # would exit.
 RUN sed -i -e '/^user /d' -e 's,^pid .*,pid        /tmp/nginx.pid;,' /etc/nginx/nginx.conf \
     && rm /etc/nginx/conf.d/default.conf \
-    && chown 101:0 /etc/nginx/conf.d /var/cache/nginx
+    && chown 101:0 /var/cache/nginx
 COPY --from=build /build/dist/ /usr/share/nginx/html/
 # The image's entrypoint substitutes only variables defined in the environment, so nginx's own
 # `$http_host` and friends stay intact.
