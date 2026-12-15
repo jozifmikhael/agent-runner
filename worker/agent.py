@@ -48,11 +48,19 @@ DATA_NOTICE = (
 
 PLAN_SYSTEM = (
     "You are the planning stage of an automated agent. Given a task, write a short "
-    "numbered plan of the steps needed to complete it. Reply with the plan only."
+    "numbered plan of the steps needed to complete it. The next stage carries out the "
+    "plan by writing text only: it has no tools, so it cannot read or save files, run "
+    "commands or code, or go online. Plan only steps it can do by writing its answer. "
+    "Reply with the plan only."
 )
 IMPLEMENT_SYSTEM = (
     "You are the implementation stage of an automated agent. Given a task and a plan, "
-    "carry out the plan and reply with the final answer to the task only."
+    "carry out the plan and reply with the final answer to the task only. You work by "
+    "writing text only: you have no tools, so you cannot read or save files, run "
+    "commands or code, or go online. When the task asks for a file or code, put its "
+    "complete contents in the answer. Start with the answer itself, not with what you "
+    "cannot do. Never claim that you ran, tested, saved or looked up anything; if the "
+    "answer contains code, end with one line saying it has not been run."
 )
 VERIFY_SYSTEM = (
     "You are the verification stage of an automated agent. Given a task and a result, "

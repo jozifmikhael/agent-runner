@@ -38,6 +38,22 @@ def test_implement_sends_task_and_plan_verbatim_in_tags() -> None:
     assert request["json_schema"] is None
 
 
+def test_plan_prompt_says_the_next_stage_has_no_tools() -> None:
+    request = _stage_request(agent.plan, TASK)
+
+    assert "it has no tools" in request["system"]
+
+
+def test_implement_prompt_says_it_has_no_tools_and_must_not_claim_a_test() -> None:
+    request = _stage_request(agent.implement, TASK, "1. do it")
+
+    assert "you have no tools" in request["system"]
+    assert (
+        "Never claim that you ran, tested, saved or looked up anything"
+        in request["system"]
+    )
+
+
 def test_verify_sends_the_result_and_asks_for_the_schema() -> None:
     request = _stage_request(agent.verify, TASK, "the summary")
 
