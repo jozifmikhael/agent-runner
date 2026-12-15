@@ -5,7 +5,7 @@ RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+FROM nginxinc/nginx-unprivileged:1.22.0-alpine
 COPY --from=build /build/dist/ /usr/share/nginx/html/
 # The image's entrypoint substitutes only variables defined in the environment, so nginx's own
 # `$http_host` and friends stay intact.
