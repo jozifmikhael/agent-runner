@@ -614,6 +614,11 @@ jobs:
             sleep 2
           done
           echo "C8: jaeger trace with agent-runner-worker and control-plane -> $ok"
+          if [ "$ok" != "true" ]; then
+            curl -sS http://127.0.0.1:16686/api/services || true
+            echo
+            curl -sS 'http://127.0.0.1:16686/api/traces?service=agent-runner-worker&limit=3' | jq -c '[.data[] | {id: .traceID, spans: (.spans | length), services: [.processes[].serviceName]}]' || true
+          fi
           [ "$ok" = "true" ]
 
       - name: Print service logs
