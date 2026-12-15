@@ -248,6 +248,18 @@ read from memory on a scrape, so a scrape never queries the database. They are `
 first refresh, and keep their last value if a refresh fails. Each instance reports the whole
 database, so aggregate them across instances with `max`, not `sum`.
 
+### Tracing
+
+Every request is a trace span named from the method and URI template (`http get /api/v1/runs/{runId}`),
+with `service.name` = `control-plane`. An incoming W3C `traceparent` makes it a child of the
+caller's span; a missing or malformed one starts a new trace. Spans carry no bodies, header values
+or task text. All requests are sampled (`management.tracing.sampling.probability: 1.0`).
+
+| Variable | Meaning |
+|---|---|
+| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | Set to `ecs` for JSON log lines. A line written under a span carries its ids in the fields `traceId` and `spanId` (32 and 16 hex characters); the default console format stays human-readable and shows them in the line's bracket. |
+
 ## API
 
 All paths are under `/api/v1`. Client endpoints manage runs; worker endpoints claim and report.
