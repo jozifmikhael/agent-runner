@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.Test;
 class ModelTagTest {
 
     private static final int LIMIT = ModelTag.MAX_MODEL_TAG_VALUES;
+    private static final int CALLERS = LIMIT * 4;
+    private static final int ROUNDS = 200;
 
     private final ModelTag modelTag = new ModelTag();
 
@@ -45,27 +48,38 @@ class ModelTagTest {
         assertThat(modelTag.valueFor("model-0")).isEqualTo("model-0");
     }
 
+    // Many short rounds: one race window per round is narrow, so a single round could pass by luck.
     @Test
     void concurrentNewModelsNeverExceedTheLimit() throws Exception {
-        var threads = LIMIT * 4;
+        for (var round = 0; round < ROUNDS; round++) {
+            var kept = keptByConcurrentCallers(new ModelTag());
+
+            assertThat(kept).hasSize(LIMIT);
+        }
+    }
+
+    private List<String> keptByConcurrentCallers(final ModelTag tag) throws Exception {
         var start = new CountDownLatch(1);
-        var results = new ArrayList<java.util.concurrent.Future<String>>();
-        try (var executor = Executors.newFixedThreadPool(threads)) {
-            for (var i = 0; i < threads; i++) {
+        var results = new ArrayList<Future<String>>();
+        try (var executor = Executors.newFixedThreadPool(CALLERS)) {
+            for (var i = 0; i < CALLERS; i++) {
                 var model = "model-" + i;
                 results.add(executor.submit(() -> {
                     start.await();
-                    return modelTag.valueFor(model);
+                    return tag.valueFor(model);
                 }));
             }
             start.countDown();
         }
 
-        List<String> values = new ArrayList<>();
+        var kept = new ArrayList<String>();
         for (var result : results) {
-            values.add(result.get());
+            var value = result.get();
+            if (!value.equals("other")) {
+                kept.add(value);
+            }
         }
-        assertThat(values.stream().filter((value) -> !value.equals("other")).distinct())
-                .hasSize(LIMIT);
+
+        return kept;
     }
 }
