@@ -554,7 +554,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trivy-cache"
           trivy_db() {
             docker run --rm -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY" image --cache-dir /cache \
-              "$1" --no-progress --skip-version-check --disable-telemetry
+              "$1" --db-repository invalid.example/x --java-db-repository invalid.example/y --no-progress --skip-version-check --disable-telemetry
           }
           ok=false
           for attempt in $(seq 1 3); do
