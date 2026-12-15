@@ -346,7 +346,7 @@ def process_run(
 ) -> None:
     run_id = run["id"]
     attempt = run["attempt"]
-    run_token = log_format.RUN_CONTEXT.set((run_id, attempt))
+    run_token = log_format.RUN_CONTEXT.set(None)
     try:
         with _span(
             tracer,
