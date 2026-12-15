@@ -1,0 +1,84 @@
+name: agent-runner-deploy
+
+x-worker-env: &worker-env
+  CONTROL_PLANE_URL: http://control-plane:8080
+  AGENT_LLM: ${AGENT_LLM:-fake}
+  AGENT_MODEL: ${AGENT_MODEL:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AGENT_LOG_FORMAT: json
+
+x-worker: &worker
+  build: ../worker
+  image: agent-runner/worker:local
+  init: true
+  restart: unless-stopped
+  depends_on:
+    control-plane:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    environment:
+      POSTGRES_DB: ${DATABASE:?}
+      POSTGRES_USER: ${DATABASE_USER:?}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  control-plane:
+    build: ../control-plane
+    image: agent-runner/control-plane:local
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DATABASE}
+      DATABASE: ${DATABASE:?}
+      DATABASE_USER: ${DATABASE_USER:?}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: dashboard
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: ${DASHBOARD_KEY_SHA256:?}
+      AGENTRUNNER_AUTH_WORKERS_0_WORKERID: worker-1
+      AGENTRUNNER_AUTH_WORKERS_0_SHA256: ${WORKER_1_KEY_SHA256:?}
+      AGENTRUNNER_AUTH_WORKERS_1_WORKERID: worker-2
+      AGENTRUNNER_AUTH_WORKERS_1_SHA256: ${WORKER_2_KEY_SHA256:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker-1:
+    <<: *worker
+    command: ["worker-1"]
+    environment:
+      <<: *worker-env
+      AGENT_RUNNER_API_KEY: ${WORKER_1_KEY:?}
+
+  worker-2:
+    <<: *worker
+    command: ["worker-2"]
+    environment:
+      <<: *worker-env
+      AGENT_RUNNER_API_KEY: ${WORKER_2_KEY:?}
+
+  dashboard:
+    build: ../dashboard
+    image: agent-runner/dashboard:local
+    environment:
+      AGENT_RUNNER_CLIENT_KEY: ${DASHBOARD_KEY:?}
+      CONTROL_PLANE_UPSTREAM: http://control-plane:8080
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:8080"
+    restart: unless-stopped
+    depends_on:
+      control-plane:
+        condition: service_healthy
+        restart: true
+
+volumes:
+  pgdata: {}

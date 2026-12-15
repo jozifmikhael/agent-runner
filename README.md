@@ -214,6 +214,48 @@ the control plane's address changes. The dashboard answers only `Host: localhost
 reach it by one of those names. Anyone who can reach the dashboard has its client key's rights
 (submit, approve): do not publish it beyond 127.0.0.1 without an authenticating proxy in front.
 
+## Deploying
+
+`deploy/compose.yaml` runs Postgres, the control plane, two workers (`worker-1`, `worker-2`) and
+the dashboard as Compose project `agent-runner-deploy`, with structured logs. It builds the
+images from this repository. The dev Postgres from the root `docker-compose.yml` (project
+`agent-runner`) shares no container or volume with it, so both can run at once.
+
+1. Copy `deploy/.env.example` to `deploy/.env` (ignored by git).
+2. Generate three keys (dashboard, `worker-1`, `worker-2`) as in
+   [Generating a key](#generating-a-key), and fill in each key and its hash. Set `DATABASE`,
+   `DATABASE_USER` and `DATABASE_PASSWORD`.
+3. `docker compose -f deploy/compose.yaml up -d --build --wait`
+4. Open `http://127.0.0.1:8080` (`DASHBOARD_PORT` changes the port).
+
+Every key and hash is required: a missing one stops `config` and `up`. A `change-me` hash stops the
+control plane at startup, and a `change-me` `DASHBOARD_KEY` stops the dashboard, so `up --wait`
+fails. `docker compose logs <service>` shows why. Compose interpolates the values in
+`deploy/.env`: single-quote one that contains `$` (for example `DATABASE_PASSWORD='pa$word'`).
+To check the configuration use `docker compose config -q` or `config --no-interpolate`; plain
+`config` prints every key.
+
+`AGENT_LLM` is `fake` by default. To use the paid API, a person adds `AGENT_LLM=anthropic` and
+`ANTHROPIC_API_KEY=...` to their own `deploy/.env` by hand; the key is never committed.
+
+**Observability.** Add the overlay with `-f deploy/compose.yaml -f deploy/compose.observability.yaml`
+(or `COMPOSE_FILE=deploy/compose.yaml:deploy/compose.observability.yaml`). It starts Prometheus on
+`127.0.0.1:9090`, scraping the control plane's `/actuator/prometheus`, and Jaeger on
+`127.0.0.1:16686`, receiving traces from the control plane and the workers over OTLP. Both keep
+their data in memory only.
+
+**Adding a worker.** Add a `worker-<n>` service to `deploy/compose.yaml` like `worker-2`, generate a
+key for it, add `WORKER_<n>_KEY` and `WORKER_<n>_KEY_SHA256` to `deploy/.env`, and add
+`AGENTRUNNER_AUTH_WORKERS_<m>_WORKERID` / `_SHA256` to the control plane's environment (see
+[Authentication](#authentication)). Use one service per worker id: a key is bound to one id, so
+`deploy.replicas` does not work.
+
+**Security.** The dashboard is published on `127.0.0.1` only, and anyone who reaches it has full
+client rights. A fronting proxy runs on the same host and connects to `127.0.0.1:<DASHBOARD_PORT>`;
+making that work for a browser (Host and Origin) is not covered here. Never publish 8081, the
+control plane's management port. `docker compose down -v` deletes the `pgdata` volume, and with it
+all runs. CI runs this stack, with the overlay, in the *Images: build and smoke test* job.
+
 ## Operating
 
 Health is served on a separate management port, `127.0.0.1:8081` (`management.server.port`), so the

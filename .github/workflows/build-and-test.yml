@@ -368,6 +368,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      # Every docker compose command uses both files and reads deploy/.env.
+      COMPOSE_FILE: deploy/compose.yaml:deploy/compose.observability.yaml
+      DATABASE: agent_runner
       # Fixed test values (TestApiKeys), not secrets.
       DATABASE_USER: images
       DATABASE_PASSWORD: images
@@ -378,17 +381,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: "C1. Write deploy/.env"
+        env:
+          # Fixed test values from TestApiKeys, not secrets. Only this step has them in its
+          # environment, so later steps get them from deploy/.env alone.
+          DASHBOARD_KEY: ar_test-client-key-not-a-secret000000000000000
+          DASHBOARD_KEY_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+          WORKER_1_KEY: ar_test-worker-1-key-not-a-secret0000000000000
+          WORKER_1_KEY_SHA256: c9b32e6c8a7e626b5b3fa514b8776810cc69341cfdbf05a071af40aed25f0bc1
+          WORKER_2_KEY: ar_test-worker-2-key-not-a-secret0000000000000
+          WORKER_2_KEY_SHA256: f1b3ff303dd48c82e778dd347466e197e447573253927eaec5960dd2069f304a
+        run: |
+          {
+            for name in DATABASE DATABASE_USER DATABASE_PASSWORD DASHBOARD_KEY DASHBOARD_KEY_SHA256 \
+              WORKER_1_KEY WORKER_1_KEY_SHA256 WORKER_2_KEY WORKER_2_KEY_SHA256; do
+              printf '%s=%s\n' "$name" "${!name}"
+            done
+            echo "AGENT_LLM=fake"
+          } > deploy/.env
+          test -s deploy/.env
+          echo "C1: deploy/.env written -> $(wc -l < deploy/.env) lines"
+
+      - name: "C2. Compose configuration is valid"
+        run: |
+          docker compose config -q
+          echo "C2: docker compose config -q -> ok"
+
       - name: "1. Build images"
         run: |
-          for name in control-plane worker dashboard; do
-            docker build -t "agent-runner/$name:ci" "$name"
-            echo "1: build $name -> built"
-          done
+          docker compose build
+          echo "1: compose build -> built"
 
       - name: "2. Images run as non-root"
         run: |
           for name in control-plane worker dashboard; do
-            u=$(docker image inspect -f '{{.Config.User}}' "agent-runner/$name:ci")
+            u=$(docker image inspect -f '{{.Config.User}}' "agent-runner/$name:local")
             echo "2: $name Config.User -> '$u' (expected 10001:10001, or 101 for the dashboard)"
             if [ -z "${u%%:*}" ] || [ "${u%%:*}" = "0" ] || [ "${u%%:*}" = "root" ]; then
               echo "$name runs as root" >&2
@@ -399,12 +426,12 @@ jobs:
       - name: "3. No key in any image"
         run: |
           rc=0
-          docker run --rm -e AGENT_RUNNER_CLIENT_KEY --entrypoint sh agent-runner/dashboard:ci \
+          docker run --rm -e AGENT_RUNNER_CLIENT_KEY --entrypoint sh agent-runner/dashboard:local \
             -c 'test -n "$AGENT_RUNNER_CLIENT_KEY" || exit 2; if grep -rqF -- "$AGENT_RUNNER_CLIENT_KEY" /usr/share/nginx/html; then exit 1; fi' || rc=$?
           echo "3a: key in dashboard html -> rc=$rc"
           [ "$rc" -eq 0 ] || exit 1
           for name in control-plane worker dashboard; do
-            env_json=$(docker image inspect -f '{{json .Config.Env}}' "agent-runner/$name:ci")
+            env_json=$(docker image inspect -f '{{json .Config.Env}}' "agent-runner/$name:local")
             for var in AGENT_RUNNER_CLIENT_KEY AGENT_RUNNER_API_KEY AGENTRUNNER_AUTH_ ANTHROPIC_API_KEY; do
               case "$env_json" in
                 *"$var"*) echo "$name image sets $var" >&2; exit 1 ;;
@@ -419,7 +446,7 @@ jobs:
             -e SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/agent_runner \
             -e DATABASE_USER -e DATABASE_PASSWORD \
             -e AGENTRUNNER_AUTH_CLIENTS_0_NAME -e AGENTRUNNER_AUTH_CLIENTS_0_SHA256 \
-            agent-runner/control-plane:ci
+            agent-runner/control-plane:local
           status=""
           for _ in $(seq 1 60); do
             status=$(docker inspect -f '{{.State.Health.Status}}' cp)
@@ -443,7 +470,7 @@ jobs:
           refuse() {
             name="$1"; msg="$2"; key="$3"; upstream="$4"
             out=$(timeout 15 docker run --rm -e AGENT_RUNNER_CLIENT_KEY="$key" -e CONTROL_PLANE_UPSTREAM="$upstream" \
-              agent-runner/dashboard:ci 2>&1) && rc=0 || rc=$?
+              agent-runner/dashboard:local 2>&1) && rc=0 || rc=$?
             echo "5: refusal $name -> exit $rc: $(printf '%s' "$out" | grep -F -- "$msg" | head -n 1)"
             if [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]; then echo "unexpected exit $rc" >&2; exit 1; fi
             case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
@@ -465,7 +492,7 @@ jobs:
           refuse "long port" "$upstream_msg" "$good_key" "http://control-plane:123456"
 
           docker run -d --name dash -p 127.0.0.1:18080:8080 --add-host control-plane:host-gateway \
-            -e AGENT_RUNNER_CLIENT_KEY agent-runner/dashboard:ci
+            -e AGENT_RUNNER_CLIENT_KEY agent-runner/dashboard:local
           base=http://127.0.0.1:18080
           code=""
           for _ in $(seq 1 30); do
@@ -507,10 +534,85 @@ jobs:
           # AGENT_LLM is deliberately not passed into the container: with neither variable set
           # the worker checks the key first and exits 4 (EXIT_AUTH_CONFIG).
           msg="AGENT_RUNNER_API_KEY is missing or not a valid header value"
-          out=$(timeout 15 docker run --rm agent-runner/worker:ci smoke-worker 2>&1) && rc=0 || rc=$?
+          out=$(timeout 15 docker run --rm agent-runner/worker:local smoke-worker 2>&1) && rc=0 || rc=$?
           echo "6: worker without key -> exit $rc: $(printf '%s' "$out" | grep -F -- "$msg" | head -n 1)"
           [ "$rc" -eq 4 ]
           case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+
+      - name: Remove the standalone containers
+        run: docker rm -f cp dash
+
+      - name: "C3. Compose stack comes up healthy"
+        env:
+          AGENT_LLM: fake
+        run: |
+          docker compose up -d --wait --wait-timeout 300
+          echo "C3: compose up --wait -> ok"
+          docker compose ps
+
+      - name: "C4. Submit a run through the dashboard"
+        run: |
+          # The proxy adds the Authorization header. Every call runs from the runner: a call from
+          # inside the compose network to http://dashboard:8080 gets 421.
+          id=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/runs -H 'Content-Type: application/json' -d '{"task":"compose smoke"}' | jq -er .id)
+          status=""
+          for _ in $(seq 1 60); do
+            status=$(curl -fsS "http://127.0.0.1:8080/api/v1/runs/$id" | jq -er .status)
+            [ "$status" = "succeeded" ] && break
+            sleep 2
+          done
+          echo "C4: run $id status -> $status"
+          echo "RUN_ID=$id" >> "$GITHUB_ENV"
+          [ "$status" = "succeeded" ]
+
+      - name: "C5. The control plane publishes no port"
+        run: |
+          test -n "$(docker compose ps -q --status running control-plane)"
+          for p in 8080 8081; do
+            out=$(docker compose port control-plane "$p" 2>/dev/null || true)
+            echo "C5: port control-plane $p -> '${out}'"
+            case "$out" in ""|":0") ;; *) echo "control plane publishes $p" >&2; exit 1 ;; esac
+          done
+
+      - name: "C6. Logs are structured"
+        run: |
+          test -n "$RUN_ID"
+          cp_json=$(docker compose logs --no-color --no-log-prefix control-plane | grep '^{' || true)
+          n=$(printf '%s' "$cp_json" | grep -c '^{' || true)
+          echo "C6: control-plane JSON lines -> $n"
+          [ "$n" -ge 1 ]
+          printf '%s\n' "$cp_json" | head -n 1 | jq -e '.["@timestamp"]' >/dev/null
+          hits=$(docker compose logs --no-color --no-log-prefix worker-1 worker-2 | grep '^{' | jq -c --arg id "$RUN_ID" 'select(.run_id == $id)' | wc -l)
+          echo "C6: worker JSON lines for $RUN_ID -> $hits"
+          [ "$hits" -ge 1 ]
+
+      - name: "C7. Prometheus scrapes the control plane"
+        run: |
+          ok=false
+          for _ in $(seq 1 30); do
+            if curl -fsS -G http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=agent_runner_runs_submitted_total' \
+              | jq -e '(.data.result[0].value[1] // "0" | tonumber) >= 1' >/dev/null; then
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          echo "C7: prometheus agent_runner_runs_submitted_total >= 1 -> $ok"
+          [ "$ok" = "true" ]
+
+      - name: "C8. Jaeger holds a trace across worker and control plane"
+        run: |
+          ok=false
+          for _ in $(seq 1 30); do
+            if curl -fsS 'http://127.0.0.1:16686/api/traces?service=agent-runner-worker&limit=20' \
+              | jq -e '[.data[] | [.processes[].serviceName] | (index("agent-runner-worker") != null and index("control-plane") != null)] | any' >/dev/null; then
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          echo "C8: jaeger trace with agent-runner-worker and control-plane -> $ok"
+          [ "$ok" = "true" ]
 
       - name: Print service logs
         if: failure()
@@ -521,6 +623,8 @@ jobs:
               cat "$c.log"
             fi
           done
+          docker compose logs --no-color > compose.log 2>&1 || true
+          cat compose.log
 
       - name: Upload service logs
         if: failure()
@@ -530,7 +634,12 @@ jobs:
           path: |
             cp.log
             dash.log
+            compose.log
           if-no-files-found: ignore
+
+      - name: "C9. Tear down the compose stack"
+        if: always()
+        run: docker compose down -v
 
       - name: Remove containers
         if: always()
