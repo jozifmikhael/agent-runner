@@ -138,7 +138,9 @@ jobs:
         run: ./gradlew bootJar --no-daemon
 
       - name: Start control plane
-        run: nohup java -jar control-plane/build/libs/control-plane-0.0.1-SNAPSHOT.jar > "$APP_LOG" 2>&1 &
+        run: |
+          echo "APP_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+          nohup java -jar control-plane/build/libs/control-plane-0.0.1-SNAPSHOT.jar > "$APP_LOG" 2>&1 &
 
       - name: Wait for control plane
         run: |
@@ -159,6 +161,23 @@ jobs:
         run: pytest -q tests/contract
         env:
           AGENT_LLM: fake
+
+      - name: Let the control plane run 75 s
+        run: |
+          # The OTLP metrics push interval is 60 s, so an enabled exporter would have tried by now.
+          for _ in $(seq 1 80); do
+            [ $(( $(date +%s) - APP_STARTED_AT )) -ge 75 ] && exit 0
+            sleep 1
+          done
+          echo "control plane did not reach 75 s of uptime" >&2
+          exit 1
+
+      - name: Check no OTLP export was attempted
+        run: |
+          if grep -niE 'otlp|:4318' "$APP_LOG"; then
+            echo "an OTLP export was attempted" >&2
+            exit 1
+          fi
 
       - name: Print control plane log
         if: failure()
