@@ -218,9 +218,6 @@ public class RunService {
 
         var completed = runRepository.complete(runId, workerId, attempt, completion)
                 .orElseThrow(() -> notHeldOrNotFound(runId, workerId));
-        if (gated != RunStatus.AWAITING_APPROVAL) {
-            metrics.runFinished(gated);
-        }
 
         return completed;
     }
