@@ -6,7 +6,6 @@ on:
     branches:
       - develop
       - main
-      - feature/110-compose-deployment
 
 permissions:
   contents: read
