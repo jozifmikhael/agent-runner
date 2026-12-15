@@ -245,6 +245,17 @@ def test_a_malformed_stop_reason_becomes_none(
     assert agent.failure_message(reply) == agent.MESSAGE_UNEXPECTED_STOP
 
 
+def test_equal_output_tokens_name_the_first_model_key(tmp_path: Path) -> None:
+    usage = {
+        "claude-sonnet-first": _usage(outputTokens=7),
+        "claude-haiku-second": _usage(outputTokens=7),
+    }
+
+    reply = _reply(fake_model(tmp_path, result(modelUsage=usage)))
+
+    assert reply.model == "claude-sonnet-first"
+
+
 def test_malformed_token_counts_count_as_zero(tmp_path: Path) -> None:
     usage = {
         "bad": {
@@ -497,9 +508,16 @@ def test_check_available_rejects_api_billing_or_another_provider(
     assert str(error.value) == "ClaudeCodeNotSubscriptionError"
 
 
-def test_check_available_rejects_unreadable_status(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("stdout", "exit_code"),
+    [("Error: boom", 1), ([], 0)],
+    ids=["not-json", "json-array"],
+)
+def test_check_available_rejects_unreadable_status(
+    tmp_path: Path, stdout: str | list[Any], exit_code: int
+) -> None:
     with pytest.raises(ModelUnavailableError) as error:
-        fake_model(tmp_path, "Error: boom", exit_code=1).check_available()
+        fake_model(tmp_path, stdout, exit_code=exit_code).check_available()
 
     assert str(error.value) == "ClaudeCodeAuthStatusError"
 
