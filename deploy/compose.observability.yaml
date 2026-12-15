@@ -16,11 +16,3 @@ services:
   control-plane:
     environment:
       MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
-
-  worker-1:
-    environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
-
-  worker-2:
-    environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
