@@ -6,6 +6,7 @@ x-worker-env: &worker-env
   AGENT_MODEL: ${AGENT_MODEL:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   AGENT_LOG_FORMAT: json
+  AGENT_FAKE_EVAL: fail
 
 x-worker: &worker
   build: ../worker
