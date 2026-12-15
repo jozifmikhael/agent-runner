@@ -28,9 +28,6 @@ public class RunMetricsRefresher {
     @Scheduled(fixedDelayString = "${agent-runner.metrics.gauge-refresh-interval}",
             initialDelayString = "${agent-runner.metrics.gauge-refresh-interval}")
     public void refresh() {
-        if (true) {
-            return;
-        }
         try {
             var counts = runRepository.countQueuedAndAwaitingApproval();
             metrics.queueCountsRefreshed(counts.getOrDefault(RunStatus.QUEUED, 0L),
