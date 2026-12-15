@@ -37,7 +37,7 @@ jobs:
   java-osv:
     name: "Dependency Review: Java (OSV)"
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -52,6 +52,8 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: gradle
+          # Only "Control plane: build and test" writes the Gradle cache (build-and-test.yml).
+          cache-read-only: true
       - name: Check resolved Maven packages against OSV
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
