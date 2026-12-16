@@ -277,7 +277,8 @@ the host (so `AGENT_LLM=claude-code` can use your own Claude Code login), waits 
 answers and opens the browser. `Stop agent-runner.cmd` stops what Start started. The launcher is
 `deploy/desktop/desktop.py`.
 
-**Prerequisites:** Docker Desktop, Python 3.12+, and JDK 21, needed only once to generate the keys
+**Prerequisites:** Docker Desktop, Python 3.12+, an internet connection for the first start (it installs
+the worker's Python packages), and JDK 21, needed only once to generate the keys
 ([Generating a key](#generating-a-key)). No Node.
 
 **One-time setup**
@@ -288,8 +289,11 @@ answers and opens the browser. `Stop agent-runner.cmd` stops what Start started.
    `*_SHA256` lines. Set `DATABASE`, `DATABASE_USER` and `DATABASE_PASSWORD`. A `change-me` left
    anywhere in the file stops Start with a message.
 3. Set `DESKTOP_AGENT_LLM` (below). It has no default.
-4. Create the worker's environment: `py -3 -m venv worker\.venv`, then
-   `worker\.venv\Scripts\python.exe -m pip install -r worker\requirements.txt`.
+
+The first Start creates the worker's environment worker\.venv and installs worker\requirements.txt into
+it, which takes a minute or two. A later Start installs again only when worker\requirements.txt has
+changed (for example after git pull) or worker\.venv was deleted. If it fails twice, delete
+worker\.venv and Start again.
 
 **Daily use.** Double-click Start. The Start window runs the worker and shows its log: keep it open.
 Closing it with X stops only the worker (the control plane and the dashboard keep running); double-click
@@ -330,10 +334,10 @@ in `deploy/desktop/.state/`. Docker restarts started services when Docker itself
   overlay replaces index 2.
 
 **What CI tests and what you check on Windows.** CI runs the launcher's unit tests, and in the
-*Images: build and smoke test* job starts the stack through `desktop.py start` on Linux: a refused port,
+*Images: build and smoke test* job starts the stack through `desktop.py start` on Linux: the first start creating the worker's environment, a refused port,
 a run completed by the host worker, a second start that starts nothing, and a stop that ends only what
 Start started. It cannot test a double-click, Docker Desktop, or your Claude login. On Windows, check
-once: (1) with Docker Desktop stopped, Start explains it and waits for a key press; (2) with
+once: (0) with no worker\.venv, the first Start creates it and installs the packages, and the next Start does not install again; (1) with Docker Desktop stopped, Start explains it and waits for a key press; (2) with
 `DESKTOP_AGENT_LLM=fake`, Start opens the dashboard and a submitted task succeeds; (3) Start again opens
 the browser and Task Manager shows one `worker.py desktop-worker` worker (the venv's `python.exe` and its
 child interpreter); (4) Stop closes the Start window and stops the services, and leaves the root dev

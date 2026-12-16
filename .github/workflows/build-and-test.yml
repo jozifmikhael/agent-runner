@@ -648,9 +648,8 @@ jobs:
             echo "DESKTOP_AGENT_LLM=fake"
           } >> deploy/.env
           echo "D1: deploy/.env desktop lines -> $(grep -c '^DESKTOP_' deploy/.env)"
-          python -m venv worker/.venv
-          worker/.venv/bin/python -m pip install -q -r worker/requirements.txt
-          echo "D1: worker venv -> $(worker/.venv/bin/python -c 'import sys; print(sys.prefix)')"
+          test ! -e worker/.venv
+          echo "D1: worker/.venv absent -> true"
           docker compose stop worker-1 worker-2 control-plane dashboard
           running=$(docker compose ps --status running --services | sort | tr '\n' ' ')
           echo "D1: running services -> $running"
@@ -688,6 +687,11 @@ jobs:
           for _ in $(seq 1 360); do
             if grep -qF "agent-runner is running: http://127.0.0.1:8080" "$DESKTOP_LOG"; then
               echo "D3: ready line in the launcher log after start (pid $pid)"
+              test -x worker/.venv/bin/python
+              grep -qF "Creating the worker's Python environment in worker/.venv." "$DESKTOP_LOG"
+              grep -qF "Installing the worker's Python packages from worker/requirements.txt." "$DESKTOP_LOG"
+              [ "$(cat worker/.venv/agent-runner-requirements.sha256)" = "$(sha256sum worker/requirements.txt | cut -d' ' -f1)" ]
+              echo "D3: worker venv created and requirements recorded -> true"
               exit 0
             fi
             if ! kill -0 "$pid" 2>/dev/null; then

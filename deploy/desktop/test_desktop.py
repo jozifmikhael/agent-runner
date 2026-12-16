@@ -30,6 +30,8 @@ KEY = "ar_" + "A1b2C3d4" * 5 + "xyz"
 OTHER_KEY = "ar_" + "Z9y8X7w6" * 5 + "abc"
 DASHBOARD_KEY = "ar_" + "Q1w2E3r4" * 5 + "tyu"
 TEST_KEY = "ar_test-desktop-worker-key-not-a-secret0000000"
+REQUIREMENTS = b"pkg==1.0\n"
+REQUIREMENTS_SHA = hashlib.sha256(REQUIREMENTS).hexdigest()
 TEST_DASHBOARD_KEY = "ar_test-client-key-not-a-secret000000000000000"
 
 
@@ -119,6 +121,28 @@ class FakeRun:
         ]
 
 
+class FakeSetupRun:
+    """A `Run` for the venv and pip commands: records them, answers by exit code."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], bool]] = []
+        self.exit_codes: dict[str, int] = {"venv": 0, "pip": 0}
+        self.callbacks: dict[str, Callable[[], None]] = {}
+
+    def __call__(
+        self, argv: Sequence[str], capture: bool, env: Mapping[str, str]
+    ) -> subprocess.CompletedProcess[str]:
+        argv = list(argv)
+        names = {"venv": "venv", "pip": "pip"}
+        name = names.get(argv[2]) if argv[1] == "-m" else None
+        if name is None:
+            raise AssertionError(f"unexpected setup command: {argv}")
+        self.calls.append((argv, capture))
+        if name in self.callbacks:
+            self.callbacks[name]()
+        return completed(returncode=self.exit_codes[name])
+
+
 class FakeProcess:
     """Stands in for the worker: times out `timeouts` times, then exits."""
 
@@ -189,6 +213,7 @@ class FakeTime:
 class Desktop:
     paths: Paths
     run: FakeRun
+    setup: FakeSetupRun
     compose: Compose
     time: FakeTime
     kills: Kills
@@ -206,6 +231,7 @@ class Desktop:
             code = desktop.start(
                 self.paths,
                 self.compose,
+                self.setup,
                 spawns,
                 self.kills,
                 probe,
@@ -253,9 +279,12 @@ def desk(tmp_path: Path) -> Desktop:
     (tmp_path / "deploy").mkdir()
     paths.venv_python.parent.mkdir(parents=True)
     paths.venv_python.write_text("", encoding="utf-8")
+    paths.requirements_file.parent.mkdir(parents=True, exist_ok=True)
+    paths.requirements_file.write_bytes(REQUIREMENTS)
+    paths.requirements_record.write_text(REQUIREMENTS_SHA + "\n", encoding="ascii")
     run = FakeRun()
     compose = Compose(paths, run, {"PATH": "p"})
-    result = Desktop(paths, run, compose, FakeTime(), Kills(), [])
+    result = Desktop(paths, run, FakeSetupRun(), compose, FakeTime(), Kills(), [])
     result.write_env(env_text())
     return result
 
@@ -482,11 +511,150 @@ def test_read_desktop_env_skips_comments_and_lines_without_an_equals_sign() -> N
 # --- Venv ---------------------------------------------------------------------
 
 
-def test_start_refuses_when_the_worker_venv_is_missing(
+def venv_command(desk: Desktop) -> list[str]:
+    return [sys.executable, "-m", "venv", "--clear", str(desk.paths.venv_dir)]
+
+
+def pip_command(desk: Desktop) -> list[str]:
+    return [
+        str(desk.paths.venv_python),
+        "-m",
+        "pip",
+        "install",
+        "--disable-pip-version-check",
+        "-r",
+        str(desk.paths.requirements_file),
+    ]
+
+
+def recorded_hash(desk: Desktop) -> str:
+    return desk.paths.requirements_record.read_text(encoding="ascii")
+
+
+def test_start_creates_the_worker_venv_when_missing(
     desk: Desktop, capsys: pytest.CaptureFixture[str]
 ) -> None:
     desk.paths.venv_python.unlink()
-    refused(desk, capsys, desktop.MSG_VENV_MISSING)
+    desk.paths.requirements_record.unlink()
+    code, spawns = desk.start()
+    assert code == 0
+    assert desk.setup.calls == [
+        (venv_command(desk), False),
+        (pip_command(desk), False),
+    ]
+    text = output(capsys)
+    assert text.index(desktop.MSG_VENV_CREATE) < text.index(desktop.MSG_PIP_INSTALL)
+    assert recorded_hash(desk) == REQUIREMENTS_SHA + "\n"
+    assert len(spawns.calls) == 1
+
+
+def test_start_installs_packages_after_creating_the_venv_even_with_a_matching_hash(
+    desk: Desktop,
+) -> None:
+    desk.paths.venv_python.unlink()
+    code, _ = desk.start()
+    assert code == 0
+    assert [argv for argv, _ in desk.setup.calls] == [
+        venv_command(desk),
+        pip_command(desk),
+    ]
+
+
+def test_start_installs_packages_when_no_hash_is_recorded(desk: Desktop) -> None:
+    desk.paths.requirements_record.unlink()
+    code, _ = desk.start()
+    assert code == 0
+    assert [argv for argv, _ in desk.setup.calls] == [pip_command(desk)]
+
+
+@pytest.mark.parametrize(
+    "record", [hashlib.sha256(b"old").hexdigest() + "\n", "garbage", ""]
+)
+def test_start_reinstalls_packages_when_the_record_does_not_match(
+    desk: Desktop, record: str
+) -> None:
+    desk.paths.requirements_record.write_text(record, encoding="ascii")
+    code, _ = desk.start()
+    assert code == 0
+    assert [argv for argv, _ in desk.setup.calls] == [pip_command(desk)]
+    assert recorded_hash(desk) == REQUIREMENTS_SHA + "\n"
+
+
+def test_start_skips_pip_when_requirements_are_unchanged(
+    desk: Desktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = desk.start()
+    assert code == 0
+    assert desk.setup.calls == []
+    text = output(capsys)
+    assert desktop.MSG_VENV_CREATE not in text
+    assert desktop.MSG_PIP_INSTALL not in text
+
+
+def test_start_reports_a_failed_venv_creation(
+    desk: Desktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.paths.venv_python.unlink()
+    desk.paths.requirements_record.unlink()
+    desk.setup.exit_codes["venv"] = 1
+    code, spawns = desk.start()
+    assert code == 1
+    assert output(capsys).splitlines()[-1] == desktop.MSG_VENV_FAILED.format(code=1)
+    assert [argv for argv, _ in desk.setup.calls] == [venv_command(desk)]
+    assert "up" not in desk.run.commands()
+    assert spawns.calls == []
+    assert not desk.paths.requirements_record.exists()
+
+
+def test_start_reports_a_failed_pip_install_and_records_no_hash(
+    desk: Desktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.paths.requirements_record.unlink()
+    desk.setup.exit_codes["pip"] = 1
+    code, spawns = desk.start()
+    assert code == 1
+    assert output(capsys).splitlines()[-1] == desktop.MSG_PIP_FAILED.format(code=1)
+    assert not desk.paths.requirements_record.exists()
+    assert "up" not in desk.run.commands()
+    assert spawns.calls == []
+
+
+def test_start_checks_env_and_ports_before_creating_the_venv(
+    desk: Desktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.paths.venv_python.unlink()
+    code, _ = desk.start(port_in_use=lambda host, port: port == 8080)
+    assert code == 1
+    assert output(capsys).strip() == desktop.MSG_PORT_IN_USE.format(
+        port=8080, variable="DASHBOARD_PORT"
+    )
+    assert desk.setup.calls == []
+
+
+def test_start_starts_nothing_when_a_stop_arrived_during_setup(
+    desk: Desktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.paths.requirements_record.unlink()
+    desk.paths.state_dir.mkdir(parents=True, exist_ok=True)
+    desk.setup.callbacks["pip"] = desk.paths.stop_file.touch
+    code, spawns = desk.start()
+    assert code == 0
+    assert output(capsys).splitlines()[-1] == desktop.MSG_STOP_REQUESTED
+    assert "up" not in desk.run.commands()
+    assert spawns.calls == []
+    assert not desk.paths.services_file.exists()
+
+
+def test_start_reads_running_services_after_setup(desk: Desktop) -> None:
+    desk.paths.requirements_record.unlink()
+
+    def postgres_comes_up() -> None:
+        desk.run.responses["ps"] = completed("postgres\n")
+
+    desk.setup.callbacks["pip"] = postgres_comes_up
+    code, _ = desk.start()
+    assert code == 0
+    assert desk.state() == ["control-plane", "dashboard"]
 
 
 # --- Compose configuration ----------------------------------------------------
@@ -943,7 +1111,7 @@ def test_a_launcher_error_still_releases_the_lock(
             held.append(self)
 
     monkeypatch.setattr(desktop, "InstanceLock", Recording)
-    desk.paths.venv_python.unlink()
+    desk.paths.env_file.unlink()
     code, _ = desk.start()
     assert code == 1
     other = InstanceLock(desk.paths.lock_file)

@@ -118,10 +118,19 @@ MSG_TEST_KEY = (
     "may use. "
     'Generate a key as README.md, section "Generating a key", says.'
 )
-MSG_VENV_MISSING = (
-    "The worker's Python environment worker/.venv was not found. Set it up once as "
-    "README.md, "
-    'section "Desktop start", says, then start agent-runner again.'
+MSG_VENV_CREATE = "Creating the worker's Python environment in worker/.venv."
+MSG_VENV_FAILED = (
+    "Creating worker/.venv failed (exit {code}); its output is above. "
+    "Delete the worker/.venv folder, then start agent-runner again."
+)
+MSG_PIP_INSTALL = (
+    "Installing the worker's Python packages from worker/requirements.txt. "
+    "This needs an internet connection and takes a minute or two."
+)
+MSG_PIP_FAILED = (
+    "Installing the worker's Python packages failed (exit {code}); pip's output is "
+    "above. Check the internet connection, then start agent-runner again. "
+    "If it fails again, delete the worker/.venv folder first."
 )
 MSG_MISSING_VARIABLE = "deploy/.env has no value for {name}."
 MSG_CONFIG = (
@@ -264,10 +273,23 @@ class Paths:
         return self.repo / "worker"
 
     @property
+    def venv_dir(self) -> Path:
+        return self.worker_dir / ".venv"
+
+    @property
     def venv_python(self) -> Path:
         if os.name == "nt":
-            return self.worker_dir / ".venv" / "Scripts" / "python.exe"
-        return self.worker_dir / ".venv" / "bin" / "python"
+            return self.venv_dir / "Scripts" / "python.exe"
+        return self.venv_dir / "bin" / "python"
+
+    @property
+    def requirements_file(self) -> Path:
+        return self.worker_dir / "requirements.txt"
+
+    @property
+    def requirements_record(self) -> Path:
+        # Inside the venv, so deleting or recreating the venv discards the record.
+        return self.venv_dir / "agent-runner-requirements.sha256"
 
 
 @dataclass(frozen=True)
@@ -555,9 +577,50 @@ def _open(open_browser: OpenBrowser | None, url: str) -> None:
         open_browser(url)
 
 
+def ensure_worker_venv(paths: Paths, run: Run, environ: Mapping[str, str]) -> None:
+    created = not paths.venv_python.is_file()
+    if created:
+        emit(MSG_VENV_CREATE)
+        # The launcher's own interpreter, which main checked is new enough.
+        result = run(
+            [sys.executable, "-m", "venv", "--clear", str(paths.venv_dir)],
+            False,
+            environ,
+        )
+        if result.returncode != 0:
+            raise LauncherError(MSG_VENV_FAILED.format(code=result.returncode))
+    wanted = hashlib.sha256(paths.requirements_file.read_bytes()).hexdigest()
+    if not created and _recorded_requirements(paths.requirements_record) == wanted:
+        return
+    emit(MSG_PIP_INSTALL)
+    result = run(
+        [
+            str(paths.venv_python),
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "-r",
+            str(paths.requirements_file),
+        ],
+        False,
+        environ,
+    )
+    if result.returncode != 0:
+        raise LauncherError(MSG_PIP_FAILED.format(code=result.returncode))
+    paths.requirements_record.write_text(wanted + "\n", encoding="ascii")
+
+
+def _recorded_requirements(record: Path) -> str | None:
+    if not record.is_file():
+        return None
+    return record.read_text(encoding="ascii", errors="replace").strip()
+
+
 def start(
     paths: Paths,
     compose: Compose,
+    run: Run,
     spawn: Spawn,
     kill: KillTree,
     probe: Probe,
@@ -580,14 +643,18 @@ def start(
         if not paths.env_file.is_file():
             raise LauncherError(MSG_ENV_MISSING)
         desktop_env = read_desktop_env(paths.env_file.read_text(encoding="utf-8-sig"))
-        if not paths.venv_python.is_file():
-            raise LauncherError(MSG_VENV_MISSING)
         ports = {
             service: compose.published(service)
             for service in ("dashboard", "control-plane")
         }
-        running = compose.running_services()
         _check_ports_free(compose, ports, port_in_use)
+        ensure_worker_venv(paths, run, os.environ)
+        if paths.stop_file.exists():
+            emit(MSG_STOP_REQUESTED)
+            return EXIT_OK
+        # Read after setup, which takes minutes: a service that came up meanwhile
+        # was not started by this Start, so Stop must not stop it.
+        running = compose.running_services()
         dashboard_url = f"http://{LOOPBACK}:{ports['dashboard']}"
         control_plane_port = ports["control-plane"]
         recorded = _read_started_services(paths.services_file)
@@ -742,6 +809,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return start(
                 paths,
                 compose,
+                run_command,
                 spawn_worker,
                 kill_tree,
                 probe,
