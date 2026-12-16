@@ -76,9 +76,9 @@ function newestKnown(
 }
 
 /**
- * A fresh list snapshot replaces the loaded rows, with one exception: a copy the stream
- * delivered while the request was in flight decides when it is newer than the
- * snapshot's row, even after its leaving event has already removed the row from the
+ * A fresh list snapshot replaces the loaded rows, except where a newer copy is known: a
+ * copy the stream delivered while the request was in flight decides when it is newer than
+ * the snapshot's row, even after its leaving event has already removed the row from the
  * list (the same rule as the detail refetch). The snapshot is otherwise authoritative
  * for membership, except for a run delivered after the request was sent: its commit
  * can follow the snapshot's read, so it is kept (placed like any streamed run) and
@@ -93,7 +93,7 @@ export function mergeSnapshot(
 ): readonly Run[] {
   const byId = new Map(stored.map((run) => [run.id, run]));
   const merged = snapshot.flatMap((run) => {
-    const known = newestKnown(byId.get(run.id), undefined);
+    const known = newestKnown(byId.get(run.id), arrived.get(run.id));
     if (!known || isNewerOrSame(run, known)) return [run];
     return matchesFilter(known, filter) ? [known] : [];
   });
