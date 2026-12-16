@@ -30,7 +30,10 @@ or a person adds, or upgrades outside Dependabot.
   A missing table, or a row that fails a check, is a blocking finding. A vulnerability source
   recorded as unreachable is not a failure, because the CI jobs below are the vulnerability gate.
   Release date and licence have no CI gate for Maven: they are always recorded, and a missing one
-  is a failure.
+  is a failure. On a Dependabot PR, which has no issue and no PR table, the reviewer runs checks 2
+  and
+  3 for each bumped version and posts the **Dependencies** table in its review comment; the missing
+  issue and PR table are not findings.
 - **Coordinator** never waits on a person for a dependency. A check that cannot run is recorded as
   unreachable; a check that fails is answered by *When a check fails*, below.
 
@@ -50,7 +53,8 @@ or a person adds, or upgrades outside Dependabot.
      Any advisory against that version fails the check, at any severity.
    - Read the project's security advisories and recent issues for a maintainer change, a compromised
      release, or a yanked or deprecated version.
-   - The version must be at least **7 days old**. Most malicious releases are found and pulled within
+   - The version must be at least **7 days old**, measured from the registry upload time to the time
+     of the review. Most malicious releases are found and pulled within
      days. The release date is on the registry: `https://pypi.org/pypi/<name>/<v>/json` (`upload_time`),
      `https://registry.npmjs.org/<name>` (`time`), or Maven Central.
    - Check the name against typosquats: it must be the exact name the project's own README or docs
@@ -58,16 +62,25 @@ or a person adds, or upgrades outside Dependabot.
 3. **What else it brings.**
    - **Licence.** Must be on the allowlist in `.github/workflows/dependency-review.yml`. Check the
      SPDX id GitHub's dependency graph reports as well as the registry's: they can differ, as the
-     allowlist comment for `typing-extensions` shows. For a Docker base image, the licence check
+     allowlist comment for `typing-extensions` shows. Before pinning, check each transitive
+     package's licence as GitHub's dependency graph reports it (e.g. `protobuf` reports
+     `BSD-3-Clause AND LicenseRef-scancode-protobuf`), not only the registry's; Dependency Review
+     only reports a mismatch after the push. For a Docker base image, the licence check
      covers the software the image is pulled for (the JDK, Python, Node, nginx, Postgres, ...), not
      the distribution's OS packages, because our images are built and run locally and never
      published. Publishing an image reopens this rule. Record that licence in the table, and record
-     vulnerabilities as `n/a (image; no OSV ecosystem)` until an image-scan job covers it.
+     vulnerabilities as `CI (Trivy, step 8)`: the `Images: build and smoke test` job fails on any
+     fixable critical in the built image, and that job's result on the PR is the check.
    - **Maintenance.** A release in the last 12 months, more than one maintainer or an organisation
      behind it, and the OpenSSF Scorecard from `https://api.deps.dev/v3/projects/github.com%2F<owner>%2F<repo>`.
      A score under 5 needs a sentence on why it is still the right choice.
    - **Transitive footprint.** How many new packages it pulls in: `./gradlew dependencies`,
-     `pip install --dry-run --report`, or `npm ls` after installing. Prefer the option that adds fewer.
+     `pip install --dry-run --report`, or `npm ls` after installing. Prefer the option that adds
+     fewer. Run `pip install --dry-run --report` in an empty venv or with `--ignore-installed`; in a
+     venv that already has the packages it reports nothing. For a Docker base image, the footprint
+     is its OS package count (`apk info | wc -l`, `dpkg-query -W | wc -l`). Pick the smallest
+     variant of the image (`-slim`, `-alpine-slim`, `-jre`) that has every binary the Dockerfile,
+     entrypoint and `HEALTHCHECK` use, and record the count of the next larger variant beside it.
    - **Install-time code.** npm `preinstall`/`postinstall` scripts, native builds, and Gradle plugins
      all run code at build time. Name any you find. The dashboard installs with `npm ci --ignore-scripts`.
    - **Network or cost.** It must not phone home, need an account or licence key, or have a paid tier
@@ -75,6 +88,9 @@ or a person adds, or upgrades outside Dependabot.
    - **Scope.** Is it runtime, or test and build only? Test-only still runs in CI with our token, so
      it gets the same checks.
    - **Exit.** Keep its use behind one small class or module, so swapping it out is a one-file change.
+
+A new reference to an image or package already in the repo (same name and major) is an existing
+dependency: record it as `existing (<where>)`, and *Pinning* applies; checks 1–3 do not.
 
 If OSV or deps.dev cannot be reached (the cloud sandbox's proxy refuses them, and the GitHub
 advisory endpoint is outside its token's scope), use what can be reached and name the source in the
@@ -140,11 +156,14 @@ section, and carry on. None of them waits for a person.
 - Packages released in lockstep that pin each other exactly (e.g. `httpx2` and `httpcore2`) are put
   in one Dependabot `groups` entry in `.github/dependabot.yml`, so they are proposed and upgraded in
   one PR.
-- Docker base images are pinned by digest. For a Docker Official Image (e.g. `eclipse-temurin`),
+- Docker base images and every `image:` a committed compose file pulls (not one it builds) are
+  pinned by digest. For a Docker Official Image (e.g. `eclipse-temurin`),
   whose tags are rebuilt every few days, the 7-day rule applies to the upstream release (for
   example JDK 21.0.x), not to the re-pushed tag; record the digest's push date beside the pin. Any
   other image's digest must itself be at least 7 days old.
-- The `aquasec/trivy` image is pinned by digest like any other image.
+- The `aquasec/trivy` image is pinned by digest like any other image. Dependabot does not track it.
+  When the coordinator proposes a milestone, it checks the Docker Hub tags for a newer release at
+  least 7 days old and opens a `chore/` issue to bump the pin, with a Dependencies row.
 
 ## The PR table
 
@@ -157,6 +176,13 @@ Every PR that adds or upgrades a dependency outside Dependabot carries this tabl
 |---|---|---|---|---|---|---|---|
 | `vitest@3.2.4` | test | test runner for Vite; no stdlib equivalent | none | 2026-06-12 | MIT | 7.1 | 31 |
 ```
+
+A package already on another configuration (e.g. a runtime transitive) that the PR declares directly
+in a new configuration gets its own row with every column filled; it counts as named when the issue
+lists it among the new transitives.
+
+For a Docker base image, `Package@version` is `<image>:<tag>@<index digest>`, and two columns are
+added: `Pushed` and `Size`. Every other column is kept.
 
 When the coordinator adds or changes a pin on a Dependabot PR, it posts the **Dependencies** table
 for every pin it touched as a PR comment, because it cannot edit a Dependabot PR body.

@@ -32,6 +32,11 @@ You implement exactly one GitHub issue in this repository and open its PR. You d
   ticket: fix and test it.
 - Temp files and break scripts go in the system temp directory, never in the repository or the
   main checkout. Restore any file you break with `git checkout -- <file>`, not a copy.
+- An implementer that cannot open the PR leaves each CI-only break as a patch file in the session
+  temp directory; the coordinator opens the PR, pushes each patch as a throwaway commit, quotes the
+  failing line, and pushes the revert.
+- With parallel agents, stop a background process by PID or by a `pkill -f` pattern that includes
+  its unique port (`server.port=<n>`), never by class name.
 - Never commit `.env`, `CLAUDE.local.md`, or anything under `docs/`.
 
 ## Verify before you push

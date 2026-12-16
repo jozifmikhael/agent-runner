@@ -89,6 +89,13 @@ excerpts from the codebase; the named file is the reference to copy from.
   thread (`RunStreamBroadcaster`); shared threads only `offer`. On overflow, drop and complete that
   client, off the calling thread.
 - **Log ids, not payloads.**
+- **Every `/api/v1` request body carries `Content-Length`:** `RequestSizeLimitFilter` answers 411 to
+  any `Transfer-Encoding`. A Java client built on `RestClient` calls `bufferContent((uri, method) ->
+  true)`; `RestTestClient` already does.
+- **A servlet filter that reads or rejects a request body** registers before Boot's
+  `FormContentFilter` (`OrderedFormContentFilter.DEFAULT_ORDER`) and for every path. A filter that
+  matches a path uses `PathPatternRequestMatcher`, never a string compare of `getRequestURI()`, so
+  it matches what security and MVC match.
 
 ## SQL and state
 
@@ -166,6 +173,12 @@ excerpts from the codebase; the named file is the reference to copy from.
   parameters** (`leaseMillis`, `maxAttempts`); SQL never hard-codes a policy number.
 - `@Scheduled` jobs set `initialDelayString` as well as `fixedDelayString`, so they do not run
   during startup before the application is ready.
+- A Boot property named in a spec or in `application.yaml` is checked against the 4.2 jar's
+  `META-INF/spring-configuration-metadata.json`; a property with `deprecation.level: error` is
+  replaced by its `replacement`, and the spec says whether the replacement has the same effect.
+- A command that prints a secret (a generated API key) runs as a plain `java` process, never as a
+  Gradle task. Gradle copies task output into
+  `$GRADLE_USER_HOME/daemon/<version>/daemon-<pid>.out.log`, even with `--no-daemon`.
 
 ## API contract (OpenAPI)
 
@@ -189,6 +202,15 @@ excerpts from the codebase; the named file is the reference to copy from.
   that needs the chain imports `SecurityConfig` (`@EnableWebSecurity`) and its beans; with a
   separate management port, `EndpointRequest` matches only on that port, so API-port paths fall to
   the catch-all chain.
+
+## Metrics
+
+- Every custom meter is declared in one class per area (e.g. `run/metrics/RunMetrics`), with each
+  name and tag key as a constant there. Names are `agent_runner.<area>.<thing>` in Micrometer form.
+  Every tag value comes from a fixed set. A value a worker or client supplies becomes a tag only
+  through a bounded sanitiser like `ModelTag` (pattern plus a cap on distinct values, the rest
+  `other`). No meter carries a run id, worker id, client name, task or idempotency key. A gauge
+  whose value needs the database is refreshed by a `@Scheduled` job, never computed on scrape.
 
 ## Style
 
