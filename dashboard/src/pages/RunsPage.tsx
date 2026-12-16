@@ -1,22 +1,19 @@
 import { Link } from 'react-router';
 import type { RunStatus } from '../api/types';
 import { SubmitForm } from '../components/SubmitForm';
+import { Button } from '../components/ui/Button';
+import { DataTable } from '../components/ui/DataTable';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Notice } from '../components/ui/Notice';
+import { RUN_STATUSES, StatusBadge } from '../components/ui/StatusBadge';
 import { formatAge, truncate } from '../format';
 import { useRuns } from '../state/RunsProvider';
 import { useNow } from '../useNow';
 import styles from './pages.module.css';
 
 const FILTER_ALL = '';
-const STATUSES: readonly RunStatus[] = [
-  'queued',
-  'running',
-  'succeeded',
-  'failed',
-  'awaiting_approval',
-];
-
 function isStatus(value: string): value is RunStatus {
-  return STATUSES.some((status) => status === value);
+  return RUN_STATUSES.some((status) => status === value);
 }
 
 export function RunsPage() {
@@ -37,7 +34,7 @@ export function RunsPage() {
           }
         >
           <option value={FILTER_ALL}>All</option>
-          {STATUSES.map((status) => (
+          {RUN_STATUSES.map((status) => (
             <option key={status} value={status}>
               {status}
             </option>
@@ -47,18 +44,19 @@ export function RunsPage() {
 
       {state.list.kind === 'loading' && <p>Loading runs…</p>}
       {state.list.kind === 'error' && (
-        <div role="alert">
+        <Notice tone="error">
           <p>{state.list.message}</p>
-          <button type="button" onClick={reloadList}>
-            Retry
-          </button>
-        </div>
+          <Button onClick={reloadList}>Retry</Button>
+        </Notice>
       )}
       {state.list.kind === 'ready' && state.runs.length === 0 && (
-        <p>No runs yet.</p>
+        <EmptyState
+          title="No runs yet."
+          nextStep="Submit a task above to start one."
+        />
       )}
       {state.list.kind === 'ready' && state.runs.length > 0 && (
-        <table aria-label="Runs" className={styles.table}>
+        <DataTable caption="Runs">
           <thead>
             <tr>
               <th scope="col">Status</th>
@@ -72,7 +70,9 @@ export function RunsPage() {
           <tbody>
             {state.runs.map((run) => (
               <tr key={run.id}>
-                <td data-status={run.status}>{run.status}</td>
+                <td>
+                  <StatusBadge status={run.status} />
+                </td>
                 <td>
                   <Link to={`/runs/${run.id}`} title={run.task}>
                     {truncate(run.task)}
@@ -85,13 +85,13 @@ export function RunsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       )}
-      {state.moreError && <p role="alert">{state.moreError}</p>}
+      {state.moreError && <Notice tone="error">{state.moreError}</Notice>}
       {state.list.kind === 'ready' && state.nextCursor !== null && (
-        <button type="button" onClick={loadMore} disabled={state.loadingMore}>
+        <Button onClick={loadMore} disabled={state.loadingMore}>
           Load more
-        </button>
+        </Button>
       )}
     </>
   );

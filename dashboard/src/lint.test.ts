@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
+import indexHtml from '../index.html?raw';
+
+const stylesheets = import.meta.glob<string>('./**/*.css', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 describe('eslint config', () => {
   it('rejectsDangerouslySetInnerHTML', async () => {
@@ -25,5 +32,21 @@ describe('eslint config', () => {
     });
 
     expect(result?.messages).toEqual([]);
+  });
+});
+
+describe('asset sources', () => {
+  const FOREIGN_HOST =
+    /https?:\/\/|url\(\s*['"]?\/\/|@import|(?:src|href)=["']?\/\//;
+
+  it('noAssetIsLoadedFromAnotherHost', () => {
+    const sources = { 'index.html': indexHtml, ...stylesheets };
+
+    const offenders = Object.entries(sources)
+      .filter(([, text]) => FOREIGN_HOST.test(text))
+      .map(([path]) => path);
+
+    expect(Object.keys(stylesheets).length).toBeGreaterThan(0);
+    expect(offenders).toEqual([]);
   });
 });
