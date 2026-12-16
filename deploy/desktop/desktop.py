@@ -646,7 +646,7 @@ def stop(paths: Paths, compose: Compose, sleep: Sleep, clock: Clock) -> int:
         compose.check_docker()
         if not paths.env_file.is_file():
             raise LauncherError(MSG_ENV_MISSING)
-        services = _read_started_services(paths.services_file)
+        services = list(DESKTOP_SERVICES)
         if not services:
             emit(MSG_NOTHING_TO_STOP)
             return EXIT_OK
