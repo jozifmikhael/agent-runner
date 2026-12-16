@@ -475,7 +475,7 @@ def test_read_desktop_env_parses_crlf_lines() -> None:
 
 
 def test_read_desktop_env_skips_comments_and_lines_without_an_equals_sign() -> None:
-    text = "# DESKTOP_AGENT_LLM=anthropic\njust some words\n" + env_text()
+    text = env_text() + "# DESKTOP_AGENT_LLM=anthropic\njust some words\n"
     assert read_desktop_env(text).agent_llm == "fake"
 
 
@@ -1021,10 +1021,13 @@ def test_stop_waits_for_the_start_window_then_stops_recorded_services(
     holder = InstanceLock(desk.paths.lock_file)
     assert holder.try_acquire()
     released = threading.Event()
+    stop_requested: list[bool] = []
 
     def start_window() -> None:
-        while not desk.paths.stop_file.exists():
+        deadline = time.monotonic() + 5
+        while not desk.paths.stop_file.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
+        stop_requested.append(desk.paths.stop_file.exists())
         holder.release()
         released.set()
 
@@ -1038,7 +1041,8 @@ def test_stop_waits_for_the_start_window_then_stops_recorded_services(
     try:
         code = desktop.stop(desk.paths, desk.compose, sleep, desk.time.clock)
     finally:
-        thread.join()
+        thread.join(timeout=10)
+    assert stop_requested == [True]
     assert code == 0
     stops = [argv for argv, _, _ in desk.run.calls if "stop" in argv]
     assert stops == [[*desk.compose_prefix(), "stop", "control-plane", "dashboard"]]
