@@ -37,8 +37,8 @@ export interface ApprovalsState {
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
-  /** Ids delivered while the queue's request is in flight; null when none is. */
-  arrivals: ReadonlySet<string> | null;
+  /** Newest copy of each run delivered while the request is in flight; null when none is. */
+  arrivals: ReadonlyMap<string, Run> | null;
 }
 
 export interface State {
@@ -48,8 +48,8 @@ export interface State {
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
-  /** Ids delivered while the list's request is in flight; null when none is. */
-  listArrivals: ReadonlySet<string> | null;
+  /** Newest copy of each run delivered while the request is in flight; null when none is. */
+  listArrivals: ReadonlyMap<string, Run> | null;
   approvals: ApprovalsState;
   detail: DetailState | null;
   connected: boolean;
@@ -102,13 +102,16 @@ export type Action =
   | { type: 'detailFailed'; id: string; load: DetailLoad }
   | { type: 'connection'; connected: boolean };
 
-const NO_ARRIVALS: ReadonlySet<string> = new Set();
+const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
 function withArrival(
-  arrivals: ReadonlySet<string> | null,
-  id: string,
-): ReadonlySet<string> | null {
-  return arrivals && new Set(arrivals).add(id);
+  arrivals: ReadonlyMap<string, Run> | null,
+  run: Run,
+): ReadonlyMap<string, Run> | null {
+  if (!arrivals) return null;
+  const stored = arrivals.get(run.id);
+  if (stored && !isNewerOrSame(run, stored)) return arrivals;
+  return new Map(arrivals).set(run.id, run);
 }
 
 function withRun(detail: DetailState, run: Run): DetailState {
@@ -130,7 +133,7 @@ export function reducer(state: State, action: Action): State {
         listArrivals: null,
       };
     case 'listRequested':
-      return { ...state, listArrivals: new Set() };
+      return { ...state, listArrivals: new Map() };
     case 'listLoading':
       return { ...state, list: { kind: 'loading' } };
     case 'listLoaded':
@@ -172,7 +175,7 @@ export function reducer(state: State, action: Action): State {
     case 'approvalsRequested':
       return {
         ...state,
-        approvals: { ...state.approvals, arrivals: new Set() },
+        approvals: { ...state.approvals, arrivals: new Map() },
       };
     case 'approvalsLoaded':
       return {
@@ -239,7 +242,7 @@ export function reducer(state: State, action: Action): State {
             AWAITING_APPROVAL,
             state.approvals.nextCursor !== null,
           ),
-          arrivals: withArrival(state.approvals.arrivals, action.run.id),
+          arrivals: withArrival(state.approvals.arrivals, action.run),
         },
         runs: upsertRun(
           state.runs,
@@ -247,7 +250,7 @@ export function reducer(state: State, action: Action): State {
           state.filter,
           state.nextCursor !== null,
         ),
-        listArrivals: withArrival(state.listArrivals, action.run.id),
+        listArrivals: withArrival(state.listArrivals, action.run),
         detail:
           state.detail?.id === action.run.id
             ? withRun(state.detail, action.run)

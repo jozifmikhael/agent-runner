@@ -19,6 +19,7 @@ const WORKER_AUTH = { Authorization: `Bearer ${E2E_WORKER_KEY}` };
 const MAX_CLAIMS_PER_RUN = 50;
 const SUCCEEDED = 'succeeded';
 const PASSING_EVALUATION = { passed: true, score: 1, reasons: ['e2e'] };
+const HELD_EVALUATION = { passed: false, score: 0.2, reasons: ['e2e: held'] };
 const STAGES = ['plan', 'implement', 'verify'] as const;
 
 interface ClaimedRun {
@@ -65,6 +66,20 @@ async function postRun(
     data: { task },
   });
   expect(response.status(), `submit rejected: ${response.status()}`).toBe(201);
+}
+
+async function createHeldRun(
+  request: APIRequestContext,
+  task: string,
+): Promise<ClaimedRun> {
+  await postRun(request, task);
+  const run = await claimRunWithTask(request, task);
+  await postWorker(request, run, 'completion', {
+    status: SUCCEEDED,
+    result: 'held for the queue',
+    evaluation: HELD_EVALUATION,
+  });
+  return run;
 }
 
 async function claimRunWithTask(
@@ -302,6 +317,74 @@ test('runCreatedDuringAReconnectRefetchStaysListed', async ({
 
   await expect(runsRows.filter({ hasText: marker })).toBeVisible();
   await expect(runsRows.filter({ hasText: task })).toHaveCount(1);
+});
+
+test('decidedRunStaysOutOfTheQueueAfterAReconnectRefetch', async ({
+  page,
+  request,
+}) => {
+  // The decision lands after the refetch's snapshot was read but before its response
+  // arrives, so the snapshot still lists the run the stream already removed.
+  const rowOf = (task: string) =>
+    page
+      .getByRole('table', { name: 'Awaiting approval' })
+      .getByRole('row')
+      .filter({ hasText: task });
+  const heldTask = `e2e-${crypto.randomUUID()}`;
+  const marker = `e2e-${crypto.randomUUID()}`;
+  const held = await createHeldRun(request, heldTask);
+  let openStream: () => void = () => {};
+  const streamGate = new Promise<void>((resolve) => (openStream = resolve));
+  await page.route(
+    '**/api/v1/runs/stream',
+    async (route) => {
+      await streamGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/approvals');
+  await expect(rowOf(heldTask)).toBeVisible();
+
+  // The stream is held and the first queue has answered: the marker can only reach the
+  // page through the next snapshot.
+  await createHeldRun(request, marker);
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let snapshotRead: (response: APIResponse) => void = () => {};
+  const snapshot = new Promise<APIResponse>(
+    (resolve) => (snapshotRead = resolve),
+  );
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/runs' &&
+      url.searchParams.get('status') === 'awaiting_approval' &&
+      !url.searchParams.has('cursor'),
+    async (route) => {
+      const response = await route.fetch();
+      snapshotRead(response);
+      await released;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  openStream();
+  await expect(page.getByRole('status')).toHaveText('live');
+  expect((await snapshot).status()).toBe(200);
+
+  const decision = await request.post(
+    `${CONTROL_PLANE_URL}/api/v1/runs/${held.id}/decision`,
+    {
+      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+      data: { decision: 'approved', reviewer: 'e2e-reviewer' },
+    },
+  );
+  expect(decision.ok(), `decision rejected: ${decision.status()}`).toBe(true);
+  await expect(rowOf(heldTask)).toHaveCount(0);
+  release();
+
+  await expect(rowOf(marker)).toBeVisible();
+  await expect(rowOf(heldTask)).toHaveCount(0);
 });
 
 test('proxyKeyOverridesABrowserSentAuthorizationHeader', async ({ page }) => {
