@@ -182,7 +182,7 @@ export function reducer(state: State, action: Action): State {
           state.runs,
           action.runs,
           state.filter,
-          NO_ARRIVALS,
+          state.moreArrivals ?? NO_ARRIVALS,
         ),
         nextCursor: action.nextCursor,
         loadingMore: false,
