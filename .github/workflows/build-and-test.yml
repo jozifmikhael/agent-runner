@@ -378,6 +378,9 @@ jobs:
     env:
       # Every docker compose command uses both files and reads deploy/.env.
       COMPOSE_FILE: deploy/compose.yaml:deploy/compose.observability.yaml
+      # Pinned by digest because the image channel was compromised once (CVE-2026-33634,
+      # trivy < 0.70.0). The container gets no Docker socket, token or secret.
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
       DATABASE: agent_runner
       # Fixed test values (TestApiKeys), not secrets.
       DATABASE_USER: images
@@ -561,11 +564,7 @@ jobs:
             docker save "agent-runner/$name:local" -o "$RUNNER_TEMP/$name.tar"
           done
 
-      # Pinned by digest because the image channel was compromised once (CVE-2026-33634,
-      # trivy < 0.70.0). The container gets no Docker socket, token or secret.
       - name: "7. Download the Trivy databases"
-        env:
-          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         run: |
           mkdir -p "$RUNNER_TEMP/trivy-cache"
           trivy_db() {
@@ -584,8 +583,6 @@ jobs:
           [ "$ok" = "true" ] || exit 1
 
       - name: "8. No fixable critical vulnerability"
-        env:
-          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         run: |
           # The report goes to the log; only the exit code decides. Updates are skipped, so a
           # missing database fails the scan instead of passing it.
