@@ -13,6 +13,15 @@ const B = makeRun({
   task: 'task b',
 });
 
+const Q = makeRun({
+  id: '00000000-0000-4000-8000-00000000000c',
+  task: 'task q',
+  status: 'queued',
+});
+const T0 = '2026-01-01T00:00:00Z';
+const T5 = '2026-01-01T00:00:05Z';
+const T9 = '2026-01-01T00:00:09Z';
+
 function apply(...actions: Action[]): State {
   return actions.reduce(reducer, initialState);
 }
@@ -43,6 +52,63 @@ describe('reducer', () => {
     );
 
     expect(next.runs).toEqual([B, A]);
+  });
+
+  it('listLeavesOutARunThatLeftTheFilterWhileItsRequestWasInFlight', () => {
+    const next = apply(
+      { type: 'filterChanged', filter: 'queued' },
+      { type: 'listRequested' },
+      { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
+      { type: 'listRequested' },
+      {
+        type: 'runReceived',
+        run: { ...Q, status: 'running', updatedAt: T9 },
+      },
+      { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
+    );
+
+    expect(next.runs).toEqual([]);
+  });
+
+  it('filterChangeLeavesOutARunThatLeftTheFilterInFlight', () => {
+    const next = apply(
+      { type: 'filterChanged', filter: 'queued' },
+      { type: 'listRequested' },
+      {
+        type: 'runReceived',
+        run: { ...Q, status: 'running', updatedAt: T9 },
+      },
+      { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
+    );
+
+    expect(next.runs).toEqual([]);
+  });
+
+  it('arrivalsKeepTheNewestDeliveredCopy', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: { ...B, updatedAt: T9 } },
+      { type: 'runReceived', run: { ...B, updatedAt: T5 } },
+    );
+
+    expect(next.listArrivals?.get(B.id)).toEqual({ ...B, updatedAt: T9 });
+  });
+
+  it('arrivalsKeepTheLaterCopyOfTheSameVersion', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: { ...B, updatedAt: T5 } },
+      {
+        type: 'runReceived',
+        run: { ...B, status: 'running', updatedAt: T5 },
+      },
+    );
+
+    expect(next.listArrivals?.get(B.id)).toEqual({
+      ...B,
+      status: 'running',
+      updatedAt: T5,
+    });
   });
 
   it('recordsNoArrivalsOutsideARequest', () => {
@@ -155,6 +221,33 @@ describe('reducer', () => {
       );
 
       expect(next.approvals.runs).toEqual([held]);
+    });
+
+    it('approvalsLeaveOutARunDecidedWhileTheirRequestWasInFlight', () => {
+      const next = apply(
+        { type: 'approvalsLoaded', runs: [held], nextCursor: null },
+        { type: 'approvalsRequested' },
+        {
+          type: 'runReceived',
+          run: { ...held, status: 'succeeded', updatedAt: T9 },
+        },
+        { type: 'approvalsLoaded', runs: [held], nextCursor: null },
+      );
+
+      expect(next.approvals.runs).toEqual([]);
+    });
+
+    it('approvalArrivalsKeepTheNewestDeliveredCopy', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'runReceived', run: { ...B, updatedAt: T9 } },
+        { type: 'runReceived', run: { ...B, updatedAt: T5 } },
+      );
+
+      expect(next.approvals.arrivals?.get(B.id)).toEqual({
+        ...B,
+        updatedAt: T9,
+      });
     });
 
     it('aNewerApprovalsRequestRestartsTheArrivals', () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Run } from '../api/types';
 import { makeEvent, makeRun } from '../test/support';
 import { appendPage, mergeEvents, mergeSnapshot, upsertRun } from './merge';
 
@@ -123,7 +124,7 @@ describe('mergeSnapshot', () => {
     status: 'running',
     updatedAt: '2026-01-01T00:00:09Z',
   });
-  const NO_ARRIVALS: ReadonlySet<string> = new Set();
+  const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
   it('keepsAStoredRunThatIsNewerThanTheSnapshotCopy', () => {
     expect(mergeSnapshot([fresh], [stale], null, NO_ARRIVALS, false)).toEqual([
@@ -155,7 +156,7 @@ describe('mergeSnapshot', () => {
       [NEWEST],
       [NEWER, OLDER],
       null,
-      new Set(['c']),
+      new Map([['c', NEWEST]]),
       false,
     );
 
@@ -167,7 +168,7 @@ describe('mergeSnapshot', () => {
       [NEWER],
       [NEWEST, OLDER],
       null,
-      new Set(['b']),
+      new Map([['b', NEWER]]),
       false,
     );
 
@@ -185,7 +186,7 @@ describe('mergeSnapshot', () => {
       [running],
       [NEWER],
       'queued',
-      new Set(['x']),
+      new Map([['x', running]]),
       false,
     );
 
@@ -197,7 +198,7 @@ describe('mergeSnapshot', () => {
       [OLDER],
       [NEWEST, NEWER],
       null,
-      new Set(['a']),
+      new Map([['a', OLDER]]),
       true,
     );
 
@@ -209,10 +210,93 @@ describe('mergeSnapshot', () => {
       [OLDER],
       [NEWEST, NEWER],
       null,
-      new Set(['a']),
+      new Map([['a', OLDER]]),
       false,
     );
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  describe('copies delivered while the request was in flight', () => {
+    const t0 = '2026-01-01T00:00:00Z';
+    const t5 = '2026-01-01T00:00:05Z';
+    const t9 = '2026-01-01T00:00:09Z';
+    const Q = makeRun({ id: 'q', status: 'queued' });
+    const H = makeRun({ id: 'h', status: 'awaiting_approval' });
+
+    it('dropsASnapshotRowWhoseArrivedCopyIsNewerAndOutsideTheFilter', () => {
+      const snapshotRow = { ...H, updatedAt: t0 };
+      const arrived = { ...H, status: 'succeeded' as const, updatedAt: t9 };
+
+      const result = mergeSnapshot(
+        [],
+        [snapshotRow],
+        'awaiting_approval',
+        new Map([['h', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([]);
+    });
+
+    it('keepsTheArrivedCopyWhenItIsNewerAndStillInTheFilter', () => {
+      const snapshotRow = { ...Q, updatedAt: t0 };
+      const arrived = { ...Q, updatedAt: t9, attempt: 1 };
+
+      const result = mergeSnapshot(
+        [],
+        [snapshotRow],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([arrived]);
+    });
+
+    it('takesTheSnapshotRowWhenTheArrivedCopyIsTheSameVersion', () => {
+      const snapshotRow = { ...Q, updatedAt: t5 };
+      const arrived = { ...Q, status: 'running' as const, updatedAt: t5 };
+
+      const result = mergeSnapshot(
+        [],
+        [snapshotRow],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([snapshotRow]);
+    });
+
+    it('prefersTheNewerOfTheStoredAndArrivedCopies', () => {
+      const storedCopy = { ...Q, updatedAt: t9 };
+      const arrived = { ...Q, status: 'running' as const, updatedAt: t5 };
+
+      const result = mergeSnapshot(
+        [storedCopy],
+        [{ ...Q, updatedAt: t0 }],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([storedCopy]);
+    });
+
+    it('prefersTheArrivedCopyWhenItTiesTheStoredCopy', () => {
+      const storedCopy = { ...Q, updatedAt: t5 };
+      const arrived = { ...Q, status: 'running' as const, updatedAt: t5 };
+
+      const result = mergeSnapshot(
+        [storedCopy],
+        [{ ...Q, updatedAt: t0 }],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([]);
+    });
   });
 });
