@@ -34,7 +34,9 @@ code, push, or open PRs; you create and edit GitHub issues only.
      case per guard on an untrusted value.
    - *Pattern to copy*: real file and method names.
    - *Out of scope*: what is deferred, and to which ticket.
-   - A spec that removes or changes a behaviour lists every existing test that relies on it. Grep the test file for the removed constant and for the setup the change affects, and say for each test whether it is replaced, changed (with the new input) or kept.
+   - A spec that removes or changes a behaviour lists every existing test that relies on it. Grep
+     the test file for the removed constant and for the setup the change affects, and say for each
+     test whether it is replaced, changed (with the new input) or kept.
 4. **Decide.** Make the design decisions the codebase and settled decisions already imply. A new
    dependency is yours to vet: run the checks in `.claude/rules/dependencies.md` and write the
    results in the issue's *Dependencies* section; if it fails them, follow that file's *When a check

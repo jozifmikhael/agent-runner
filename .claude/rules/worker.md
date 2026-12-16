@@ -13,7 +13,8 @@ Examples below are excerpts from `worker/worker.py` and `worker/control_plane.py
 - **HTTP only.** The worker talks to the control plane's `/api/v1/workers/{workerId}/...`
   endpoints and nothing else — never the database, never another worker. The one exception is the
   model provider, which only `worker/llm.py` calls.
-- **Stage errors decide the outcome, one branch per error:** `_process_traced_run` (called by `process_run` inside the run span) decides plan and implement
+- **Stage errors decide the outcome, one branch per error:** `_process_traced_run` (called by
+  `process_run` inside the run span) decides plan and implement
   errors, and `_verify_and_finish` decides verify errors. A plan or implement error completes the run as `failed`, keeping the implement stage's text when it produced any. A
   verify error completes the run as `succeeded` with a failing evaluation, so a person decides; it
   never completes as passed. An overloaded `ModelCallError` completes its run and then re-raises, so
