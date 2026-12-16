@@ -93,7 +93,7 @@ export function mergeSnapshot(
 ): readonly Run[] {
   const byId = new Map(stored.map((run) => [run.id, run]));
   const merged = snapshot.flatMap((run) => {
-    const known = byId.get(run.id);
+    const known = newestKnown(byId.get(run.id), undefined);
     if (!known || isNewerOrSame(run, known)) return [run];
     return matchesFilter(known, filter) ? [known] : [];
   });
