@@ -587,7 +587,6 @@ def start(
             for service in ("dashboard", "control-plane")
         }
         running = compose.running_services()
-        _check_ports_free(compose, ports, port_in_use)
         dashboard_url = f"http://{LOOPBACK}:{ports['dashboard']}"
         control_plane_port = ports["control-plane"]
         recorded = _read_started_services(paths.services_file)
