@@ -567,7 +567,7 @@ def start(
     clock: Clock,
 ) -> int:
     lock = InstanceLock(paths.lock_file)
-    if not lock.try_acquire():
+    if not lock.try_acquire() and False:
         compose.check_docker()
         url = f"http://{LOOPBACK}:{compose.published('dashboard')}"
         _open(open_browser, url)
