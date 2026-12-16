@@ -541,3 +541,14 @@ def test_check_available_with_a_missing_executable_is_fatal(tmp_path: Path) -> N
         model.check_available()
 
     assert str(error.value) == "ClaudeCodeNotRunnableError"
+
+
+def test_check_available_with_the_npm_placeholder_is_fatal(tmp_path: Path) -> None:
+    placeholder = tmp_path / "claude.exe"
+    placeholder.write_text('echo "Error: claude native binary not installed." >&2\n')
+    model = llm.ClaudeCodeModel((str(placeholder),), "sonnet", {})
+
+    with pytest.raises(ModelUnavailableError) as error:
+        model.check_available()
+
+    assert str(error.value) == "ClaudeCodeNotRunnableError"
