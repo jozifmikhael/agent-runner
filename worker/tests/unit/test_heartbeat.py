@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 import responses
+from keys import API_KEY
 
 import control_plane
 import worker
@@ -112,7 +113,9 @@ def _scripted_heartbeats(
 
 
 def _start(base_url: str, worker_id: str) -> worker.HeartbeatHandle:
-    return worker.start_heartbeat(base_url, worker_id, RUN_ID, ATTEMPT, LEASE_SECONDS)
+    return worker.start_heartbeat(
+        base_url, worker_id, RUN_ID, ATTEMPT, LEASE_SECONDS, api_key=API_KEY
+    )
 
 
 @responses.activate
@@ -242,3 +245,72 @@ def test_heartbeat_thread_sets_lost_on_any_unexpected_exit(
     worker.stop_heartbeat(handle)
 
     assert lost_detected
+
+
+@responses.activate
+def test_send_heartbeat_raises_auth_error_on_401(
+    session: requests.Session, base_url: str, worker_id: str
+) -> None:
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/runs/{RUN_ID}/heartbeat",
+        status=401,
+    )
+
+    with pytest.raises(control_plane.ControlPlaneAuthError) as raised:
+        control_plane.send_heartbeat(session, base_url, worker_id, RUN_ID, ATTEMPT)
+
+    assert raised.value.status == 401
+
+
+@responses.activate
+def test_heartbeat_thread_sets_lost_on_auth_error(
+    base_url: str,
+    worker_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(worker, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    responses.add(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/runs/{RUN_ID}/heartbeat",
+        status=403,
+    )
+
+    handle = _start(base_url, worker_id)
+    lost_detected = handle.lost.wait(timeout=2)
+    handle.thread.join(timeout=2)
+    still_alive = handle.thread.is_alive()
+    worker.stop_heartbeat(handle)
+
+    assert lost_detected
+    assert not still_alive
+    assert (
+        f"control plane refused worker {worker_id}'s API key (403); heartbeat stopping"
+        in caplog.text
+    )
+
+
+@responses.activate
+def test_heartbeat_session_carries_the_api_key(
+    base_url: str, worker_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    sent = threading.Event()
+
+    def record(request: requests.PreparedRequest) -> tuple[int, dict[str, str], str]:
+        sent.set()
+        return (200, {}, json.dumps({"leaseExpiresAt": "2026-01-01T00:00:30Z"}))
+
+    responses.add_callback(
+        responses.POST,
+        f"{base_url}/api/v1/workers/{worker_id}/runs/{RUN_ID}/heartbeat",
+        callback=record,
+    )
+
+    handle = _start(base_url, worker_id)
+    heartbeat_sent = sent.wait(timeout=2)
+    worker.stop_heartbeat(handle)
+
+    assert heartbeat_sent
+    assert responses.calls[0].request.headers["Authorization"] == f"Bearer {API_KEY}"

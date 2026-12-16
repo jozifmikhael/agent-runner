@@ -1,6 +1,11 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { QUEUE_FULL, VALIDATION_FAILED } from '../api/errors';
+import {
+  QUEUE_FULL,
+  RATE_LIMITED,
+  UNAUTHENTICATED,
+  VALIDATION_FAILED,
+} from '../api/errors';
 import { json, makeRun, page, problem, renderApp } from '../test/support';
 import { SUBMIT_TIMEOUT_MS } from './SubmitForm';
 
@@ -148,6 +153,51 @@ describe('submit form', () => {
 
     expect(
       await screen.findByText('Queue is full, try again later'),
+    ).toBeTruthy();
+  });
+
+  it('submitShowsRateLimitedWithRetryAfter', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST'
+        ? problem(RATE_LIMITED, 429, {}, { 'Retry-After': '7' })
+        : json(page([])),
+    );
+    type('x');
+    submit();
+
+    expect(
+      await screen.findByText('Too many submissions. Try again in 7 s.'),
+    ).toBeTruthy();
+  });
+
+  it('submitShowsRateLimitedWithoutRetryAfter', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST'
+        ? problem(RATE_LIMITED, 429, {}, { 'Retry-After': 'soon' })
+        : json(page([])),
+    );
+    type('x');
+    submit();
+
+    expect(
+      await screen.findByText('Too many submissions. Try again shortly.'),
+    ).toBeTruthy();
+  });
+
+  it('submitShowsTheMissingKeyTextOn401', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST' ? problem(UNAUTHENTICATED, 401) : json(page([])),
+    );
+    type('x');
+    submit();
+
+    expect(
+      await screen.findByText(
+        'The dashboard server has no valid API key (AGENT_RUNNER_CLIENT_KEY)',
+      ),
     ).toBeTruthy();
   });
 

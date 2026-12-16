@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Run } from '../api/types';
 import { makeEvent, makeRun } from '../test/support';
 import { appendPage, mergeEvents, mergeSnapshot, upsertRun } from './merge';
 
@@ -123,21 +124,179 @@ describe('mergeSnapshot', () => {
     status: 'running',
     updatedAt: '2026-01-01T00:00:09Z',
   });
+  const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
   it('keepsAStoredRunThatIsNewerThanTheSnapshotCopy', () => {
-    expect(mergeSnapshot([fresh], [stale], null)).toEqual([fresh]);
+    expect(mergeSnapshot([fresh], [stale], null, NO_ARRIVALS, false)).toEqual([
+      fresh,
+    ]);
   });
 
   it('takesTheSnapshotCopyWhenItIsNewerOrSame', () => {
-    expect(mergeSnapshot([stale], [fresh], null)).toEqual([fresh]);
-    expect(mergeSnapshot([fresh], [fresh], null)).toEqual([fresh]);
+    expect(mergeSnapshot([stale], [fresh], null, NO_ARRIVALS, false)).toEqual([
+      fresh,
+    ]);
+    expect(mergeSnapshot([fresh], [fresh], null, NO_ARRIVALS, false)).toEqual([
+      fresh,
+    ]);
   });
 
   it('dropsAStoredRunTheSnapshotDoesNotContain', () => {
-    expect(mergeSnapshot([fresh], [], null)).toEqual([]);
+    expect(mergeSnapshot([fresh], [], null, NO_ARRIVALS, false)).toEqual([]);
   });
 
   it('dropsANewerStoredRunThatLeftTheFilter', () => {
-    expect(mergeSnapshot([fresh], [stale], 'queued')).toEqual([]);
+    expect(
+      mergeSnapshot([fresh], [stale], 'queued', NO_ARRIVALS, false),
+    ).toEqual([]);
+  });
+
+  it('keepsAnArrivedRunTheSnapshotDoesNotContain', () => {
+    const result = mergeSnapshot(
+      [NEWEST],
+      [NEWER, OLDER],
+      null,
+      new Map([['c', NEWEST]]),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('placesAKeptRunInCreatedAtOrder', () => {
+    const result = mergeSnapshot(
+      [NEWER],
+      [NEWEST, OLDER],
+      null,
+      new Map([['b', NEWER]]),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('dropsAnArrivedRunOutsideTheFilter', () => {
+    const running = makeRun({
+      id: 'x',
+      status: 'running',
+      createdAt: NEWEST.createdAt,
+    });
+
+    const result = mergeSnapshot(
+      [running],
+      [NEWER],
+      'queued',
+      new Map([['x', running]]),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['b']);
+  });
+
+  it('dropsAnArrivedRunBeyondTheLastRowWhenMorePagesExist', () => {
+    const result = mergeSnapshot(
+      [OLDER],
+      [NEWEST, NEWER],
+      null,
+      new Map([['a', OLDER]]),
+      true,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b']);
+  });
+
+  it('keepsAnArrivedRunBeyondTheLastRowWhenNoMorePagesRemain', () => {
+    const result = mergeSnapshot(
+      [OLDER],
+      [NEWEST, NEWER],
+      null,
+      new Map([['a', OLDER]]),
+      false,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  describe('copies delivered while the request was in flight', () => {
+    const t0 = '2026-01-01T00:00:00Z';
+    const t5 = '2026-01-01T00:00:05Z';
+    const t9 = '2026-01-01T00:00:09Z';
+    const Q = makeRun({ id: 'q', status: 'queued' });
+    const H = makeRun({ id: 'h', status: 'awaiting_approval' });
+
+    it('dropsASnapshotRowWhoseArrivedCopyIsNewerAndOutsideTheFilter', () => {
+      const snapshotRow = { ...H, updatedAt: t0 };
+      const arrived = { ...H, status: 'succeeded' as const, updatedAt: t9 };
+
+      const result = mergeSnapshot(
+        [],
+        [snapshotRow],
+        'awaiting_approval',
+        new Map([['h', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([]);
+    });
+
+    it('keepsTheArrivedCopyWhenItIsNewerAndStillInTheFilter', () => {
+      const snapshotRow = { ...Q, updatedAt: t0 };
+      const arrived = { ...Q, updatedAt: t9, attempt: 1 };
+
+      const result = mergeSnapshot(
+        [],
+        [snapshotRow],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([arrived]);
+    });
+
+    it('takesTheSnapshotRowWhenTheArrivedCopyIsTheSameVersion', () => {
+      const snapshotRow = { ...Q, updatedAt: t5 };
+      const arrived = { ...Q, status: 'running' as const, updatedAt: t5 };
+
+      const result = mergeSnapshot(
+        [],
+        [snapshotRow],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([snapshotRow]);
+    });
+
+    it('prefersTheNewerOfTheStoredAndArrivedCopies', () => {
+      const storedCopy = { ...Q, updatedAt: t9 };
+      const arrived = { ...Q, status: 'running' as const, updatedAt: t5 };
+
+      const result = mergeSnapshot(
+        [storedCopy],
+        [{ ...Q, updatedAt: t0 }],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([storedCopy]);
+    });
+
+    it('prefersTheArrivedCopyWhenItTiesTheStoredCopy', () => {
+      const storedCopy = { ...Q, updatedAt: t5 };
+      const arrived = { ...Q, status: 'running' as const, updatedAt: t5 };
+
+      const result = mergeSnapshot(
+        [storedCopy],
+        [{ ...Q, updatedAt: t0 }],
+        'queued',
+        new Map([['q', arrived]]),
+        false,
+      );
+
+      expect(result).toEqual([]);
+    });
   });
 });

@@ -1,0 +1,63 @@
+# Any Host but the two below is refused before the key is added: otherwise a page whose DNS was
+# re-pointed to 127.0.0.1 (DNS rebinding) sends a Host and Origin that agree, which the control
+# plane treats as same-origin, and borrows the dashboard's key. This is the nginx counterpart of
+# Vite's default `allowedHosts`.
+server {
+    listen 8080 default_server;
+    server_tokens off;
+    return 421;
+}
+
+server {
+    listen 8080;
+    server_name localhost 127.0.0.1;
+    server_tokens off;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    location = /healthz {
+        access_log off;
+        return 200;
+    }
+
+    # Only the browser's endpoints are proxied; worker paths stay unreachable (see below).
+    # The two locations repeat their directives because nginx does not inherit proxy_set_header
+    # into a location that sets its own, and they must always change together.
+    location = /api/v1/runs {
+        proxy_pass ${CONTROL_PLANE_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        # $http_host, not the upstream's: the control plane then sees the browser's Origin and
+        # Host agree, as with `changeOrigin: false` in vite.config.ts, and its CORS check
+        # refuses a foreign Origin.
+        proxy_set_header Host $http_host;
+        # Replaces any Authorization the browser sent: the browser never holds the key.
+        proxy_set_header Authorization "Bearer ${AGENT_RUNNER_CLIENT_KEY}";
+        # The stream is endless; never spool it to a temporary file for a slow client.
+        proxy_buffering off;
+        # Must outlast agent-runner.stream.keep-alive-interval (15 s).
+        proxy_read_timeout 60s;
+        client_max_body_size 1m;
+    }
+
+    location /api/v1/runs/ {
+        proxy_pass ${CONTROL_PLANE_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header Authorization "Bearer ${AGENT_RUNNER_CLIENT_KEY}";
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        client_max_body_size 1m;
+    }
+
+    location /api/ {
+        return 404;
+    }
+
+    location / {
+        root /usr/share/nginx/html;
+        try_files $uri /index.html;
+    }
+}

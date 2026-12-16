@@ -32,6 +32,11 @@ jobs:
           distribution: temurin
           cache: gradle
 
+      - name: Resolve every configuration into the Gradle cache
+        # This job is the only one that writes the Gradle cache. The Java OSV job resolves every
+        # configuration and the plugin classpath, which check alone does not, so they are cached here.
+        run: ./gradlew -q --no-daemon dependencies buildEnvironment > /dev/null
+
       - name: Build and test
         run: ./gradlew check --no-daemon
 
@@ -68,6 +73,19 @@ jobs:
       - name: Format check with Ruff
         run: ruff format --check .
 
+      - name: Lint and format check CI scripts with Ruff
+        run: |
+          ruff check --config pyproject.toml ../.github/scripts
+          ruff format --config pyproject.toml --check ../.github/scripts
+
+      - name: Lint and format check the desktop launcher with Ruff
+        run: |
+          ruff check --config pyproject.toml ../deploy/desktop
+          ruff format --config pyproject.toml --check ../deploy/desktop
+
+      - name: Test the desktop launcher
+        run: pytest -q ../deploy/desktop
+
       - name: Run tests
         run: pytest -q
         env:
@@ -96,7 +114,19 @@ jobs:
       DATABASE_USER: contract
       DATABASE_PASSWORD: contract
       CONTROL_PLANE_URL: http://127.0.0.1:8080
+      CONTROL_PLANE_MANAGEMENT_URL: http://127.0.0.1:8081
       CONTRACT_REQUIRED: "1"
+      # Fixed test keys and their hashes (TestApiKeys), not secrets.
+      AGENT_RUNNER_API_KEY: ar_test-contract-worker-key-not-a-secret000000
+      AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+      CONTRACT_LIMIT_CLIENT_KEY: ar_test-contract-limit-key-not-a-secret0000000
+      CONTRACT_WORKER_ID: contract-worker
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: test-client
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+      AGENTRUNNER_AUTH_CLIENTS_1_NAME: contract-limit-client
+      AGENTRUNNER_AUTH_CLIENTS_1_SHA256: c8b2d8619d4743e1d65d4e662687ef704b9bc15d8795eee5ef4467c0e2a6c4e5
+      AGENTRUNNER_AUTH_WORKERS_0_WORKERID: contract-worker
+      AGENTRUNNER_AUTH_WORKERS_0_SHA256: 2476db31112b94dfa0bf19fd511c620b4119fcc80b25bd53ea2845af14dc994b
       APP_LOG: ${{ github.workspace }}/control-plane.log
     steps:
       - name: Checkout
@@ -108,6 +138,8 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: gradle
+          # Only "Control plane: build and test" writes the Gradle cache (build-and-test.yml).
+          cache-read-only: true
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -121,15 +153,15 @@ jobs:
         run: ./gradlew bootJar --no-daemon
 
       - name: Start control plane
-        run: nohup java -jar control-plane/build/libs/control-plane-0.0.1-SNAPSHOT.jar > "$APP_LOG" 2>&1 &
+        run: |
+          echo "APP_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+          nohup java -jar control-plane/build/libs/control-plane-0.0.1-SNAPSHOT.jar > "$APP_LOG" 2>&1 &
 
       - name: Wait for control plane
         run: |
-          # An unknown run id answers 404 only once the app and its database are up.
+          # Readiness is 200 only once the app, its database and the notification listener are up.
           for _ in $(seq 1 60); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' \
-              "$CONTROL_PLANE_URL/api/v1/runs/$(cat /proc/sys/kernel/random/uuid)" || true)
-            [ "$status" = "404" ] && exit 0
+            curl -fsS http://127.0.0.1:8081/actuator/health/readiness >/dev/null 2>&1 && exit 0
             sleep 2
           done
           echo "control plane not ready after 120s" >&2
@@ -144,6 +176,23 @@ jobs:
         run: pytest -q tests/contract
         env:
           AGENT_LLM: fake
+
+      - name: Let the control plane run 75 s
+        run: |
+          # The OTLP metrics push interval is 60 s, so an enabled exporter would have tried by now.
+          for _ in $(seq 1 80); do
+            [ $(( $(date +%s) - APP_STARTED_AT )) -ge 75 ] && exit 0
+            sleep 1
+          done
+          echo "control plane did not reach 75 s of uptime" >&2
+          exit 1
+
+      - name: Check no OTLP export was attempted
+        run: |
+          if grep -niE 'otlp|:4318' "$APP_LOG"; then
+            echo "an OTLP export was attempted" >&2
+            exit 1
+          fi
 
       - name: Print control plane log
         if: failure()
@@ -167,7 +216,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -187,6 +236,20 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          # Fixed test key, not a secret: the proxy config reads it, and the next step proves
+          # it did not reach the bundle.
+          AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+
+      - name: Check the client key is not in the bundle
+        env:
+          AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+        run: |
+          test -n "$AGENT_RUNNER_CLIENT_KEY"
+          if grep -rqF -- "$AGENT_RUNNER_CLIENT_KEY" dist/; then
+            echo "client key found in dist/" >&2
+            exit 1
+          fi
 
   e2e:
     name: "End-to-end: Playwright"
@@ -211,6 +274,14 @@ jobs:
       DATABASE_USER: e2e
       DATABASE_PASSWORD: e2e
       CONTROL_PLANE_URL: http://127.0.0.1:8080
+      # Fixed test keys and their hashes (TestApiKeys), not secrets.
+      AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+      AGENT_RUNNER_E2E_WORKER_KEY: ar_test-e2e-worker-key-not-a-secret00000000000
+      E2E_WORKER_ID: e2e-worker
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: test-client
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+      AGENTRUNNER_AUTH_WORKERS_0_WORKERID: e2e-worker
+      AGENTRUNNER_AUTH_WORKERS_0_SHA256: f5faadef86a8f350b691f1638fbbb5d4338c0385c99d14b4a6e6961eceaaf815
       APP_LOG: ${{ github.workspace }}/control-plane.log
     defaults:
       run:
@@ -225,9 +296,11 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: gradle
+          # Only "Control plane: build and test" writes the Gradle cache (build-and-test.yml).
+          cache-read-only: true
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -243,11 +316,9 @@ jobs:
 
       - name: Wait for control plane
         run: |
-          # An unknown run id answers 404 only once the app and its database are up.
+          # Readiness is 200 only once the app, its database and the notification listener are up.
           for _ in $(seq 1 60); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' \
-              "$CONTROL_PLANE_URL/api/v1/runs/$(cat /proc/sys/kernel/random/uuid)" || true)
-            [ "$status" = "404" ] && exit 0
+            curl -fsS http://127.0.0.1:8081/actuator/health/readiness >/dev/null 2>&1 && exit 0
             sleep 2
           done
           echo "control plane not ready after 120s" >&2
@@ -285,3 +356,493 @@ jobs:
         with:
           name: e2e-control-plane-log
           path: control-plane.log
+
+  images:
+    name: "Images: build and smoke test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: agent_runner
+          POSTGRES_USER: images
+          POSTGRES_PASSWORD: images
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U images -d agent_runner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Every docker compose command uses both files and reads deploy/.env.
+      COMPOSE_FILE: deploy/compose.yaml:deploy/compose.observability.yaml
+      # Pinned by digest because the image channel was compromised once (CVE-2026-33634,
+      # trivy < 0.70.0). The container gets no Docker socket, token or secret.
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      DATABASE: agent_runner
+      # Fixed test values (TestApiKeys), not secrets.
+      DATABASE_USER: images
+      DATABASE_PASSWORD: images
+      AGENT_RUNNER_CLIENT_KEY: ar_test-client-key-not-a-secret000000000000000
+      AGENTRUNNER_AUTH_CLIENTS_0_NAME: test-client
+      AGENTRUNNER_AUTH_CLIENTS_0_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+      DESKTOP_LOG: ${{ github.workspace }}/desktop.log
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+
+      - name: "C1. Write deploy/.env"
+        env:
+          # Fixed test values from TestApiKeys, not secrets. Only this step has them in its
+          # environment, so later steps get them from deploy/.env alone.
+          DASHBOARD_KEY: ar_test-client-key-not-a-secret000000000000000
+          DASHBOARD_KEY_SHA256: c46a9782ce57837df44ca52e147267f143f3a3f9e256e2ad2039c37b46d6526e
+          WORKER_1_KEY: ar_test-worker-1-key-not-a-secret0000000000000
+          WORKER_1_KEY_SHA256: c9b32e6c8a7e626b5b3fa514b8776810cc69341cfdbf05a071af40aed25f0bc1
+          WORKER_2_KEY: ar_test-worker-2-key-not-a-secret0000000000000
+          WORKER_2_KEY_SHA256: f1b3ff303dd48c82e778dd347466e197e447573253927eaec5960dd2069f304a
+        run: |
+          {
+            for name in DATABASE DATABASE_USER DATABASE_PASSWORD DASHBOARD_KEY DASHBOARD_KEY_SHA256 \
+              WORKER_1_KEY WORKER_1_KEY_SHA256 WORKER_2_KEY WORKER_2_KEY_SHA256; do
+              printf '%s=%s\n' "$name" "${!name}"
+            done
+            echo "AGENT_LLM=fake"
+          } > deploy/.env
+          test -s deploy/.env
+          echo "C1: deploy/.env written -> $(wc -l < deploy/.env) lines"
+
+      - name: "C2. Compose configuration is valid"
+        run: |
+          docker compose config -q
+          echo "C2: docker compose config -q -> ok"
+
+      - name: "1. Build images"
+        run: |
+          docker compose build
+          echo "1: compose build -> built"
+
+      - name: "2. Images run as non-root"
+        run: |
+          for name in control-plane worker dashboard; do
+            u=$(docker image inspect -f '{{.Config.User}}' "agent-runner/$name:local")
+            echo "2: $name Config.User -> '$u' (expected 10001:10001, or 101 for the dashboard)"
+            if [ -z "${u%%:*}" ] || [ "${u%%:*}" = "0" ] || [ "${u%%:*}" = "root" ]; then
+              echo "$name runs as root" >&2
+              exit 1
+            fi
+          done
+
+      - name: "3. No key in any image"
+        run: |
+          rc=0
+          docker run --rm -e AGENT_RUNNER_CLIENT_KEY --entrypoint sh agent-runner/dashboard:local \
+            -c 'test -n "$AGENT_RUNNER_CLIENT_KEY" || exit 2; if grep -rqF -- "$AGENT_RUNNER_CLIENT_KEY" /usr/share/nginx/html; then exit 1; fi' || rc=$?
+          echo "3a: key in dashboard html -> rc=$rc"
+          [ "$rc" -eq 0 ] || exit 1
+          for name in control-plane worker dashboard; do
+            env_json=$(docker image inspect -f '{{json .Config.Env}}' "agent-runner/$name:local")
+            for var in AGENT_RUNNER_CLIENT_KEY AGENT_RUNNER_API_KEY AGENTRUNNER_AUTH_ ANTHROPIC_API_KEY; do
+              case "$env_json" in
+                *"$var"*) echo "$name image sets $var" >&2; exit 1 ;;
+              esac
+            done
+            echo "3b: $name Config.Env -> no key variables"
+          done
+
+      - name: "4. The control plane starts"
+        run: |
+          docker run -d --name cp --network host \
+            -e SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/agent_runner \
+            -e DATABASE_USER -e DATABASE_PASSWORD \
+            -e AGENTRUNNER_AUTH_CLIENTS_0_NAME -e AGENTRUNNER_AUTH_CLIENTS_0_SHA256 \
+            agent-runner/control-plane:local
+          status=""
+          for _ in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' cp)
+            [ "$status" = "healthy" ] && break
+            sleep 2
+          done
+          echo "4: cp health -> $status"
+          [ "$status" = "healthy" ] || exit 1
+          uid=$(docker exec cp id -u)
+          echo "4: cp id -u -> $uid"
+          [ "$uid" = "10001" ]
+
+      - name: "5. Dashboard refuses bad settings and proxies with the key"
+        run: |
+          good_key="$AGENT_RUNNER_CLIENT_KEY"
+          key_msg="AGENT_RUNNER_CLIENT_KEY must be set to an API key"
+          upstream_msg="CONTROL_PLANE_UPSTREAM must be an http origin"
+
+          # refuse <name> <expected message> <key> <upstream>: the container must exit non-zero
+          # (not 124, the timeout) with the message, so the check script is what refused it.
+          refuse() {
+            name="$1"; msg="$2"; key="$3"; upstream="$4"
+            out=$(timeout 15 docker run --rm -e AGENT_RUNNER_CLIENT_KEY="$key" -e CONTROL_PLANE_UPSTREAM="$upstream" \
+              agent-runner/dashboard:local 2>&1) && rc=0 || rc=$?
+            echo "5: refusal $name -> exit $rc: $(printf '%s' "$out" | grep -F -- "$msg" | head -n 1)"
+            if [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]; then echo "unexpected exit $rc" >&2; exit 1; fi
+            case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+          }
+          default_upstream="http://control-plane:8080"
+          nl=$(printf '\nx'); nl="${nl%x}"
+          refuse "no key" "$key_msg" "" "$default_upstream"
+          refuse "quote key" "$key_msg" 'ar_test-client-key-not-a-secret000000000000000"; return 200;' "$default_upstream"
+          refuse "newline key" "$key_msg" "$good_key$nl"'"; } location /api/ { return 200; }' "$default_upstream"
+          refuse "final quote key" "$key_msg" 'ar_test-client-key-not-a-secret00000000000000"' "$default_upstream"
+          refuse "https upstream" "$upstream_msg" "$good_key" "https://control-plane:8080"
+          refuse "trailing slash upstream" "$upstream_msg" "$good_key" "http://control-plane:8080/"
+          refuse "semicolon host" "$upstream_msg" "$good_key" "http://control-plane;:8080"
+          refuse "letter port" "$upstream_msg" "$good_key" "http://control-plane:80a"
+          refuse "newline upstream" "$upstream_msg" "$good_key" "http://control-plane:8080$nl}"
+          refuse "short key remainder" "$key_msg" "ar_$(printf 'x%.0s' $(seq 1 42))" "$default_upstream"
+          refuse "empty host" "$upstream_msg" "$good_key" "http://:8080"
+          refuse "empty port" "$upstream_msg" "$good_key" "http://control-plane:"
+          refuse "long port" "$upstream_msg" "$good_key" "http://control-plane:123456"
+
+          docker run -d --name dash -p 127.0.0.1:18080:8080 --add-host control-plane:host-gateway \
+            -e AGENT_RUNNER_CLIENT_KEY agent-runner/dashboard:local
+          base=http://127.0.0.1:18080
+          code=""
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$base/healthz" || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          [ "$code" = "200" ]
+
+          # check <label> <expected status> <curl args...>
+          check() {
+            label="$1"; want="$2"; shift 2
+            got=$(curl -s -o /dev/null -w '%{http_code}' "$@")
+            echo "5: $label -> $got"
+            [ "$got" = "$want" ]
+          }
+          body='{"task":"image smoke"}'
+          check "POST /api/v1/runs no Authorization" 201 -X POST -H 'Content-Type: application/json' -d "$body" "$base/api/v1/runs"
+          check "POST /api/v1/runs same Origin" 201 -X POST -H 'Content-Type: application/json' -H "Origin: $base" -d "$body" "$base/api/v1/runs"
+          check "POST /api/v1/runs foreign Origin" 403 -X POST -H 'Content-Type: application/json' -H 'Origin: http://evil.example' -d "$body" "$base/api/v1/runs"
+          other_key="ar_$(printf 'x%.0s' $(seq 1 43))"
+          check "POST /api/v1/runs browser Authorization" 201 -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $other_key" -d "$body" "$base/api/v1/runs"
+          check "GET /api/v1/workers/x/claims" 404 "$base/api/v1/workers/x/claims"
+          check "POST /api/v1/runs rebinding Host" 421 -X POST -H 'Content-Type: application/json' -H 'Host: rebind.example:18080' -H 'Origin: http://rebind.example:18080' -d "$body" "$base/api/v1/runs"
+
+          stream=$(curl -sN --max-time 5 "$base/api/v1/runs/stream" || true)
+          echo "5: GET /api/v1/runs/stream -> $(printf '%s' "$stream" | head -n 1)"
+          case "$stream" in *":connected"*) ;; *) echo "stream not delivered" >&2; exit 1 ;; esac
+
+          head -c 1048577 /dev/zero | tr '\0' x > big.txt
+          res=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -X POST -H 'Content-Type: application/json' --data-binary @big.txt "$base/api/v1/runs")
+          echo "5: POST /api/v1/runs 1048577 bytes -> $res"
+          case "$res" in "413 text/html"*) ;; *) exit 1 ;; esac
+
+      - name: "6. Worker refuses to start without a key"
+        env:
+          AGENT_LLM: fake
+        run: |
+          # AGENT_LLM is deliberately not passed into the container: with neither variable set
+          # the worker checks the key first and exits 4 (EXIT_AUTH_CONFIG).
+          msg="AGENT_RUNNER_API_KEY is missing or not a valid header value"
+          out=$(timeout 15 docker run --rm agent-runner/worker:local smoke-worker 2>&1) && rc=0 || rc=$?
+          echo "6: worker without key -> exit $rc: $(printf '%s' "$out" | grep -F -- "$msg" | head -n 1)"
+          [ "$rc" -eq 4 ]
+          case "$out" in *"$msg"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+
+      - name: Save the images for scanning
+        run: |
+          for name in control-plane worker dashboard; do
+            docker save "agent-runner/$name:local" -o "$RUNNER_TEMP/$name.tar"
+          done
+
+      - name: "7. Download the Trivy databases"
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          trivy_db() {
+            docker run --rm -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY" image --cache-dir /cache \
+              "$1" --no-progress --skip-version-check --disable-telemetry
+          }
+          ok=false
+          for attempt in $(seq 1 3); do
+            rc=0
+            trivy_db --download-db-only || rc=$?
+            if [ "$rc" -eq 0 ]; then trivy_db --download-java-db-only || rc=$?; fi
+            echo "7: trivy db download attempt $attempt -> rc=$rc"
+            if [ "$rc" -eq 0 ]; then ok=true; break; fi
+            [ "$attempt" -lt 3 ] && sleep 10
+          done
+          [ "$ok" = "true" ] || exit 1
+
+      - name: "8. No fixable critical vulnerability"
+        run: |
+          # The report goes to the log; only the exit code decides. Updates are skipped, so a
+          # missing database fails the scan instead of passing it.
+          failed=false
+          for name in control-plane worker dashboard; do
+            rc=0
+            docker run --rm -v "$RUNNER_TEMP:/scan:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY" image \
+              --input "/scan/$name.tar" --cache-dir /cache --skip-db-update --skip-java-db-update --offline-scan \
+              --skip-version-check --disable-telemetry --scanners vuln --severity CRITICAL --ignore-unfixed \
+              --exit-code 1 --no-progress || rc=$?
+            echo "8: trivy $name -> rc=$rc"
+            [ "$rc" -eq 0 ] || failed=true
+          done
+          [ "$failed" = "false" ] || exit 1
+
+      - name: Remove the standalone containers
+        run: docker rm -f cp dash
+
+      - name: "C3. Compose stack comes up healthy"
+        env:
+          AGENT_LLM: fake
+        run: |
+          docker compose up -d --wait --wait-timeout 300
+          echo "C3: compose up --wait -> ok"
+          docker compose ps
+
+      - name: "C4. Submit a run through the dashboard"
+        run: |
+          # The proxy adds the Authorization header. Every call runs from the runner: a call from
+          # inside the compose network to http://dashboard:8080 gets 421.
+          id=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/runs -H 'Content-Type: application/json' -d '{"task":"compose smoke"}' | jq -er .id)
+          status=""
+          for _ in $(seq 1 60); do
+            status=$(curl -fsS "http://127.0.0.1:8080/api/v1/runs/$id" | jq -er .status)
+            [ "$status" = "succeeded" ] && break
+            sleep 2
+          done
+          echo "C4: run $id status -> $status"
+          echo "RUN_ID=$id" >> "$GITHUB_ENV"
+          [ "$status" = "succeeded" ]
+
+      - name: "C5. The control plane publishes no port"
+        run: |
+          test -n "$(docker compose ps -q --status running control-plane)"
+          for p in 8080 8081; do
+            out=$(docker compose port control-plane "$p" 2>/dev/null || true)
+            echo "C5: port control-plane $p -> '${out}'"
+            # An unpublished port prints "invalid IP:0" (Compose v2), not an empty line.
+            case "$out" in ""|*:0) ;; *) echo "control plane publishes $p" >&2; exit 1 ;; esac
+          done
+
+      - name: "C6. Logs are structured"
+        run: |
+          test -n "$RUN_ID"
+          cp_json=$(docker compose logs --no-color --no-log-prefix control-plane | grep '^{' || true)
+          n=$(printf '%s' "$cp_json" | grep -c '^{' || true)
+          echo "C6: control-plane JSON lines -> $n"
+          [ "$n" -ge 1 ]
+          printf '%s\n' "$cp_json" | head -n 1 | jq -e '.["@timestamp"]' >/dev/null
+          hits=$(docker compose logs --no-color --no-log-prefix worker-1 worker-2 | grep '^{' | jq -c --arg id "$RUN_ID" 'select(.run_id == $id)' | wc -l)
+          echo "C6: worker JSON lines for $RUN_ID -> $hits"
+          [ "$hits" -ge 1 ]
+
+      - name: "C7. Prometheus scrapes the control plane"
+        run: |
+          ok=false
+          for _ in $(seq 1 30); do
+            if curl -fsS -G http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=agent_runner_runs_submitted_total' \
+              | jq -e '(.data.result[0].value[1] // "0" | tonumber) >= 1' >/dev/null; then
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          echo "C7: prometheus agent_runner_runs_submitted_total >= 1 -> $ok"
+          [ "$ok" = "true" ]
+
+      - name: "C8. Jaeger holds a trace across worker and control plane"
+        run: |
+          # Jaeger 2.x serves only the v3 query API (the legacy /api/traces answers 404); it returns
+          # OTLP JSON, so group the spans by trace id and collect each trace's service names.
+          ok=false
+          for _ in $(seq 1 30); do
+            t0=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)
+            t1=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
+            if curl -fsS -G http://127.0.0.1:16686/api/v3/traces --data-urlencode 'query.service_name=agent-runner-worker' \
+              --data-urlencode "query.start_time_min=$t0" --data-urlencode "query.start_time_max=$t1" \
+              | jq -e '[.result.resourceSpans[] | (.resource.attributes[] | select(.key == "service.name") | .value.stringValue) as $svc | .scopeSpans[].spans[] | {t: .traceId, s: $svc}] | group_by(.t) | map([.[].s] | unique) | any(index("agent-runner-worker") != null and index("control-plane") != null)' >/dev/null; then
+              ok=true
+              break
+            fi
+            sleep 2
+          done
+          echo "C8: jaeger trace with agent-runner-worker and control-plane -> $ok"
+          [ "$ok" = "true" ]
+
+      - name: "D1. Prepare the desktop start"
+        env:
+          # Fixed fake key for the desktop worker, not a secret and not in TestApiKeys; its sha256 is the next line.
+          DESKTOP_WORKER_KEY: ar_test-desktop-worker-key-not-a-secret0000000
+          DESKTOP_WORKER_KEY_SHA256: 985c67407838954a050ecb176220360a2922736212b764bdd5511d0ac69c0fcd
+        run: |
+          {
+            echo "DESKTOP_WORKER_KEY=$DESKTOP_WORKER_KEY"
+            echo "DESKTOP_WORKER_KEY_SHA256=$DESKTOP_WORKER_KEY_SHA256"
+            echo "DESKTOP_AGENT_LLM=fake"
+          } >> deploy/.env
+          echo "D1: deploy/.env desktop lines -> $(grep -c '^DESKTOP_' deploy/.env)"
+          test ! -e worker/.venv
+          echo "D1: worker/.venv absent -> true"
+          docker compose stop worker-1 worker-2 control-plane dashboard
+          running=$(docker compose ps --status running --services | sort | tr '\n' ' ')
+          echo "D1: running services -> $running"
+          [ "$running" = "jaeger postgres prometheus " ]
+
+      - name: "D2. A port in use is refused"
+        env:
+          AGENT_LLM: fake
+        run: |
+          python -m http.server 8080 --bind 127.0.0.1 > /dev/null 2>&1 &
+          blocker=$!
+          # A broken port check would spawn a detached worker that keeps a captured pipe open.
+          trap 'status=$?; kill "$blocker"; [ "$status" -eq 0 ] || pkill -f "worker.py desktop-worker" || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8080/
+          rc=0
+          timeout 120 python deploy/desktop/desktop.py start --no-browser > "$RUNNER_TEMP/d2.log" 2>&1 || rc=$?
+          out=$(cat "$RUNNER_TEMP/d2.log")
+          echo "D2: start with 8080 taken -> exit $rc: $(printf '%s' "$out" | tail -n 1)"
+          [ "$rc" -eq 1 ]
+          case "$out" in *"Port 8080 on 127.0.0.1 is in use by another program."*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+
+      - name: "D3. Start"
+        env:
+          AGENT_LLM: fake
+        run: |
+          nohup python deploy/desktop/desktop.py start --no-browser > "$DESKTOP_LOG" 2>&1 &
+          pid=$!
+          echo "DESKTOP_PID=$pid" >> "$GITHUB_ENV"
+          # The first start builds the images; the log is checked before the pid so a launcher that
+          # printed the ready line and then ended is still seen as ready.
+          for _ in $(seq 1 360); do
+            if grep -qF "agent-runner is running: http://127.0.0.1:8080" "$DESKTOP_LOG"; then
+              echo "D3: ready line in the launcher log after start (pid $pid)"
+              test -x worker/.venv/bin/python
+              grep -qF "Creating the worker's Python environment in worker/.venv." "$DESKTOP_LOG"
+              grep -qF "Installing the worker's Python packages from worker/requirements.txt." "$DESKTOP_LOG"
+              [ "$(cat worker/.venv/agent-runner-requirements.sha256)" = "$(sha256sum worker/requirements.txt | cut -d' ' -f1)" ]
+              echo "D3: worker venv created and requirements recorded -> true"
+              exit 0
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "D3: the launcher exited before the ready line" >&2
+              tail -n 20 "$DESKTOP_LOG" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "D3: no ready line after 360 s" >&2
+          exit 1
+
+      - name: "D4. A run completes on the host worker"
+        run: |
+          workers=$(docker compose ps -q --status running worker-1 worker-2)
+          echo "D4: running compose workers -> '${workers}'"
+          [ -z "$workers" ]
+          addr=$(docker compose -f deploy/compose.yaml -f deploy/compose.desktop.yaml port control-plane 8080)
+          echo "D4: control plane published at -> $addr"
+          case "$addr" in 127.0.0.1:*) ;; *) echo "control plane is not local" >&2; exit 1 ;; esac
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://$addr/api/v1/runs")
+          echo "D4: GET http://$addr/api/v1/runs without a key -> $code"
+          [ "$code" = "401" ]
+          id=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/runs -H 'Content-Type: application/json' -d '{"task":"desktop smoke"}' | jq -er .id)
+          status=""
+          for _ in $(seq 1 60); do
+            status=$(curl -fsS "http://127.0.0.1:8080/api/v1/runs/$id" | jq -er .status)
+            [ "$status" = "succeeded" ] && break
+            sleep 2
+          done
+          echo "D4: run $id status -> $status"
+          [ "$status" = "succeeded" ]
+          n=$(pgrep -fc 'worker.py desktop-worker' || true)
+          echo "D4: worker.py desktop-worker processes -> $n"
+          [ "$n" = "1" ]
+
+      - name: "D5. A second start starts nothing"
+        env:
+          AGENT_LLM: fake
+        run: |
+          # With the lock broken the second start spawns a detached worker: capturing its output with
+          # $(...) would wait for that worker, so the output goes to a file and a stray worker is killed.
+          trap '[ $? -eq 0 ] || pkill -f "worker.py desktop-worker" || true' EXIT
+          rc=0
+          timeout 120 python deploy/desktop/desktop.py start --no-browser > "$RUNNER_TEMP/d5.log" 2>&1 || rc=$?
+          out=$(cat "$RUNNER_TEMP/d5.log")
+          echo "D5: second start -> exit $rc: $(printf '%s' "$out" | tail -n 1)"
+          [ "$rc" -eq 0 ]
+          case "$out" in *"agent-runner is already running: http://127.0.0.1:8080"*) ;; *) echo "message missing" >&2; exit 1 ;; esac
+          n=$(pgrep -fc 'worker.py desktop-worker' || true)
+          echo "D5: worker.py desktop-worker processes -> $n"
+          [ "$n" = "1" ]
+
+      - name: "D6. Stop ends only what Start started"
+        run: |
+          test -n "$DESKTOP_PID"
+          rc=0
+          out=$(python deploy/desktop/desktop.py stop 2>&1) || rc=$?
+          last=$(printf '%s' "$out" | tail -n 1)
+          echo "D6: stop -> exit $rc: $last"
+          [ "$rc" -eq 0 ]
+          [ "$last" = "agent-runner stopped. Runs are kept in the database." ]
+          for _ in $(seq 1 30); do
+            kill -0 "$DESKTOP_PID" 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 "$DESKTOP_PID" 2>/dev/null; then
+            echo "D6: the Start launcher $DESKTOP_PID is still running" >&2
+            exit 1
+          fi
+          n=$(pgrep -fc 'worker.py desktop-worker' || true)
+          echo "D6: launcher $DESKTOP_PID gone; worker.py desktop-worker processes -> $n"
+          [ "$n" = "0" ]
+          running=$(docker compose ps --status running --services | sort | tr '\n' ' ')
+          echo "D6: running services -> $running"
+          [ "$running" = "jaeger postgres prometheus " ]
+
+      - name: Print service logs
+        if: failure()
+        run: |
+          for c in cp dash; do
+            if docker container inspect "$c" >/dev/null 2>&1; then
+              docker logs "$c" > "$c.log" 2>&1
+              cat "$c.log"
+            fi
+          done
+          docker compose logs --no-color > compose.log 2>&1 || true
+          cat compose.log
+          if [ -f "$DESKTOP_LOG" ]; then
+            cat "$DESKTOP_LOG"
+          fi
+
+      - name: Upload service logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-service-logs
+          path: |
+            cp.log
+            dash.log
+            compose.log
+            desktop.log
+          if-no-files-found: ignore
+
+      - name: "C9. Tear down the compose stack"
+        if: always()
+        run: docker compose down -v
+
+      - name: Remove containers
+        if: always()
+        run: docker rm -f cp dash

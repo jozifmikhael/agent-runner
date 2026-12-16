@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -38,11 +40,13 @@ import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
+import dev.agentrunner.controlplane.run.entity.StageUsage;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
+import dev.agentrunner.controlplane.run.metrics.RunMetrics;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
@@ -82,6 +86,11 @@ class RunServiceTest {
 
     @Spy
     private ClaimSignal claimSignal = new ClaimSignal();
+
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+
+    @Spy
+    private RunMetrics metrics = new RunMetrics(meterRegistry);
 
     @InjectMocks
     private RunService runService;
@@ -437,6 +446,137 @@ class RunServiceTest {
 
         assertThat(page.items()).isEqualTo(rows);
         assertThat(page.next()).isNull();
+    }
+
+    @Test
+    void createdSubmissionCountsOnce() {
+        when(runRepository.createRun(TASK)).thenReturn(aRun());
+
+        runService.createRun(TASK, null);
+
+        assertThat(count("agent_runner.runs.submitted")).isEqualTo(1.0);
+    }
+
+    @Test
+    void replayIsNotCounted() {
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional
+                .of(new ExistingRun(aRun(), RequestHash.sha256Hex(TASK))));
+
+        runService.createRun(TASK, IDEMPOTENCY_KEY);
+
+        assertThat(count("agent_runner.runs.submitted")).isZero();
+    }
+
+    @Test
+    void heldCompletionIsNotFinished() {
+        var evaluation = new Evaluation(true, new BigDecimal("0.799"), List.of());
+        whenCompleteSucceeds();
+
+        runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED, "done",
+                "answer", evaluation);
+
+        assertThat(count("agent_runner.runs.finished", "status", "succeeded")).isZero();
+        assertThat(count("agent_runner.runs.finished", "status", "failed")).isZero();
+    }
+
+    @Test
+    void succeededCompletionCountsAsSucceeded() {
+        whenCompleteSucceeds();
+
+        runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.SUCCEEDED, "done",
+                "answer", PASSING);
+
+        assertThat(count("agent_runner.runs.finished", "status", "succeeded")).isEqualTo(1.0);
+        assertThat(count("agent_runner.runs.finished", "status", "failed")).isZero();
+    }
+
+    @Test
+    void failedCompletionCountsAsFailed() {
+        whenCompleteSucceeds();
+
+        runService.complete(RUN_ID, WORKER_ID, ATTEMPT, CompletionStatus.FAILED, "boom", null,
+                null);
+
+        assertThat(count("agent_runner.runs.finished", "status", "failed")).isEqualTo(1.0);
+        assertThat(count("agent_runner.runs.finished", "status", "succeeded")).isZero();
+    }
+
+    @Test
+    void decisionCountsByResultingStatus() {
+        when(runRepository.decide(eq(RUN_ID), any(), any(), any(), any()))
+                .thenReturn(Optional.of(aRun()));
+
+        runService.decide(RUN_ID, Decision.APPROVED, "alice", null);
+        runService.decide(RUN_ID, Decision.REJECTED, "alice", null);
+        runService.decide(RUN_ID, Decision.REJECTED, "alice", null);
+
+        assertThat(count("agent_runner.runs.finished", "status", "succeeded")).isEqualTo(1.0);
+        assertThat(count("agent_runner.runs.finished", "status", "failed")).isEqualTo(2.0);
+    }
+
+    @Test
+    void emptyClaimRecordsEmpty() {
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.empty());
+
+        runService.claimNext(WORKER_ID, Duration.ZERO);
+
+        assertThat(claimWaits("empty")).isEqualTo(1);
+        assertThat(claimWaits("claimed")).isZero();
+    }
+
+    @Test
+    void successfulClaimRecordsClaimed() {
+        when(leaseProperties.duration()).thenReturn(LEASE_DURATION);
+        when(runRepository.claimNext(WORKER_ID, LEASE_DURATION.toMillis()))
+                .thenReturn(Optional.of(aRun()));
+
+        runService.claimNext(WORKER_ID, Duration.ZERO);
+
+        assertThat(claimWaits("claimed")).isEqualTo(1);
+        assertThat(claimWaits("empty")).isZero();
+    }
+
+    @Test
+    void eventWithUsageIncrementsEachKind() {
+        when(runRepository.updateStage(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN)).thenReturn(1);
+        var usage = new StageUsage("model-a", 11, 7, 5, 0);
+        var withUsage = new NewStageEvent(WorkerEventKind.STAGE_COMPLETED, RunStage.PLAN, "msg",
+                null, usage);
+
+        runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, withUsage);
+
+        assertThat(tokens("model-a", "input")).isEqualTo(11.0);
+        assertThat(tokens("model-a", "output")).isEqualTo(7.0);
+        assertThat(tokens("model-a", "cache_read")).isEqualTo(5.0);
+        assertThat(meterRegistry.find("agent_runner.llm.tokens").tag("kind", "cache_creation")
+                .counter()).isNull();
+    }
+
+    @Test
+    void eventWithoutUsageRecordsNoTokens() {
+        when(runRepository.updateStage(RUN_ID, WORKER_ID, ATTEMPT, RunStage.PLAN)).thenReturn(1);
+
+        runService.recordEvent(RUN_ID, WORKER_ID, ATTEMPT, event);
+
+        assertThat(meterRegistry.find("agent_runner.llm.tokens").counters()).isEmpty();
+    }
+
+    private double count(final String name, final String... tags) {
+        var counter = meterRegistry.find(name).tags(tags).counter();
+
+        return counter == null ? 0.0 : counter.count();
+    }
+
+    private long claimWaits(final String result) {
+        var timer = meterRegistry.find("agent_runner.claim.wait").tag("result", result).timer();
+
+        return timer == null ? 0 : timer.count();
+    }
+
+    private double tokens(final String model, final String kind) {
+        return count("agent_runner.llm.tokens", "model", model, "kind", kind);
     }
 
     private Run aRun() {

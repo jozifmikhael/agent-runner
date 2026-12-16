@@ -6,7 +6,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
+import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
+import dev.agentrunner.controlplane.run.metrics.RunMetrics;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 
 @Service
@@ -16,11 +18,13 @@ public class LeaseSweepService {
 
     private final RunRepository runRepository;
     private final LeaseProperties leaseProperties;
+    private final RunMetrics metrics;
 
     public LeaseSweepService(final RunRepository runRepository,
-            final LeaseProperties leaseProperties) {
+            final LeaseProperties leaseProperties, final RunMetrics metrics) {
         this.runRepository = runRepository;
         this.leaseProperties = leaseProperties;
+        this.metrics = metrics;
     }
 
     // initialDelay matches the interval so this never fires at context start, only after one
@@ -35,6 +39,8 @@ public class LeaseSweepService {
             return;
         }
 
+        outcomes.forEach(this::recordMetrics);
+
         var requeuedCount = outcomes.stream()
                 .filter((outcome) -> outcome.status() == RunStatus.QUEUED)
                 .count();
@@ -43,5 +49,13 @@ public class LeaseSweepService {
                 failedCount);
         outcomes.forEach((outcome) -> log.debug("Lease expired for run {}, now {}",
                 outcome.id(), outcome.status()));
+    }
+
+    // A run the sweep fails is a finished run; a requeued one is still in flight.
+    private void recordMetrics(final LeaseSweepResult outcome) {
+        metrics.leaseExpired(outcome.status());
+        if (outcome.status() == RunStatus.FAILED) {
+            metrics.runFinished(RunStatus.FAILED);
+        }
     }
 }

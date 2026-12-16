@@ -12,7 +12,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 /**
  * One annotation per error status, so an endpoint lists the problems it can return without
  * repeating the problem+json body each time. Documentation only: the status itself comes from
- * {@code GlobalExceptionHandler}.
+ * {@code GlobalExceptionHandler} or a servlet filter.
  */
 public final class ProblemResponses {
 
@@ -67,5 +67,13 @@ public final class ProblemResponses {
             content = @Content(mediaType = PROBLEM_JSON,
                     schema = @Schema(implementation = ProblemResponse.class)))
     public @interface ServiceUnavailable {
+    }
+
+    @Target({ ElementType.METHOD, ElementType.ANNOTATION_TYPE })
+    @Retention(RetentionPolicy.RUNTIME)
+    @ApiResponse(responseCode = "429", description = "rate-limited; honour Retry-After",
+            content = @Content(mediaType = PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemResponse.class)))
+    public @interface TooManyRequests {
     }
 }

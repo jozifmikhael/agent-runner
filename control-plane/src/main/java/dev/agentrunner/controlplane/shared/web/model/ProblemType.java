@@ -15,6 +15,11 @@ public enum ProblemType {
     VALIDATION_FAILED("validation-failed"),
     IDEMPOTENCY_KEY_REUSED("idempotency-key-reused"),
     QUEUE_FULL("queue-full"),
+    RATE_LIMITED("rate-limited"),
+    PAYLOAD_TOO_LARGE("payload-too-large"),
+    LENGTH_REQUIRED("length-required"),
+    UNAUTHENTICATED("unauthenticated"),
+    FORBIDDEN("forbidden"),
     INTERNAL_ERROR("internal-error");
 
     private static final String URN_PREFIX = "urn:agent-runner:problem:";

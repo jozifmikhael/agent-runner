@@ -2,15 +2,24 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type APIResponse,
   type Locator,
   type Page,
 } from '@playwright/test';
-import { CONTROL_PLANE_URL } from './control-plane';
+import {
+  CLIENT_KEY,
+  CONTROL_PLANE_URL,
+  E2E_WORKER_ID,
+  E2E_WORKER_KEY,
+} from './control-plane';
+
+const WORKER_AUTH = { Authorization: `Bearer ${E2E_WORKER_KEY}` };
 
 // Mirrors `claimed_run` in worker/tests/contract/conftest.py.
 const MAX_CLAIMS_PER_RUN = 50;
 const SUCCEEDED = 'succeeded';
 const PASSING_EVALUATION = { passed: true, score: 1, reasons: ['e2e'] };
+const HELD_EVALUATION = { passed: false, score: 0.2, reasons: ['e2e: held'] };
 const STAGES = ['plan', 'implement', 'verify'] as const;
 
 interface ClaimedRun {
@@ -30,31 +39,57 @@ async function submitTask(page: Page): Promise<{ task: string; row: Locator }> {
     .getByRole('table', { name: 'Runs' })
     .getByRole('row')
     .filter({ hasText: task });
+  // The click returns before the POST lands; a claim sent now can find the queue empty.
+  await expect(row).toBeVisible();
   return { task, row };
 }
 
 async function postWorker(
   request: APIRequestContext,
-  workerId: string,
   run: ClaimedRun,
   path: 'events' | 'completion',
   body: Record<string, unknown>,
 ): Promise<void> {
   const response = await request.post(
-    `${CONTROL_PLANE_URL}/api/v1/workers/${workerId}/runs/${run.id}/${path}`,
-    { data: { attempt: run.attempt, ...body } },
+    `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}/runs/${run.id}/${path}`,
+    { headers: WORKER_AUTH, data: { attempt: run.attempt, ...body } },
   );
   expect(response.ok(), `${path} rejected: ${response.status()}`).toBe(true);
+}
+
+async function postRun(
+  request: APIRequestContext,
+  task: string,
+): Promise<void> {
+  const response = await request.post(`${CONTROL_PLANE_URL}/api/v1/runs`, {
+    headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+    data: { task },
+  });
+  expect(response.status(), `submit rejected: ${response.status()}`).toBe(201);
+}
+
+async function createHeldRun(
+  request: APIRequestContext,
+  task: string,
+): Promise<ClaimedRun> {
+  await postRun(request, task);
+  const run = await claimRunWithTask(request, task);
+  await postWorker(request, run, 'completion', {
+    status: SUCCEEDED,
+    result: 'held for the queue',
+    evaluation: HELD_EVALUATION,
+  });
+  return run;
 }
 
 async function claimRunWithTask(
   request: APIRequestContext,
   task: string,
-  workerId: string,
 ): Promise<ClaimedRun> {
   for (let claims = 0; claims < MAX_CLAIMS_PER_RUN; claims++) {
     const response = await request.post(
-      `${CONTROL_PLANE_URL}/api/v1/workers/${workerId}/claims?waitSeconds=0`,
+      `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}/claims?waitSeconds=0`,
+      { headers: WORKER_AUTH },
     );
     expect(response.status(), 'queue empty before the run was claimed').toBe(
       200,
@@ -62,7 +97,7 @@ async function claimRunWithTask(
     const run = (await response.json()) as ClaimedRun;
     if (run.task === task) return run;
     // Left by other tests or earlier suite runs: finish it so it cannot block ours.
-    await postWorker(request, workerId, run, 'completion', {
+    await postWorker(request, run, 'completion', {
       status: SUCCEEDED,
       evaluation: PASSING_EVALUATION,
     });
@@ -80,11 +115,10 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
   page,
   request,
 }) => {
-  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
   const { task, row } = await submitTask(page);
   await expect(row.getByRole('cell', { name: 'queued' })).toBeVisible();
 
-  const run = await claimRunWithTask(request, task, workerId);
+  const run = await claimRunWithTask(request, task);
 
   await expect(row.getByRole('cell', { name: 'running' })).toBeVisible();
   await row.getByRole('link').click();
@@ -95,7 +129,7 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
   await expect(page.getByText('No events yet.')).toBeVisible();
   let seen = 0;
   for (const stage of STAGES) {
-    await postWorker(request, workerId, run, 'events', {
+    await postWorker(request, run, 'events', {
       stage,
       message: `Started ${stage}`,
     });
@@ -103,7 +137,7 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
     await expect(items).toHaveCount(seen);
     await expect(items.last()).toContainText(`Started ${stage}`);
   }
-  await postWorker(request, workerId, run, 'completion', {
+  await postWorker(request, run, 'completion', {
     status: SUCCEEDED,
     evaluation: PASSING_EVALUATION,
   });
@@ -116,11 +150,10 @@ test('claimedRunShowsItsStagesLiveUntilSucceeded', async ({
 });
 
 test('heldRunIsApprovedFromItsDetailPage', async ({ page, request }) => {
-  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
   const { task, row } = await submitTask(page);
   await expect(row.getByRole('cell', { name: 'queued' })).toBeVisible();
-  const run = await claimRunWithTask(request, task, workerId);
-  await postWorker(request, workerId, run, 'completion', {
+  const run = await claimRunWithTask(request, task);
+  await postWorker(request, run, 'completion', {
     status: SUCCEEDED,
     result: '<b>model output</b>',
     evaluation: { passed: false, score: 0.2, reasons: ['e2e: held'] },
@@ -144,11 +177,10 @@ test('secondTabLosesThePanelAndABlindTabGetsAlreadyDecided', async ({
   browser,
   request,
 }) => {
-  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
   const submitter = await browser.newContext();
   const { task } = await submitTask(await submitter.newPage());
-  const run = await claimRunWithTask(request, task, workerId);
-  await postWorker(request, workerId, run, 'completion', {
+  const run = await claimRunWithTask(request, task);
+  await postWorker(request, run, 'completion', {
     status: SUCCEEDED,
     result: 'held for a decision',
     evaluation: { passed: false, score: 0.2, reasons: ['e2e: held'] },
@@ -191,7 +223,6 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   page,
   request,
 }) => {
-  const workerId = `e2e-${crypto.randomUUID().slice(0, 12)}`;
   await page.goto('/approvals');
   await expect(page.getByRole('status')).toHaveText('live');
   const header = page.getByRole('link', {
@@ -203,9 +234,9 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   );
   const submitter = await page.context().newPage();
   const { task } = await submitTask(submitter);
-  const run = await claimRunWithTask(request, task, workerId);
+  const run = await claimRunWithTask(request, task);
 
-  await postWorker(request, workerId, run, 'completion', {
+  await postWorker(request, run, 'completion', {
     status: SUCCEEDED,
     result: 'held for the queue',
     evaluation: { passed: false, score: 0.2, reasons: ['e2e: held'] },
@@ -219,9 +250,169 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   await expect(header).toHaveText(`Needs approval (${before + 1})`);
   const decision = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/runs/${run.id}/decision`,
-    { data: { decision: 'approved', reviewer: 'e2e-reviewer' } },
+    {
+      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+      data: { decision: 'approved', reviewer: 'e2e-reviewer' },
+    },
   );
   expect(decision.ok(), `decision rejected: ${decision.status()}`).toBe(true);
   await expect(row).toHaveCount(0);
   await expect(header).toHaveText(`Needs approval (${before})`);
+});
+
+test('runCreatedDuringAReconnectRefetchStaysListed', async ({
+  page,
+  request,
+}) => {
+  // The stream's `open` handler refetches the list while the table stays on screen, which
+  // a filter change would not do. Every run here comes from another client, so only the
+  // stream can deliver it: a submit response could put back a row a broken merge dropped.
+  const runsRows = page.getByRole('table', { name: 'Runs' }).getByRole('row');
+  const seed = `e2e-${crypto.randomUUID()}`;
+  const marker = `e2e-${crypto.randomUUID()}`;
+  const task = `e2e-${crypto.randomUUID()}`;
+  await postRun(request, seed);
+  let openStream: () => void = () => {};
+  const streamGate = new Promise<void>((resolve) => (openStream = resolve));
+  await page.route(
+    '**/api/v1/runs/stream',
+    async (route) => {
+      await streamGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/');
+  await expect(runsRows.filter({ hasText: seed })).toBeVisible();
+
+  // The stream is held and the first list has answered: the marker can only reach the
+  // page through the next snapshot.
+  await postRun(request, marker);
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let snapshotRead: (response: APIResponse) => void = () => {};
+  const snapshot = new Promise<APIResponse>(
+    (resolve) => (snapshotRead = resolve),
+  );
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/runs' &&
+      !url.searchParams.has('status') &&
+      !url.searchParams.has('cursor'),
+    async (route) => {
+      const response = await route.fetch();
+      snapshotRead(response);
+      await released;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  openStream();
+  await expect(page.getByRole('status')).toHaveText('live');
+  expect((await snapshot).status()).toBe(200);
+
+  await postRun(request, task);
+  await expect(runsRows.filter({ hasText: task })).toBeVisible();
+  release();
+
+  await expect(runsRows.filter({ hasText: marker })).toBeVisible();
+  await expect(runsRows.filter({ hasText: task })).toHaveCount(1);
+});
+
+test('decidedRunStaysOutOfTheQueueAfterAReconnectRefetch', async ({
+  page,
+  request,
+}) => {
+  // The decision lands after the refetch's snapshot was read but before its response
+  // arrives, so the snapshot still lists the run the stream already removed.
+  const rowOf = (task: string) =>
+    page
+      .getByRole('table', { name: 'Awaiting approval' })
+      .getByRole('row')
+      .filter({ hasText: task });
+  const heldTask = `e2e-${crypto.randomUUID()}`;
+  const marker = `e2e-${crypto.randomUUID()}`;
+  const held = await createHeldRun(request, heldTask);
+  let openStream: () => void = () => {};
+  const streamGate = new Promise<void>((resolve) => (openStream = resolve));
+  await page.route(
+    '**/api/v1/runs/stream',
+    async (route) => {
+      await streamGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/approvals');
+  await expect(rowOf(heldTask)).toBeVisible();
+
+  // The stream is held and the first queue has answered: the marker can only reach the
+  // page through the next snapshot.
+  await createHeldRun(request, marker);
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let snapshotRead: (response: APIResponse) => void = () => {};
+  const snapshot = new Promise<APIResponse>(
+    (resolve) => (snapshotRead = resolve),
+  );
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/runs' &&
+      url.searchParams.get('status') === 'awaiting_approval' &&
+      !url.searchParams.has('cursor'),
+    async (route) => {
+      const response = await route.fetch();
+      snapshotRead(response);
+      await released;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  openStream();
+  await expect(page.getByRole('status')).toHaveText('live');
+  expect((await snapshot).status()).toBe(200);
+
+  const decision = await request.post(
+    `${CONTROL_PLANE_URL}/api/v1/runs/${held.id}/decision`,
+    {
+      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+      data: { decision: 'approved', reviewer: 'e2e-reviewer' },
+    },
+  );
+  expect(decision.ok(), `decision rejected: ${decision.status()}`).toBe(true);
+  await expect(rowOf(heldTask)).toHaveCount(0);
+  release();
+
+  await expect(rowOf(marker)).toBeVisible();
+  await expect(rowOf(heldTask)).toHaveCount(0);
+});
+
+test('proxyKeyOverridesABrowserSentAuthorizationHeader', async ({ page }) => {
+  // The proxy replaces any browser-sent Authorization with its own key, so a wrong one
+  // cannot make the dashboard's requests fail.
+  const response = await page.request.get('/api/v1/runs', {
+    headers: { Authorization: 'Bearer ar_wrong' },
+  });
+  expect(response.status()).toBe(200);
+});
+
+test('listShowsTheMissingKeyTextOnARealRefusal', async ({ page }) => {
+  // Fetching the control plane directly skips the proxy that adds the key, so the
+  // refusal is the real 401 rather than a canned one.
+  await page.route(
+    (url) => url.pathname === '/api/v1/runs',
+    async (route) => {
+      const url = new URL(route.request().url());
+      const response = await route.fetch({
+        url: CONTROL_PLANE_URL + url.pathname + url.search,
+      });
+      await route.fulfill({ response });
+    },
+  );
+  await page.goto('/');
+  await expect(
+    page.getByText(
+      'The dashboard server has no valid API key (AGENT_RUNNER_CLIENT_KEY)',
+    ),
+  ).toBeVisible();
 });

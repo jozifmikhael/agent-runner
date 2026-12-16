@@ -54,6 +54,7 @@ public class RunController {
             content = @Content(schema = @Schema(implementation = RunResponse.class)))
     @ProblemResponses.BadRequest
     @ProblemResponses.Unprocessable
+    @ProblemResponses.TooManyRequests
     @ProblemResponses.ServiceUnavailable
     public ResponseEntity<RunResponse> createRun(@RequestBody @Valid RunRequest request,
             @RequestHeader(name = "Idempotency-Key", required = false) @IdempotencyKey

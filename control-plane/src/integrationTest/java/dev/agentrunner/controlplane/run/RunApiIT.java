@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -29,6 +30,7 @@ import dev.agentrunner.controlplane.run.entity.CompletionStatus;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -64,6 +66,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -71,6 +74,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "planning"))
                 .exchange()
                 .expectStatus().isCreated();
@@ -79,6 +83,7 @@ class RunApiIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -96,6 +101,7 @@ class RunApiIT {
         claimTheOnlyQueuedRun();
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.PLAN, "planning"))
                 .exchange()
                 .expectStatus().isCreated();
@@ -103,6 +109,7 @@ class RunApiIT {
 
         var events = restTestClient.get()
                 .uri("/api/v1/runs/{runId}", created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody(RunDetailResponse.class)
@@ -123,6 +130,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         PASSING_EVALUATION))
                 .exchange()
@@ -137,6 +145,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunEventRequest(FIRST_ATTEMPT, RunStage.VERIFY, "too late"))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
@@ -149,6 +158,7 @@ class RunApiIT {
 
         var extended = restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new HeartbeatRequest(FIRST_ATTEMPT))
                 .exchange()
                 .expectStatus().isOk()
@@ -166,6 +176,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new HeartbeatRequest(STALE_ATTEMPT))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
@@ -178,6 +189,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/events", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunEventRequest(STALE_ATTEMPT, RunStage.PLAN, "stale"))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT);
@@ -190,6 +202,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, created.id())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(STALE_ATTEMPT, CompletionStatus.SUCCEEDED,
                         PASSING_EVALUATION))
                 .exchange()
@@ -233,6 +246,7 @@ class RunApiIT {
 
         restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest("one too many"))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
@@ -304,6 +318,7 @@ class RunApiIT {
     private ResponseSpec submitWithIdempotencyKey(final String task, final String idempotencyKey) {
         return restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .header("Idempotency-Key", idempotencyKey)
                 .body(new RunRequest(task))
                 .exchange();
@@ -319,6 +334,7 @@ class RunApiIT {
     private RunResponse createRun(final String task) {
         return restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest(task))
                 .exchange()
                 .expectStatus().isCreated()
@@ -330,6 +346,7 @@ class RunApiIT {
     private RunResponse claimTheOnlyQueuedRun() {
         return restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody(RunResponse.class)
@@ -340,6 +357,7 @@ class RunApiIT {
     private void complete(final UUID runId, final int attempt) {
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/completion", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(attempt, CompletionStatus.SUCCEEDED, PASSING_EVALUATION))
                 .exchange()
                 .expectStatus().isOk();

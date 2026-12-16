@@ -16,6 +16,19 @@ updates:
     target-branch: develop
     cooldown:
       default-days: 7
+    groups:
+      httpx2-and-httpcore2:
+        patterns:
+          - "httpx2"
+          - "httpcore2"
+      httpx2-and-httpcore2-security:
+        applies-to: security-updates
+        patterns:
+          - "httpx2"
+          - "httpcore2"
+      opentelemetry:
+        patterns:
+          - "opentelemetry-*"
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -24,3 +37,48 @@ updates:
     target-branch: develop
     cooldown:
       default-days: 7
+  - package-ecosystem: docker
+    directory: /control-plane
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: docker
+    directory: /worker
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: docker
+    directory: /dashboard
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+      day: sunday
+    target-branch: develop
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "agent-runner/*"

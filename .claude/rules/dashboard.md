@@ -21,3 +21,10 @@ Examples are excerpts from `dashboard/src`; the named files under `dashboard/src
   sender unmounting. The child component calls the page's setter and the provider's reloads unconditionally, and gates
   only its own local state updates on being mounted (`ApprovalPanel.tsx`, with its page
   `RunDetailPage.tsx`, both under `dashboard/src`).
+- **The `/api` proxy** keeps `changeOrigin: false`, forwards `Origin` unchanged, and never sets
+  `server.allowedHosts` or `preview.allowedHosts` to `true`. Each of these is what keeps a foreign
+  page from using the proxy's client key, through DNS rebinding or a rewritten Host. Every server
+  that adds the client key (the Vite proxy, the dashboard image's nginx) answers only `localhost`
+  and `127.0.0.1` as Host and refuses any other Host before the key is added: Vite through its
+  default `allowedHosts`, nginx through a `default_server` that returns 421. A spec that forwards
+  `Host` names this check and a test that sends a rebinding Host.

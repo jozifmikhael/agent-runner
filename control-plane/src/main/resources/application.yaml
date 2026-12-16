@@ -2,9 +2,52 @@ server:
   address: 127.0.0.1
   port: 8080
 
+# Health lives on its own port so the API port never serves /actuator, and so a later
+# API key authentication does not have to exempt it. Bound to localhost like the API.
+management:
+  server:
+    port: 8081
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      show-components: never
+      group:
+        # Never the database or the listener: an outage there must not restart the process.
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,notificationListener
+  tracing:
+    sampling:
+      # Boot's default 0.1 would drop most runs; the sampler is parent-based, so a caller's
+      # sampled flag still decides for its own traces.
+      probability: 1.0
+  # The starter enables these exporters; metrics go through Prometheus, and the OTLP defaults
+  # would push to localhost:4318 every minute. Trace export starts only when
+  # management.opentelemetry.tracing.export.otlp.endpoint is set (no default).
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  logging:
+    export:
+      otlp:
+        enabled: false
+
 spring:
   application:
     name: control-plane
+  autoconfigure:
+    exclude:
+      # Else Boot generates a user and logs its password; the API authenticates by key only.
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   config:
     import: "optional:file:./.env[.properties],optional:file:../.env[.properties]"
   datasource:
@@ -33,6 +76,11 @@ agent-runner:
   # Browser origins allowed to call /api/v1/runs/**. Empty means no cross-origin access.
   cors:
     allowed-origins: []
+  # SHA-256 hashes of API keys, never the keys. Empty means every /api/v1 request is refused.
+  # Each entry: {name, sha256} for a client, {worker-id, sha256} for a worker.
+  auth:
+    clients: []
+    workers: []
   stream:
     timeout: 30m
     keep-alive-interval: 15s
@@ -48,3 +96,11 @@ agent-runner:
   queue:
     max-depth: 1000
     retry-after: 5s
+  # Per client, per control plane instance.
+  rate-limit:
+    submit-per-minute: 60
+  limits:
+    max-request-bytes: 1MB
+  metrics:
+    # How often the queue gauges are recounted; a scrape never queries the database.
+    gauge-refresh-interval: 5s

@@ -72,6 +72,8 @@ public class RunNotificationListener implements SmartLifecycle {
             + UUID.randomUUID().toString().substring(0, 8);
 
     private volatile boolean running;
+    // True only while a connection holds every LISTEN; read by the readiness health check.
+    private volatile boolean listening;
     private volatile CountDownLatch stopRequested = new CountDownLatch(1);
     private Thread listenerThread;
 
@@ -103,6 +105,7 @@ public class RunNotificationListener implements SmartLifecycle {
     @Override
     public void stop() {
         running = false;
+        listening = false;
         stopRequested.countDown();
         try {
             listenerThread.join(STOP_TIMEOUT);
@@ -116,6 +119,10 @@ public class RunNotificationListener implements SmartLifecycle {
         return running;
     }
 
+    public boolean isListening() {
+        return listening;
+    }
+
     @Override
     public int getPhase() {
         return LIFECYCLE_PHASE;
@@ -127,6 +134,7 @@ public class RunNotificationListener implements SmartLifecycle {
         while (running) {
             try (var connection = connect()) {
                 listen(connection);
+                listening = true;
                 // Anything queued while no connection was listening sent its notification to
                 // nobody, so wake the waiters once now rather than leave them to their deadline.
                 claimSignal.signal();
@@ -140,6 +148,9 @@ public class RunNotificationListener implements SmartLifecycle {
                 // would silently wait out its deadline.
                 log.error("Run notification listener failed unexpectedly, reconnecting in {} ms",
                         delay.toMillis(), e);
+            } finally {
+                // After the connection closes, so it is never true without a connection.
+                listening = false;
             }
 
             if (awaitStopFor(delay)) {

@@ -26,6 +26,7 @@ def _detail(session: requests.Session, base_url: str, run_id: str) -> dict[str, 
 
 def test_failing_evaluation_leaves_the_run_awaiting_approval_with_its_evaluation(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -43,7 +44,7 @@ def test_failing_evaluation_leaves_the_run_awaiting_approval_with_its_evaluation
         evaluation=FAILING_EVALUATION,
     )
 
-    detail = _detail(session, base_url, run_id)
+    detail = _detail(client_session, base_url, run_id)
     assert detail["status"] == AWAITING_APPROVAL
     assert detail["result"] == "the result"
     assert detail["evaluation"] == {
@@ -55,6 +56,7 @@ def test_failing_evaluation_leaves_the_run_awaiting_approval_with_its_evaluation
 
 def test_passing_evaluation_succeeds(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -72,7 +74,7 @@ def test_passing_evaluation_succeeds(
         evaluation=PASSING_EVALUATION,
     )
 
-    detail = _detail(session, base_url, run_id)
+    detail = _detail(client_session, base_url, run_id)
     assert detail["status"] == SUCCEEDED
     assert detail["evaluation"]["passed"] is True
 
@@ -115,6 +117,7 @@ def test_worker_writes_to_a_held_run_raise_run_lost(
 
 def test_ten_reasons_of_five_hundred_utf16_units_are_accepted(
     session: requests.Session,
+    client_session: requests.Session,
     base_url: str,
     worker_id: str,
     claimed_run: dict[str, Any],
@@ -132,7 +135,9 @@ def test_ten_reasons_of_five_hundred_utf16_units_are_accepted(
         evaluation=Evaluation(False, 0.0, reasons),
     )
 
-    assert _detail(session, base_url, run_id)["evaluation"]["reasons"] == list(reasons)
+    assert _detail(client_session, base_url, run_id)["evaluation"]["reasons"] == list(
+        reasons
+    )
 
 
 def test_evaluation_on_a_failed_completion_is_rejected(

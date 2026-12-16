@@ -22,6 +22,7 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -37,6 +38,7 @@ import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
+import dev.agentrunner.controlplane.support.TestApiKeys;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -73,6 +75,7 @@ class RunDecisionIT {
 
         restTestClient.post()
                 .uri(DECISION_URI, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(Decision.APPROVED, REVIEWER, COMMENT))
                 .exchange()
                 .expectStatus().isOk()
@@ -82,6 +85,7 @@ class RunDecisionIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -100,6 +104,7 @@ class RunDecisionIT {
 
         restTestClient.post()
                 .uri(DECISION_URI, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(Decision.REJECTED, REVIEWER, null))
                 .exchange()
                 .expectStatus().isOk()
@@ -109,6 +114,7 @@ class RunDecisionIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -123,6 +129,7 @@ class RunDecisionIT {
 
         restTestClient.get()
                 .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -136,6 +143,7 @@ class RunDecisionIT {
 
         restTestClient.post()
                 .uri(DECISION_URI, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(Decision.REJECTED, "bob", null))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT)
@@ -153,6 +161,7 @@ class RunDecisionIT {
 
         restTestClient.post()
                 .uri(DECISION_URI, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(Decision.APPROVED, REVIEWER, null))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.CONFLICT)
@@ -164,6 +173,7 @@ class RunDecisionIT {
         assertThat(leaseOf(runId)).isEqualTo(leaseBefore);
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/runs/{runId}/heartbeat", WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new HeartbeatRequest(FIRST_ATTEMPT))
                 .exchange()
                 .expectStatus().isOk();
@@ -173,6 +183,7 @@ class RunDecisionIT {
     void decidingAnUnknownRunReturnsNotFound() {
         restTestClient.post()
                 .uri(DECISION_URI, UUID.randomUUID())
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(Decision.APPROVED, REVIEWER, null))
                 .exchange()
                 .expectStatus().isNotFound()
@@ -217,6 +228,7 @@ class RunDecisionIT {
         var runId = submitAndClaim();
         restTestClient.post()
                 .uri(COMPLETION_URI, WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.FAILED))
                 .exchange()
                 .expectStatus().isOk();
@@ -231,6 +243,7 @@ class RunDecisionIT {
     private UUID submitAndClaim() {
         var created = restTestClient.post()
                 .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunRequest("do the thing"))
                 .exchange()
                 .expectStatus().isCreated()
@@ -239,6 +252,7 @@ class RunDecisionIT {
                 .getResponseBody();
         restTestClient.post()
                 .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -251,6 +265,7 @@ class RunDecisionIT {
         var runId = submitAndClaim();
         restTestClient.post()
                 .uri(COMPLETION_URI, WORKER_ID, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
                 .body(new RunCompletionRequest(FIRST_ATTEMPT, CompletionStatus.SUCCEEDED,
                         new EvaluationRequest(false, 0.2, List.of())))
                 .exchange()
@@ -264,6 +279,7 @@ class RunDecisionIT {
     private void decide(final UUID runId, final Decision decision) {
         restTestClient.post()
                 .uri(DECISION_URI, runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .body(new RunDecisionRequest(decision, REVIEWER, null))
                 .exchange()
                 .expectStatus().isOk();

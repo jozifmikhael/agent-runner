@@ -6,7 +6,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -176,6 +178,24 @@ public class RunRepository {
         return client.sql(sql)
                 .query(Long.class)
                 .single();
+    }
+
+    // Served by idx_runs_status_created_at_id. A status with no rows is absent, not zero.
+    public Map<RunStatus, Long> countQueuedAndAwaitingApproval() {
+        var sql = """
+                SELECT status, count(*) AS count
+                FROM runs
+                WHERE status IN ('QUEUED', 'AWAITING_APPROVAL')
+                GROUP BY status
+                """;
+        var counts = new EnumMap<RunStatus, Long>(RunStatus.class);
+        client.sql(sql)
+                .query((rs, rowNum) -> Map.entry(RunStatus.valueOf(rs.getString("status")),
+                        rs.getLong("count")))
+                .list()
+                .forEach((entry) -> counts.put(entry.getKey(), entry.getValue()));
+
+        return counts;
     }
 
     public boolean existsById(final UUID runId) {

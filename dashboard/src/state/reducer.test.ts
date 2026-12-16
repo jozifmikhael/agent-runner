@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { makeRun } from '../test/support';
-import { initialState, reducer } from './reducer';
+import { initialState, reducer, type Action, type State } from './reducer';
+
+const A = makeRun({
+  id: '00000000-0000-4000-8000-00000000000a',
+  createdAt: '2026-01-01T00:00:00Z',
+  task: 'task a',
+});
+const B = makeRun({
+  id: '00000000-0000-4000-8000-00000000000b',
+  createdAt: '2026-01-02T00:00:00Z',
+  task: 'task b',
+});
+
+const Q = makeRun({
+  id: '00000000-0000-4000-8000-00000000000c',
+  task: 'task q',
+  status: 'queued',
+});
+const T0 = '2026-01-01T00:00:00Z';
+const T5 = '2026-01-01T00:00:05Z';
+const T9 = '2026-01-01T00:00:09Z';
+
+function apply(...actions: Action[]): State {
+  return actions.reduce(reducer, initialState);
+}
 
 describe('reducer', () => {
   it('doesNotUndoARunEventWithAnOlderListSnapshot', () => {
@@ -18,6 +42,125 @@ describe('reducer', () => {
     });
 
     expect(next.runs).toEqual([fresh]);
+  });
+
+  it('listKeepsARunReceivedWhileItsRequestWasInFlight', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: B },
+      { type: 'listLoaded', runs: [A], nextCursor: null },
+    );
+
+    expect(next.runs).toEqual([B, A]);
+  });
+
+  it('listLeavesOutARunThatLeftTheFilterWhileItsRequestWasInFlight', () => {
+    const next = apply(
+      { type: 'filterChanged', filter: 'queued' },
+      { type: 'listRequested' },
+      { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
+      { type: 'listRequested' },
+      {
+        type: 'runReceived',
+        run: { ...Q, status: 'running', updatedAt: T9 },
+      },
+      { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
+    );
+
+    expect(next.runs).toEqual([]);
+  });
+
+  it('filterChangeLeavesOutARunThatLeftTheFilterInFlight', () => {
+    const next = apply(
+      { type: 'filterChanged', filter: 'queued' },
+      { type: 'listRequested' },
+      {
+        type: 'runReceived',
+        run: { ...Q, status: 'running', updatedAt: T9 },
+      },
+      { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
+    );
+
+    expect(next.runs).toEqual([]);
+  });
+
+  it('arrivalsKeepTheNewestDeliveredCopy', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: { ...B, updatedAt: T9 } },
+      { type: 'runReceived', run: { ...B, updatedAt: T5 } },
+    );
+
+    expect(next.listArrivals?.get(B.id)).toEqual({ ...B, updatedAt: T9 });
+  });
+
+  it('arrivalsKeepTheLaterCopyOfTheSameVersion', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: { ...B, updatedAt: T5 } },
+      {
+        type: 'runReceived',
+        run: { ...B, status: 'running', updatedAt: T5 },
+      },
+    );
+
+    expect(next.listArrivals?.get(B.id)).toEqual({
+      ...B,
+      status: 'running',
+      updatedAt: T5,
+    });
+  });
+
+  it('recordsNoArrivalsOutsideARequest', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'listLoaded', runs: [A], nextCursor: null },
+      { type: 'runReceived', run: B },
+    );
+
+    expect(next.listArrivals).toBeNull();
+  });
+
+  it('aNewerRequestRestartsTheArrivals', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: B },
+      { type: 'listRequested' },
+      { type: 'listLoaded', runs: [A], nextCursor: null },
+    );
+
+    expect(next.runs).toEqual([A]);
+  });
+
+  it('listFailedEndsTheArrivalWindow', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'listLoaded', runs: [], nextCursor: null },
+      { type: 'listRequested' },
+      { type: 'runReceived', run: B },
+      { type: 'listFailed', message: 'down' },
+    );
+
+    expect(next.listArrivals).toBeNull();
+  });
+
+  it('filterChangedEndsTheArrivalWindow', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'runReceived', run: B },
+      { type: 'filterChanged', filter: 'queued' },
+    );
+
+    expect(next.listArrivals).toBeNull();
+  });
+
+  it('aFailedFirstLoadEndsTheArrivalWindow', () => {
+    const next = apply(
+      { type: 'listRequested' },
+      { type: 'listFailed', message: 'down' },
+    );
+
+    expect(next.listArrivals).toBeNull();
   });
 
   describe('approvals', () => {
@@ -68,6 +211,85 @@ describe('reducer', () => {
       const next = reducer(state, { type: 'runReceived', run: older });
 
       expect(next.approvals.runs).toEqual([newer]);
+    });
+
+    it('approvalsKeepARunThatArrivedWhileTheirRequestWasInFlight', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'runReceived', run: held },
+        { type: 'approvalsLoaded', runs: [], nextCursor: null },
+      );
+
+      expect(next.approvals.runs).toEqual([held]);
+    });
+
+    it('approvalsLeaveOutARunDecidedWhileTheirRequestWasInFlight', () => {
+      const next = apply(
+        { type: 'approvalsLoaded', runs: [held], nextCursor: null },
+        { type: 'approvalsRequested' },
+        {
+          type: 'runReceived',
+          run: { ...held, status: 'succeeded', updatedAt: T9 },
+        },
+        { type: 'approvalsLoaded', runs: [held], nextCursor: null },
+      );
+
+      expect(next.approvals.runs).toEqual([]);
+    });
+
+    it('approvalArrivalsKeepTheNewestDeliveredCopy', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'runReceived', run: { ...B, updatedAt: T9 } },
+        { type: 'runReceived', run: { ...B, updatedAt: T5 } },
+      );
+
+      expect(next.approvals.arrivals?.get(B.id)).toEqual({
+        ...B,
+        updatedAt: T9,
+      });
+    });
+
+    it('aNewerApprovalsRequestRestartsTheArrivals', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'runReceived', run: held },
+        { type: 'approvalsRequested' },
+        { type: 'approvalsLoaded', runs: [], nextCursor: null },
+      );
+
+      expect(next.approvals.runs).toEqual([]);
+    });
+
+    it('approvalsFailedEndsTheArrivalWindow', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'approvalsLoaded', runs: [], nextCursor: null },
+        { type: 'approvalsRequested' },
+        { type: 'runReceived', run: held },
+        { type: 'approvalsFailed', message: 'down' },
+      );
+
+      expect(next.approvals.arrivals).toBeNull();
+    });
+
+    it('recordsNoApprovalArrivalsOutsideARequest', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'approvalsLoaded', runs: [], nextCursor: null },
+        { type: 'runReceived', run: held },
+      );
+
+      expect(next.approvals.arrivals).toBeNull();
+    });
+
+    it('aFailedFirstApprovalsLoadEndsTheArrivalWindow', () => {
+      const next = apply(
+        { type: 'approvalsRequested' },
+        { type: 'approvalsFailed', message: 'down' },
+      );
+
+      expect(next.approvals.arrivals).toBeNull();
     });
   });
 });

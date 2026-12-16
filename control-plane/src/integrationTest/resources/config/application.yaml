@@ -4,6 +4,9 @@
 #
 # The sweep interval is set far longer than any IT runs for, so @EnableScheduling never fires it
 # mid-test; LeaseExpiryIT calls LeaseSweepService.sweepExpiredLeases() directly instead.
+spring:
+  profiles:
+    active: test-keys
 agent-runner:
   lease:
     sweep-interval: 1h
@@ -13,3 +16,10 @@ agent-runner:
   # Short enough for a test to see a keep-alive comment without waiting the production 15 s.
   stream:
     keep-alive-interval: 500ms
+  # Out of reach: every IT class that reuses the cached context shares one limiter and
+  # test-client's bucket; RequestLimitsIT sets its own.
+  rate-limit:
+    submit-per-minute: 1000000
+  # Out of reach so the scheduler never moves a gauge mid-test; MetricsIT calls refresh() directly.
+  metrics:
+    gauge-refresh-interval: 1h

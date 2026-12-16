@@ -40,10 +40,12 @@ public final class SseTestClient implements AutoCloseable {
     }
 
     // Returns once the response headers have arrived, so the server has registered the client.
-    public static SseTestClient connect(final URI uri) throws IOException, InterruptedException {
+    public static SseTestClient connect(final URI uri, final String authorization)
+            throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(uri)
                 .timeout(CONNECT_TIMEOUT)
                 .header("Accept", "text/event-stream")
+                .header("Authorization", authorization)
                 .GET()
                 .build();
         var response = HttpClient.newHttpClient()

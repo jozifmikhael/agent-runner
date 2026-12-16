@@ -1,3 +1,13 @@
+buildscript {
+	dependencies {
+		constraints {
+			// GHSA-j288-q9x7-2f5v: commons-compress 1.27.1 (Spring Boot Gradle plugin) brings 3.16.0;
+			// drop once the plugin's own classpath resolves >= 3.22.0.
+			classpath("org.apache.commons:commons-lang3:3.22.0") { because("GHSA-j288-q9x7-2f5v") }
+		}
+	}
+}
+
 plugins {
 	java
 	`java-test-fixtures`
@@ -27,15 +37,24 @@ val sharedTestDependencies = listOf(
 	"org.springframework.boot:spring-boot-starter-webmvc-test")
 
 dependencies {
+	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.springframework.boot:spring-boot-starter-jdbc")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.springframework.boot:spring-boot-starter-security")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.flywaydb:flyway-database-postgresql")
 	// implementation, not runtimeOnly: RunNotificationListener uses PGConnection.getNotifications.
 	implementation("org.postgresql:postgresql")
 	// Not in the Boot BOM. 3.2.x is the release line built against Spring Boot 4.2.
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
+	// Tracing bridge, W3C propagation and OTLP export. The starter's OkHttp sender would bring
+	// okhttp, okio and the Kotlin stdlib, so the JDK sender (java.net.http) replaces it.
+	runtimeOnly("org.springframework.boot:spring-boot-starter-opentelemetry") {
+		exclude(group = "io.opentelemetry", module = "opentelemetry-exporter-sender-okhttp")
+	}
+	runtimeOnly("io.opentelemetry:opentelemetry-exporter-sender-jdk")
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	sharedTestDependencies.forEach { testImplementation(it) }
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -64,6 +83,10 @@ testing {
 				// "test" gets src/testFixtures automatically; this custom suite does not.
 				implementation(testFixtures(project()))
 				sharedTestDependencies.forEach { implementation(it) }
+				// InMemorySpanExporter for TracingIT; versions come from the Boot BOM.
+				implementation("io.opentelemetry:opentelemetry-sdk-testing")
+				// Tracer for the ECS log test; the runtime classpath already carries it.
+				implementation("io.micrometer:micrometer-tracing")
 			}
 
 			targets {

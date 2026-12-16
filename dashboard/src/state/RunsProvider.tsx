@@ -99,6 +99,8 @@ export function RunsProvider({
   const loadList = useCallback(
     async (filter: StatusFilter) => {
       const request = ++listRequest.current;
+      // A run delivered after this point may be missing from the snapshot.
+      dispatch({ type: 'listRequested' });
       try {
         const page = await client.listRuns({ status: filter });
         if (request !== listRequest.current) return;
@@ -117,6 +119,8 @@ export function RunsProvider({
 
   const loadApprovals = useCallback(async () => {
     const request = ++approvalsRequest.current;
+    // A run delivered after this point may be missing from the snapshot.
+    dispatch({ type: 'approvalsRequested' });
     try {
       const page = await client.listRuns({ status: AWAITING_APPROVAL });
       if (request !== approvalsRequest.current) return;
