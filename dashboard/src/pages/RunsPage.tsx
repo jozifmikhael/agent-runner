@@ -1,6 +1,11 @@
 import { Link } from 'react-router';
 import type { RunStatus } from '../api/types';
 import { SubmitForm } from '../components/SubmitForm';
+import { Button } from '../components/ui/Button';
+import { DataTable } from '../components/ui/DataTable';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Notice } from '../components/ui/Notice';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { formatAge, truncate } from '../format';
 import { useRuns } from '../state/RunsProvider';
 import { useNow } from '../useNow';
@@ -47,18 +52,19 @@ export function RunsPage() {
 
       {state.list.kind === 'loading' && <p>Loading runs…</p>}
       {state.list.kind === 'error' && (
-        <div role="alert">
+        <Notice tone="error">
           <p>{state.list.message}</p>
-          <button type="button" onClick={reloadList}>
-            Retry
-          </button>
-        </div>
+          <Button onClick={reloadList}>Retry</Button>
+        </Notice>
       )}
       {state.list.kind === 'ready' && state.runs.length === 0 && (
-        <p>No runs yet.</p>
+        <EmptyState
+          title="No runs yet."
+          nextStep="Submit a task above to start one."
+        />
       )}
       {state.list.kind === 'ready' && state.runs.length > 0 && (
-        <table aria-label="Runs" className={styles.table}>
+        <DataTable caption="Runs">
           <thead>
             <tr>
               <th scope="col">Status</th>
@@ -72,7 +78,9 @@ export function RunsPage() {
           <tbody>
             {state.runs.map((run) => (
               <tr key={run.id}>
-                <td data-status={run.status}>{run.status}</td>
+                <td>
+                  <StatusBadge status={run.status} />
+                </td>
                 <td>
                   <Link to={`/runs/${run.id}`} title={run.task}>
                     {truncate(run.task)}
@@ -85,13 +93,13 @@ export function RunsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       )}
-      {state.moreError && <p role="alert">{state.moreError}</p>}
+      {state.moreError && <Notice tone="error">{state.moreError}</Notice>}
       {state.list.kind === 'ready' && state.nextCursor !== null && (
-        <button type="button" onClick={loadMore} disabled={state.loadingMore}>
+        <Button onClick={loadMore} disabled={state.loadingMore}>
           Load more
-        </button>
+        </Button>
       )}
     </>
   );

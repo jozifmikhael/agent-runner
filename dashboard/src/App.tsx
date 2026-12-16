@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router';
+import { Link, NavLink, Route, Routes } from 'react-router';
 import { ApprovalsLink } from './components/ApprovalsLink';
 import { StreamIndicator } from './components/StreamIndicator';
 import { ApprovalsPage } from './pages/ApprovalsPage';
@@ -10,8 +10,15 @@ export function App() {
   return (
     <>
       <header className={styles.header}>
-        <Link to="/">agent-runner</Link>
-        <ApprovalsLink />
+        <Link to="/" className={styles.brand}>
+          agent-runner
+        </Link>
+        <nav aria-label="Main" className={styles.nav}>
+          <NavLink to="/" end>
+            Runs
+          </NavLink>
+          <ApprovalsLink />
+        </nav>
         <StreamIndicator />
       </header>
       <main className={styles.main}>

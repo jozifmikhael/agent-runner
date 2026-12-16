@@ -416,3 +416,23 @@ test('listShowsTheMissingKeyTextOnARealRefusal', async ({ page }) => {
     ),
   ).toBeVisible();
 });
+
+test('navReachesRunsAndApprovalsByKeyboard', async ({ page }) => {
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const approvals = nav.getByRole('link', { name: /^Needs approval/ });
+  const runs = nav.getByRole('link', { name: 'Runs' });
+
+  // Brand link, then Runs, then Approvals.
+  for (let tabs = 0; tabs < 3; tabs++) await page.keyboard.press('Tab');
+  await expect(approvals).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(approvals).toHaveAttribute('aria-current', 'page');
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(runs).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(runs).toHaveAttribute('aria-current', 'page');
+});

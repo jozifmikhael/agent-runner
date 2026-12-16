@@ -1,0 +1,16 @@
+import type { RunStatus } from '../../api/types';
+import styles from './StatusBadge.module.css';
+
+// A `Record` so a status added to the API fails the build until it is shown here.
+const BADGES: Record<RunStatus, { label: string; className: string }> = {
+  queued: { label: 'queued', className: styles.neutral! },
+  running: { label: 'running', className: styles.accent! },
+  succeeded: { label: 'succeeded', className: styles.ok! },
+  failed: { label: 'failed', className: styles.danger! },
+  awaiting_approval: { label: 'awaiting_approval', className: styles.warn! },
+};
+
+export function StatusBadge({ status }: { status: RunStatus }) {
+  const { label, className } = BADGES[status];
+  return <span className={`${styles.badge} ${className}`}>{label}</span>;
+}

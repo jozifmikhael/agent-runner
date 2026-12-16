@@ -27,5 +27,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/test/setup.ts'],
+    // Vitest blanks stylesheets by default; the token and asset tests read the real text.
+    css: { include: [/\.css\?raw$/] },
   },
 });

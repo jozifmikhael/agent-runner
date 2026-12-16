@@ -8,6 +8,8 @@ import {
   describeError,
 } from '../api/errors';
 import { useRuns } from '../state/RunsProvider';
+import { Button } from './ui/Button';
+import { Notice } from './ui/Notice';
 import styles from './SubmitForm.module.css';
 
 export const SUBMIT_TIMEOUT_MS = 10_000;
@@ -119,14 +121,10 @@ export function SubmitForm() {
           ))}
         </ul>
       )}
-      {failure?.general && (
-        <p role="alert" className={styles.error}>
-          {failure.general}
-        </p>
-      )}
-      <button type="submit" disabled={!canSubmit}>
+      {failure?.general && <Notice tone="error">{failure.general}</Notice>}
+      <Button type="submit" variant="primary" disabled={!canSubmit}>
         Submit
-      </button>
+      </Button>
     </form>
   );
 }
