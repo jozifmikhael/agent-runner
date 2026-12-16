@@ -58,13 +58,26 @@ export function mergeEvents(
   return [...events, ...fresh].sort((a, b) => a.id - b.id);
 }
 
-/** Appends a page, skipping runs the stream already inserted. */
+/**
+ * Appends a page, skipping runs the stream already inserted. A row the stream delivered a
+ * newer copy of while the request was in flight is replaced by that copy, or dropped when
+ * the copy left the filter: the page was read before the change.
+ */
 export function appendPage(
   runs: readonly Run[],
   page: readonly Run[],
+  filter: StatusFilter,
+  arrivals: ReadonlyMap<string, Run>,
 ): readonly Run[] {
   const known = new Set(runs.map((run) => run.id));
-  return [...runs, ...page.filter((run) => !known.has(run.id))];
+  const fresh = page
+    .filter((run) => !known.has(run.id))
+    .flatMap((run) => {
+      const arrival = arrivals.get(run.id);
+      if (!arrival || !isNewerOrSame(arrival, run)) return [run];
+      return matchesFilter(arrival, filter) ? [arrival] : [];
+    });
+  return [...runs, ...fresh];
 }
 
 function newestKnown(

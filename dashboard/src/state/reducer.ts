@@ -39,6 +39,8 @@ export interface ApprovalsState {
   moreError: string | null;
   /** Newest copy of each run delivered while the request is in flight; null when none is. */
   arrivals: ReadonlyMap<string, Run> | null;
+  /** The same for a Load more request in flight; null when none is. */
+  moreArrivals: ReadonlyMap<string, Run> | null;
 }
 
 export interface State {
@@ -50,6 +52,8 @@ export interface State {
   moreError: string | null;
   /** Newest copy of each run delivered while the request is in flight; null when none is. */
   listArrivals: ReadonlyMap<string, Run> | null;
+  /** The same for a Load more request in flight; null when none is. */
+  moreArrivals: ReadonlyMap<string, Run> | null;
   approvals: ApprovalsState;
   detail: DetailState | null;
   connected: boolean;
@@ -63,6 +67,7 @@ export const initialState: State = {
   loadingMore: false,
   moreError: null,
   listArrivals: null,
+  moreArrivals: null,
   approvals: {
     runs: [],
     nextCursor: null,
@@ -70,6 +75,7 @@ export const initialState: State = {
     loadingMore: false,
     moreError: null,
     arrivals: null,
+    moreArrivals: null,
   },
   detail: null,
   connected: false,
@@ -131,6 +137,7 @@ export function reducer(state: State, action: Action): State {
         loadingMore: false,
         moreError: null,
         listArrivals: null,
+        moreArrivals: null,
       };
     case 'listRequested':
       return { ...state, listArrivals: new Map() };
@@ -162,16 +169,32 @@ export function reducer(state: State, action: Action): State {
             listArrivals: null,
           };
     case 'moreStarted':
-      return { ...state, loadingMore: true, moreError: null };
+      return {
+        ...state,
+        loadingMore: true,
+        moreError: null,
+        moreArrivals: new Map(),
+      };
     case 'moreLoaded':
       return {
         ...state,
-        runs: appendPage(state.runs, action.runs),
+        runs: appendPage(
+          state.runs,
+          action.runs,
+          state.filter,
+          state.moreArrivals ?? NO_ARRIVALS,
+        ),
         nextCursor: action.nextCursor,
         loadingMore: false,
+        moreArrivals: null,
       };
     case 'moreFailed':
-      return { ...state, loadingMore: false, moreError: action.message };
+      return {
+        ...state,
+        loadingMore: false,
+        moreError: action.message,
+        moreArrivals: null,
+      };
     case 'approvalsRequested':
       return {
         ...state,
@@ -193,6 +216,7 @@ export function reducer(state: State, action: Action): State {
           loadingMore: false,
           moreError: null,
           arrivals: null,
+          moreArrivals: state.approvals.moreArrivals,
         },
       };
     case 'approvalsFailed':
@@ -210,16 +234,27 @@ export function reducer(state: State, action: Action): State {
     case 'approvalsMoreStarted':
       return {
         ...state,
-        approvals: { ...state.approvals, loadingMore: true, moreError: null },
+        approvals: {
+          ...state.approvals,
+          loadingMore: true,
+          moreError: null,
+          moreArrivals: new Map(),
+        },
       };
     case 'approvalsMoreLoaded':
       return {
         ...state,
         approvals: {
           ...state.approvals,
-          runs: appendPage(state.approvals.runs, action.runs),
+          runs: appendPage(
+            state.approvals.runs,
+            action.runs,
+            AWAITING_APPROVAL,
+            state.approvals.moreArrivals ?? NO_ARRIVALS,
+          ),
           nextCursor: action.nextCursor,
           loadingMore: false,
+          moreArrivals: null,
         },
       };
     case 'approvalsMoreFailed':
@@ -229,6 +264,7 @@ export function reducer(state: State, action: Action): State {
           ...state.approvals,
           loadingMore: false,
           moreError: action.message,
+          moreArrivals: null,
         },
       };
     case 'runReceived':
@@ -243,6 +279,7 @@ export function reducer(state: State, action: Action): State {
             state.approvals.nextCursor !== null,
           ),
           arrivals: withArrival(state.approvals.arrivals, action.run),
+          moreArrivals: withArrival(state.approvals.moreArrivals, action.run),
         },
         runs: upsertRun(
           state.runs,
@@ -251,6 +288,7 @@ export function reducer(state: State, action: Action): State {
           state.nextCursor !== null,
         ),
         listArrivals: withArrival(state.listArrivals, action.run),
+        moreArrivals: withArrival(state.moreArrivals, action.run),
         detail:
           state.detail?.id === action.run.id
             ? withRun(state.detail, action.run)

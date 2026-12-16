@@ -387,6 +387,57 @@ test('decidedRunStaysOutOfTheQueueAfterAReconnectRefetch', async ({
   await expect(rowOf(heldTask)).toHaveCount(0);
 });
 
+test('runLeavingTheFilterDuringLoadMoreStaysOut', async ({ page, request }) => {
+  // Mirrors DEFAULT_PAGE_SIZE in src/api/client.ts: one more run than a page holds, so the
+  // oldest (B) is alone on page 2 and the second oldest (A) is on page 1.
+  const RUNS = 21;
+  const tasks = Array.from(
+    { length: RUNS },
+    () => `e2e-${crypto.randomUUID()}`,
+  );
+  const [taskB, taskA] = tasks as [string, string];
+  const rowOf = (task: string) =>
+    page
+      .getByRole('table', { name: 'Runs' })
+      .getByRole('row')
+      .filter({ hasText: task });
+  for (const task of tasks) await postRun(request, task);
+  await page.goto('/');
+  await expect(page.getByRole('status')).toHaveText('live');
+  await page.getByLabel('Status').selectOption('queued');
+  await expect(rowOf(taskA)).toBeVisible();
+  await expect(rowOf(taskB)).toHaveCount(0);
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let pageRead: (response: APIResponse) => void = () => {};
+  const stalePage = new Promise<APIResponse>((resolve) => (pageRead = resolve));
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/runs' &&
+      url.searchParams.get('status') === 'queued' &&
+      url.searchParams.has('cursor'),
+    async (route) => {
+      // Fetched before the claims, so the held page still lists B as queued.
+      const response = await route.fetch();
+      pageRead(response);
+      await released;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+
+  await page.getByRole('button', { name: 'Load more' }).click();
+  expect((await stalePage).status()).toBe(200);
+  await claimRunWithTask(request, taskB);
+  await claimRunWithTask(request, taskA);
+  // The stream is ordered, so B's event was delivered before A's row leaves.
+  await expect(rowOf(taskA)).toHaveCount(0);
+  release();
+
+  await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
+  await expect(rowOf(taskB)).toHaveCount(0);
+});
+
 test('proxyKeyOverridesABrowserSentAuthorizationHeader', async ({ page }) => {
   // The proxy replaces any browser-sent Authorization with its own key, so a wrong one
   // cannot make the dashboard's requests fail.
