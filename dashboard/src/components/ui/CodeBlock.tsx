@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from './Button';
 import { Notice } from './Notice';
 import styles from './CodeBlock.module.css';
@@ -9,6 +9,7 @@ interface CodeBlockProps {
 }
 
 export function CodeBlock({ text, label }: CodeBlockProps) {
+  const captionId = useId();
   const [copyFailed, setCopyFailed] = useState(false);
 
   const copy = async () => {
@@ -22,14 +23,17 @@ export function CodeBlock({ text, label }: CodeBlockProps) {
   };
 
   return (
-    <div className={styles.block}>
+    <figure aria-labelledby={captionId} className={styles.block}>
       <Button variant="secondary" onClick={() => void copy()}>
         Copy
       </Button>
       {copyFailed && <Notice tone="error">Copy failed</Notice>}
-      <pre aria-label={label} className={styles.pre}>
+      <figcaption id={captionId} className={styles.caption}>
+        {label}
+      </figcaption>
+      <pre className={styles.pre}>
         <code>{text}</code>
       </pre>
-    </div>
+    </figure>
   );
 }

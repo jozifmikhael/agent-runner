@@ -3,6 +3,18 @@ import css from './tokens.css?raw';
 import { describe, expect, it } from 'vitest';
 
 const MIN_CONTRAST = 4.5;
+const TOKEN_NAMES = [
+  'surface',
+  'surface-raised',
+  'text',
+  'muted',
+  'border',
+  'accent',
+  'danger',
+  'ok',
+  'warn',
+  'focus',
+];
 const DARK_BLOCK =
   /@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/;
 
@@ -50,21 +62,13 @@ describe('design tokens', () => {
     }
   });
 
-  it('definesEveryTokenInBothSets', () => {
-    const dark = tokensIn(DARK_BLOCK.exec(css)?.[1] ?? '');
-    expect([...dark.keys()].sort()).toEqual(
-      [
-        'surface',
-        'surface-raised',
-        'text',
-        'muted',
-        'border',
-        'accent',
-        'danger',
-        'ok',
-        'warn',
-        'focus',
-      ].sort(),
-    );
+  it.each([
+    ['light', (): Map<string, string> => light],
+    [
+      'dark',
+      (): Map<string, string> => tokensIn(DARK_BLOCK.exec(css)?.[1] ?? ''),
+    ],
+  ])('definesEveryTokenInBothSets (%s)', (_name, tokensOf) => {
+    expect([...tokensOf().keys()].sort()).toEqual([...TOKEN_NAMES].sort());
   });
 });

@@ -5,23 +5,15 @@ import { Button } from '../components/ui/Button';
 import { DataTable } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Notice } from '../components/ui/Notice';
-import { StatusBadge } from '../components/ui/StatusBadge';
+import { RUN_STATUSES, StatusBadge } from '../components/ui/StatusBadge';
 import { formatAge, truncate } from '../format';
 import { useRuns } from '../state/RunsProvider';
 import { useNow } from '../useNow';
 import styles from './pages.module.css';
 
 const FILTER_ALL = '';
-const STATUSES: readonly RunStatus[] = [
-  'queued',
-  'running',
-  'succeeded',
-  'failed',
-  'awaiting_approval',
-];
-
 function isStatus(value: string): value is RunStatus {
-  return STATUSES.some((status) => status === value);
+  return RUN_STATUSES.some((status) => status === value);
 }
 
 export function RunsPage() {
@@ -42,7 +34,7 @@ export function RunsPage() {
           }
         >
           <option value={FILTER_ALL}>All</option>
-          {STATUSES.map((status) => (
+          {RUN_STATUSES.map((status) => (
             <option key={status} value={status}>
               {status}
             </option>

@@ -24,13 +24,22 @@ describe('code block', () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(text));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByLabelText('Result').textContent).toBe(text);
+    const figure = screen.getByRole('figure', { name: 'Result' });
+    expect(figure.querySelector('pre')?.textContent).toBe(text);
   });
 
   it('codeBlockShowsCopyFailedWhenClipboardRejects', async () => {
     mockClipboard(async () => {
       throw new DOMException('denied', 'NotAllowedError');
     });
+    render(<CodeBlock text="x" label="Result" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Copy failed');
+  });
+
+  it('codeBlockShowsCopyFailedWhenClipboardIsUnavailable', async () => {
     render(<CodeBlock text="x" label="Result" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));

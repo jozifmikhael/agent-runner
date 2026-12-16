@@ -10,6 +10,8 @@ const BADGES: Record<RunStatus, { label: string; className: string }> = {
   awaiting_approval: { label: 'awaiting_approval', className: styles.warn! },
 };
 
+export const RUN_STATUSES = Object.keys(BADGES) as readonly RunStatus[];
+
 export function StatusBadge({ status }: { status: RunStatus }) {
   const { label, className } = BADGES[status];
   return <span className={`${styles.badge} ${className}`}>{label}</span>;

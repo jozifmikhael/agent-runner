@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { NavLink } from 'react-router';
 import { useRuns } from '../state/RunsProvider';
 
 const LOADING_COUNT = '…';
@@ -13,8 +13,8 @@ export function ApprovalsLink() {
         : `${runs.length}${nextCursor === null ? '' : '+'}`;
 
   return (
-    <Link to="/approvals">
+    <NavLink to="/approvals">
       {count === null ? 'Needs approval' : `Needs approval (${count})`}
-    </Link>
+    </NavLink>
   );
 }

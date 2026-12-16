@@ -36,7 +36,8 @@ describe('eslint config', () => {
 });
 
 describe('asset sources', () => {
-  const FOREIGN_HOST = /https?:\/\/|url\(\s*['"]?\/\/|@import/;
+  const FOREIGN_HOST =
+    /https?:\/\/|url\(\s*['"]?\/\/|@import|(?:src|href)=["']?\/\//;
 
   it('noAssetIsLoadedFromAnotherHost', () => {
     const sources = { 'index.html': indexHtml, ...stylesheets };
