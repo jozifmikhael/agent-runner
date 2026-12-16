@@ -648,7 +648,6 @@ def start(
             for service in ("dashboard", "control-plane")
         }
         _check_ports_free(compose, ports, port_in_use)
-        ensure_worker_venv(paths, run, os.environ)
         if paths.stop_file.exists():
             emit(MSG_STOP_REQUESTED)
             return EXIT_OK
