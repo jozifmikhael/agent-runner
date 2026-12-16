@@ -93,7 +93,7 @@ or implement reply was refused or truncated, or the model call failed.
 
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
 `AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
-at startup; for `claude-code` also the `claude` executable missing or a shim, not signed in with a claude.ai subscription, a subscription usage limit reached, or the CLI rejecting its arguments or printing output the worker cannot read), `4` when the API key is missing or invalid, or the control plane refuses it
+at startup; for `claude-code` also the `claude` executable missing, or a shim with no native `claude.exe` in its npm package, not signed in with a claude.ai subscription, a subscription usage limit reached, or the CLI rejecting its arguments or printing output the worker cannot read), `4` when the API key is missing or invalid, or the control plane refuses it
 (401/403), `5` when `AGENT_LOG_FORMAT` is not `text` or `json`. When either happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
@@ -108,13 +108,21 @@ claimed run is not completed: its lease lapses and the run is requeued.
   worker exits `3` and the run is requeued when its lease lapses.
 - Turn off usage credits (extra usage) on your account before using it: the worker cannot tell
   whether a request bills to them.
-- Setup: the native CLI (`claude install`; an npm `.cmd`/`.ps1` shim is refused), signed in with
-  `claude auth login` using your claude.ai account. The worker removes API keys
+- Setup: Claude Code from its native installer or from npm (`npm install -g
+  @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`; the flag is needed on npm 12
+  and later, which skip install scripts by default). After an npm install the worker runs the native
+  `bin/claude.exe` inside the package, never the `.cmd`/`.ps1` shim. Sign in with `claude auth login`
+  using your claude.ai account. The worker removes API keys
   (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`), `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
   the model overrides (`ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`,
   `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`)
   and `CLAUDE_CODE_ENABLE_TELEMETRY` from the CLI's environment. So the CLI cannot fall back to API
   billing, use another login or host, remap `sonnet` to another model, or export telemetry.
+- If the worker exits `3` with `ClaudeCodeNotRunnableError` after an npm install, npm skipped the
+  package's install script (npm 12 and later skip it by default), so `bin/claude.exe` is still the
+  1 KB placeholder. Run the script yourself: `node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs"`
+  (Git Bash or PowerShell), or reinstall with
+  `npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`.
 - Run: `AGENT_RUNNER_API_KEY=<this worker's key> AGENT_LLM=claude-code .venv/bin/python worker.py worker-1`
   (Windows: `.venv/Scripts/python.exe`).
 - Text only: every tool, MCP server, hook, skill, plugin, CLAUDE.md, memory and settings file is

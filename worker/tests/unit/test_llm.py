@@ -1,5 +1,6 @@
 import json
 import shutil
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -462,20 +463,71 @@ def test_build_model_rejects_a_missing_claude_executable(
     assert str(error.value) == "claude-code needs the claude executable on PATH"
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["C:/npm/claude.cmd", "C:/npm/CLAUDE.CMD", "C:/x/claude.bat", "C:/x/claude.ps1"],
+NO_NATIVE_EXE_MESSAGE = (
+    "claude resolves to a .cmd, .bat or .ps1 shim with no native claude.exe in its "
+    "npm package; reinstall Claude Code"
 )
-def test_build_model_rejects_a_shim(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    _claude_on_path(monkeypatch, path)
+
+
+def _npm_native_exe(npm_dir: Path) -> Path:
+    return npm_dir.joinpath(*llm.NPM_NATIVE_EXECUTABLE)
+
+
+@pytest.mark.parametrize("shim", ["claude.cmd", "claude.ps1", "CLAUDE.CMD"])
+def test_build_model_runs_the_native_exe_inside_an_npm_install(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shim: str
+) -> None:
+    npm_dir = tmp_path / "npm"
+    exe = _npm_native_exe(npm_dir)
+    exe.parent.mkdir(parents=True)
+    exe.write_text("native")
+    _claude_on_path(monkeypatch, str(npm_dir / shim))
+
+    model = llm.build_model("claude-code", None, None)
+
+    assert isinstance(model, ClaudeCodeModel)
+    assert model.command == (str(exe),)
+
+
+@pytest.mark.parametrize(
+    "shim", ["claude.cmd", "CLAUDE.CMD", "claude.bat", "claude.ps1"]
+)
+def test_build_model_rejects_a_shim_without_a_native_exe_in_its_npm_package(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shim: str
+) -> None:
+    _claude_on_path(monkeypatch, str(tmp_path / "npm" / shim))
 
     with pytest.raises(llm.ModelConfigError) as error:
         llm.build_model("claude-code", None, None)
 
-    assert str(error.value) == (
-        "claude resolves to a .cmd, .bat or .ps1 shim; "
-        "install the native build with: claude install"
-    )
+    assert str(error.value) == NO_NATIVE_EXE_MESSAGE
+
+
+def test_build_model_rejects_a_folder_in_place_of_the_native_exe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    npm_dir = tmp_path / "npm"
+    _npm_native_exe(npm_dir).mkdir(parents=True)
+    _claude_on_path(monkeypatch, str(npm_dir / "claude.cmd"))
+
+    with pytest.raises(llm.ModelConfigError) as error:
+        llm.build_model("claude-code", None, None)
+
+    assert str(error.value) == NO_NATIVE_EXE_MESSAGE
+
+
+def test_build_model_looks_only_beside_the_shim(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    exe = _npm_native_exe(tmp_path)
+    exe.parent.mkdir(parents=True)
+    exe.write_text("native")
+    _claude_on_path(monkeypatch, str(tmp_path / "npm" / "claude.cmd"))
+
+    with pytest.raises(llm.ModelConfigError) as error:
+        llm.build_model("claude-code", None, None)
+
+    assert str(error.value) == NO_NATIVE_EXE_MESSAGE
 
 
 def test_build_model_ignores_fake_eval_for_claude_code(
