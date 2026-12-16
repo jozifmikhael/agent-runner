@@ -39,7 +39,7 @@ export interface ApprovalsState {
   moreError: string | null;
   /** Newest copy of each run delivered while the request is in flight; null when none is. */
   arrivals: ReadonlyMap<string, Run> | null;
-  /** The same for a Load more request in flight; null when none is. */
+  /** The same for a Load more request in flight; null when none is. A new list request clears it, as its Load more result is dropped. */
   moreArrivals: ReadonlyMap<string, Run> | null;
 }
 
@@ -52,7 +52,7 @@ export interface State {
   moreError: string | null;
   /** Newest copy of each run delivered while the request is in flight; null when none is. */
   listArrivals: ReadonlyMap<string, Run> | null;
-  /** The same for a Load more request in flight; null when none is. */
+  /** The same for a Load more request in flight; null when none is. A new list request clears it, as its Load more result is dropped. */
   moreArrivals: ReadonlyMap<string, Run> | null;
   approvals: ApprovalsState;
   detail: DetailState | null;
@@ -140,7 +140,7 @@ export function reducer(state: State, action: Action): State {
         moreArrivals: null,
       };
     case 'listRequested':
-      return { ...state, listArrivals: new Map() };
+      return { ...state, listArrivals: new Map(), moreArrivals: null };
     case 'listLoading':
       return { ...state, list: { kind: 'loading' } };
     case 'listLoaded':
@@ -198,7 +198,11 @@ export function reducer(state: State, action: Action): State {
     case 'approvalsRequested':
       return {
         ...state,
-        approvals: { ...state.approvals, arrivals: new Map() },
+        approvals: {
+          ...state.approvals,
+          arrivals: new Map(),
+          moreArrivals: null,
+        },
       };
     case 'approvalsLoaded':
       return {

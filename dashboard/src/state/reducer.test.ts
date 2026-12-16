@@ -201,6 +201,12 @@ describe('reducer', () => {
       expect(next.moreArrivals).toBeNull();
     });
 
+    it('listRequestedClearsMoreArrivals', () => {
+      const next = apply({ type: 'moreStarted' }, { type: 'listRequested' });
+
+      expect(next.moreArrivals).toBeNull();
+    });
+
     it('moreLoadedClearsMoreArrivals', () => {
       const next = apply(
         { type: 'moreStarted' },
@@ -282,6 +288,31 @@ describe('reducer', () => {
       );
 
       expect(next.approvals.moreArrivals).toBeNull();
+    });
+
+    it('approvalsRequestedClearsMoreArrivals', () => {
+      const next = apply(
+        { type: 'approvalsMoreStarted' },
+        { type: 'approvalsRequested' },
+      );
+
+      expect(next.approvals.moreArrivals).toBeNull();
+    });
+
+    it('approvalsLoadedKeepsTheMoreArrivalsOfALoadMoreInFlight', () => {
+      const next = apply(
+        { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'approvalsRequested' },
+        { type: 'approvalsMoreStarted' },
+        {
+          type: 'runReceived',
+          run: { ...held, status: 'succeeded', updatedAt: T9 },
+        },
+        { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'approvalsMoreLoaded', runs: [held], nextCursor: null },
+      );
+
+      expect(next.approvals.runs).toEqual([]);
     });
 
     it('approvalsMoreLoadedClearsMoreArrivals', () => {
