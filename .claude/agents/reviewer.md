@@ -90,6 +90,7 @@ without guessing:
 - Every value crossing a boundary has a stated rule for malformed input; every long-running or
   concurrent path has a stated behaviour on timeout, crash, and concurrent callers.
 - Each named test can fail: it states the input and the expected observable result.
+- Every guard the Contract states (each length, character-class and emptiness check) has a named test case, and every proxy that adds a credential states which Host values it accepts.
 - Nothing contradicts another open issue it depends on.
 
 Post one comment on the issue (`gh issue comment <n> --body-file <file>`): first line

@@ -161,6 +161,7 @@ pick up.
    here, or at once when a gap blocks a ticket now (the ticket needs the rule to be built). Once it is merged, open `develop` -> `main` titled
    `M<n>: <milestone name>`, wait for checks, `gh pr merge --merge`, close the milestone, and
    rewrite *Current focus* in the #64 body.
+   At release, an issue whose code merged with `Part of #n` and which waits only on an owner-only step moves to the next milestone, labelled `agent:parked`.
 6. **Implement** the lowest-numbered issue labelled `agent:ready` whose `Depends on` issues are
    closed: first from the current milestone, and when nothing there is actionable, from the next one
    (its specs are written to run in parallel; the release order of milestones is unchanged). Before
@@ -222,6 +223,7 @@ pick up.
    settled decision is rejected; ask the planner once more. A second rejection adds the *Owner inbox*
    line `<date> — no milestone proposed: <reason>`, and the run goes on to step 9. That line is
    pruned after 14 days like any other, so an unchanged board is tried again at most every 14 days.
+   The owner may also set a milestone at any time, recorded as `Set by the owner on <date>` in the GitHub milestone description. It is added to this list after the open milestones by a standards PR in that milestone, and step 8's Resume, Announce and Veto parts do not apply to it.
 9. **Nothing to do** -> end the run. The `Run ended` comment lists each open issue and PR in the
    current and next milestone with the reason it is not actionable: a hold, an open `Depends on`
    (name the blocker), `owner:hold`, or `agent:parked` (section 3, last rung). Anything else is actionable,
