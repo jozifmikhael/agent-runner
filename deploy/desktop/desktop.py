@@ -596,7 +596,6 @@ def start(
             set(recorded) | (set(DESKTOP_SERVICES) - running),
         )
         emit(MSG_STARTING)
-        compose.up()
         _wait_until_ready(
             f"http://{LOOPBACK}:{control_plane_port}/v3/api-docs", probe, sleep, clock
         )
