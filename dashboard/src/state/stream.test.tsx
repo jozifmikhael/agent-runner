@@ -260,6 +260,56 @@ describe('list refetch', () => {
         .map((link) => link.textContent),
     ).toEqual(['new held', 'held 2']);
   });
+
+  it('approvalsDropARunDecidedWhileTheirRefetchIsInFlight', async () => {
+    const held = (id: string, task: string, createdAt: string) =>
+      makeRun({ id, task, createdAt, status: 'awaiting_approval' });
+    const H1 = held(
+      '00000000-0000-4000-8000-0000000000a1',
+      'held 1',
+      '2026-01-01T00:00:00Z',
+    );
+    const H2 = held(
+      '00000000-0000-4000-8000-0000000000a2',
+      'held 2',
+      '2026-01-02T00:00:00Z',
+    );
+    const approvals = sequenced([H1], null);
+    const mock = vi.fn<typeof fetch>((input, init) =>
+      String(input).includes(APPROVALS_QUERY)
+        ? approvals.mock(input, init)
+        : Promise.resolve(json(page([]))),
+    );
+    const { streams } = renderApp(mock, '/approvals');
+    await screen.findByRole('link', { name: 'held 1' });
+    act(() => streams[0]!.open());
+    await waitFor(() =>
+      expect(
+        mock.mock.calls.filter(([url]) =>
+          String(url).includes(APPROVALS_QUERY),
+        ),
+      ).toHaveLength(2),
+    );
+
+    act(() =>
+      streams[0]!.emit('run', {
+        ...H1,
+        status: 'succeeded',
+        updatedAt: '2026-01-01T00:00:09Z',
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'held 1' })).toBeNull(),
+    );
+    await act(async () => approvals.release([H1, H2]));
+
+    await screen.findByRole('link', { name: 'held 2' });
+    expect(
+      within(screen.getByRole('table', { name: 'Awaiting approval' }))
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['held 2']);
+  });
 });
 
 describe('open run', () => {

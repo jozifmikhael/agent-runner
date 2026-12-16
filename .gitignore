@@ -7,3 +7,6 @@ CLAUDE.local.md
 
 # Agent worktrees (Agent tool isolation)
 .claude/worktrees/
+
+# Desktop start launcher state (lock, stop request, started services)
+deploy/desktop/.state/

@@ -71,7 +71,7 @@ The key above is the public test key for `worker-1`; a real deployment gets its 
 
 | Variable | Meaning |
 |---|---|
-| `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty or not printable ASCII exits `4` before any request. |
+| `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty, or containing a space or a character outside printable ASCII exits `4` before any request. |
 | `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential), `anthropic` (real model calls) or `claude-code` (stages run through your local Claude Code CLI on your claude.ai subscription login). Unset or anything else exits `3` before claiming a run. |
 | `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic` and `claude-code`. |
 | `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan. |
@@ -93,7 +93,7 @@ or implement reply was refused or truncated, or the model call failed.
 
 Exit codes: `0` after Ctrl+C, `3` when the model cannot be used (`AGENT_LLM` unset or invalid,
 `AGENT_FAKE_EVAL` invalid with the fake backend, a rejected credential, no access to the model, the spend limit reached, or the model unreachable
-at startup; for `claude-code` also the `claude` executable missing or a shim, not signed in with a claude.ai subscription, a subscription usage limit reached, or the CLI rejecting its arguments or printing output the worker cannot read), `4` when the API key is missing or invalid, or the control plane refuses it
+at startup; for `claude-code` also the `claude` executable missing, or a shim with no native `claude.exe` in its npm package, not signed in with a claude.ai subscription, a subscription usage limit reached, or the CLI rejecting its arguments or printing output the worker cannot read), `4` when the API key is missing or invalid, or the control plane refuses it
 (401/403), `5` when `AGENT_LOG_FORMAT` is not `text` or `json`. When either happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
@@ -108,13 +108,21 @@ claimed run is not completed: its lease lapses and the run is requeued.
   worker exits `3` and the run is requeued when its lease lapses.
 - Turn off usage credits (extra usage) on your account before using it: the worker cannot tell
   whether a request bills to them.
-- Setup: the native CLI (`claude install`; an npm `.cmd`/`.ps1` shim is refused), signed in with
-  `claude auth login` using your claude.ai account. The worker removes API keys
+- Setup: Claude Code from its native installer or from npm (`npm install -g
+  @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`; the flag is needed on npm 12
+  and later, which skip install scripts by default). After an npm install the worker runs the native
+  `bin/claude.exe` inside the package, never the `.cmd`/`.ps1` shim. Sign in with `claude auth login`
+  using your claude.ai account. The worker removes API keys
   (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`), `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
   the model overrides (`ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`,
   `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`)
   and `CLAUDE_CODE_ENABLE_TELEMETRY` from the CLI's environment. So the CLI cannot fall back to API
   billing, use another login or host, remap `sonnet` to another model, or export telemetry.
+- If the worker exits `3` with `ClaudeCodeNotRunnableError` after an npm install, npm skipped the
+  package's install script (npm 12 and later skip it by default), so `bin/claude.exe` is still the
+  1 KB placeholder. Run the script yourself: `node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs"`
+  (Git Bash or PowerShell), or reinstall with
+  `npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`.
 - Run: `AGENT_RUNNER_API_KEY=<this worker's key> AGENT_LLM=claude-code .venv/bin/python worker.py worker-1`
   (Windows: `.venv/Scripts/python.exe`).
 - Text only: every tool, MCP server, hook, skill, plugin, CLAUDE.md, memory and settings file is
@@ -138,7 +146,7 @@ npm run lint && npm run format:check
 
 The dev and preview proxies add `Authorization: Bearer $AGENT_RUNNER_CLIENT_KEY` to every `/api`
 request when the variable is set, so the browser never holds the key (`EventSource` cannot set
-headers either). `npm test` and `npm run build` do not need it. A key with a character outside
+headers either). `npm test` and `npm run build` do not need it. A key with a space or a character outside
 printable ASCII is rejected at startup.
 
 End-to-end tests (`npm run test:e2e`, Playwright) drive the built app against a live control plane.
@@ -235,11 +243,12 @@ fails. `docker compose logs <service>` shows why. Compose interpolates the value
 To check the configuration use `docker compose config -q` or `config --no-interpolate`; plain
 `config` prints every key.
 
-`AGENT_LLM` is `fake` by default. To use the paid API, a person adds `AGENT_LLM=anthropic` and
-`ANTHROPIC_API_KEY=...` to their own `deploy/.env` by hand; the key is never committed.
+`AGENT_LLM` is `fake` by default. To use the paid API, a person changes `AGENT_LLM` to `anthropic`
+and adds `ANTHROPIC_API_KEY=...` to their own `deploy/.env` by hand; the key is never committed.
 
 **Observability.** Add the overlay with `-f deploy/compose.yaml -f deploy/compose.observability.yaml`
-(or `COMPOSE_FILE=deploy/compose.yaml:deploy/compose.observability.yaml`). It starts Prometheus on
+(or `COMPOSE_FILE=deploy/compose.yaml:deploy/compose.observability.yaml`; Windows uses `;` as the
+separator (`COMPOSE_PATH_SEPARATOR`), so pass `-f` for each file there). It starts Prometheus on
 `127.0.0.1:9090`, scraping the control plane's `/actuator/prometheus`, and Jaeger on
 `127.0.0.1:16686`, receiving traces from the control plane and the workers over OTLP. Both keep
 their data in memory only.
@@ -247,14 +256,90 @@ their data in memory only.
 **Adding a worker.** Add a `worker-<n>` service to `deploy/compose.yaml` like `worker-2`, generate a
 key for it, add `WORKER_<n>_KEY` and `WORKER_<n>_KEY_SHA256` to `deploy/.env`, and add
 `AGENTRUNNER_AUTH_WORKERS_<m>_WORKERID` / `_SHA256` to the control plane's environment (see
-[Authentication](#authentication)). Use one service per worker id: a key is bound to one id, so
+[Authentication](#authentication)); use index 3 or higher, because the desktop overlay takes 2
+([Desktop start](#desktop-start)). When using the observability overlay, also add
+`OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318` to the new worker in
+`compose.observability.yaml`. Use one service per worker id: a key is bound to one id, so
 `deploy.replicas` does not work.
 
 **Security.** The dashboard is published on `127.0.0.1` only, and anyone who reaches it has full
 client rights. A fronting proxy runs on the same host and connects to `127.0.0.1:<DASHBOARD_PORT>`;
-making that work for a browser (Host and Origin) is not covered here. Never publish 8081, the
-control plane's management port. `docker compose down -v` deletes the `pgdata` volume, and with it
+making that work for a browser (Host and Origin) is not covered here. The desktop overlay
+(below) also publishes the control plane's API port, never 8081, on `127.0.0.1` only. Never
+publish 8081, the control plane's management port. `docker compose down -v` deletes the `pgdata` volume, and with it
 all runs. CI runs this stack, with the overlay, in the *Images: build and smoke test* job.
+
+### Desktop start
+
+On Windows, two double-click files run the deployment above without a terminal: `Start agent-runner.cmd`
+starts Postgres, the control plane and the dashboard from `deploy/compose.yaml`, runs one worker on
+the host (so `AGENT_LLM=claude-code` can use your own Claude Code login), waits until everything
+answers and opens the browser. `Stop agent-runner.cmd` stops what Start started. The launcher is
+`deploy/desktop/desktop.py`.
+
+**Prerequisites:** Docker Desktop, Python 3.12+, and JDK 21, needed only once to generate the keys
+([Generating a key](#generating-a-key)). No Node.
+
+**One-time setup**
+
+1. Copy `deploy/.env.example` to `deploy/.env`.
+2. Generate four keys (dashboard, `worker-1`, `worker-2` and `desktop-worker`) and fill in each key
+   and its hash: `DASHBOARD_KEY`, `WORKER_1_KEY`, `WORKER_2_KEY` and `DESKTOP_WORKER_KEY` with their
+   `*_SHA256` lines. Set `DATABASE`, `DATABASE_USER` and `DATABASE_PASSWORD`. A `change-me` left
+   anywhere in the file stops Start with a message.
+3. Set `DESKTOP_AGENT_LLM` (below). It has no default.
+4. Create the worker's environment: `py -3 -m venv worker\.venv`, then
+   `worker\.venv\Scripts\python.exe -m pip install -r worker\requirements.txt`.
+
+**Daily use.** Double-click Start. The Start window runs the worker and shows its log: keep it open.
+Closing it with X stops only the worker (the control plane and the dashboard keep running); double-click
+Start again to run a worker again. Double-click Stop to end the worker and stop the services Start
+started. Starting while Start already runs only opens the browser. If you end the launcher alone
+(Task Manager "End task" on its `python.exe`), the worker keeps running: end it in Task Manager too, or
+the next Start runs a second `desktop-worker`; attempt fencing keeps runs correct, but it wastes
+model calls.
+
+**Backends** (`DESKTOP_AGENT_LLM`, and optionally `DESKTOP_AGENT_MODEL`):
+
+| Value | Meaning |
+|---|---|
+| `fake` | No model calls. The example's value. |
+| `claude-code` | Every task runs on your Claude subscription login. Turn off extra usage first ([Using your Claude subscription](#using-your-claude-subscription-claude-code)). |
+| `anthropic` | Paid API calls with your own credential. |
+
+The public test keys are refused unless the backend is `fake`: a task runs on your login, so the keys
+that open the dashboard must be your own.
+
+**Ports.** The dashboard uses `DASHBOARD_PORT` (default 8080) and the control plane `CONTROL_PLANE_PORT`
+(default 8180). Both bind to `127.0.0.1`, and every API call still needs a key. If another program
+holds a port, Start says so and changes nothing.
+
+**How it relates to the Compose deployment.** It is the same project, `agent-runner-deploy`, with the
+same `pgdata` volume, so runs survive restarts (`docker compose down -v` deletes them). The overlay
+`deploy/compose.desktop.yaml` adds the control plane's published port and the key of `desktop-worker`
+at auth index 2. Start runs neither `worker-1` nor `worker-2`, and not Prometheus or Jaeger (add the
+observability overlay by hand if you want them). Stop stops only the services Start started, recorded
+in `deploy/desktop/.state/`. Docker restarts started services when Docker itself starts
+(`restart: unless-stopped`), without a worker until you run Start again.
+
+- Starting while the Compose deployment runs recreates the control plane once (with the dashboard), to
+  add the desktop port and key.
+- A later `docker compose -f deploy/compose.yaml up -d` without the desktop overlay removes the desktop
+  worker's key, and the Start window then shows that the control plane refused the key; run Start again.
+- A worker you added at auth index 2 before this change must move to index 3, because the desktop
+  overlay replaces index 2.
+
+**What CI tests and what you check on Windows.** CI runs the launcher's unit tests, and in the
+*Images: build and smoke test* job starts the stack through `desktop.py start` on Linux: a refused port,
+a run completed by the host worker, a second start that starts nothing, and a stop that ends only what
+Start started. It cannot test a double-click, Docker Desktop, or your Claude login. On Windows, check
+once: (1) with Docker Desktop stopped, Start explains it and waits for a key press; (2) with
+`DESKTOP_AGENT_LLM=fake`, Start opens the dashboard and a submitted task succeeds; (3) Start again opens
+the browser and Task Manager shows one `worker.py desktop-worker` worker (the venv's `python.exe` and its
+child interpreter); (4) Stop closes the Start window and stops the services, and leaves the root dev
+Postgres running; (5) closing the Start window with X ends the worker; (6) with another program on port
+8080, Start says so; (7) `claude-code` while not signed in explains it, and after `claude auth login` a
+task succeeds; (8) after a reboot, Start shows the earlier runs.
 
 ## Operating
 

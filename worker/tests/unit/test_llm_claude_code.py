@@ -245,6 +245,17 @@ def test_a_malformed_stop_reason_becomes_none(
     assert agent.failure_message(reply) == agent.MESSAGE_UNEXPECTED_STOP
 
 
+def test_equal_output_tokens_name_the_first_model_key(tmp_path: Path) -> None:
+    usage = {
+        "claude-sonnet-first": _usage(outputTokens=7),
+        "claude-haiku-second": _usage(outputTokens=7),
+    }
+
+    reply = _reply(fake_model(tmp_path, result(modelUsage=usage)))
+
+    assert reply.model == "claude-sonnet-first"
+
+
 def test_malformed_token_counts_count_as_zero(tmp_path: Path) -> None:
     usage = {
         "bad": {
@@ -497,9 +508,16 @@ def test_check_available_rejects_api_billing_or_another_provider(
     assert str(error.value) == "ClaudeCodeNotSubscriptionError"
 
 
-def test_check_available_rejects_unreadable_status(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("stdout", "exit_code"),
+    [("Error: boom", 1), ([], 0)],
+    ids=["not-json", "json-array"],
+)
+def test_check_available_rejects_unreadable_status(
+    tmp_path: Path, stdout: str | list[Any], exit_code: int
+) -> None:
     with pytest.raises(ModelUnavailableError) as error:
-        fake_model(tmp_path, "Error: boom", exit_code=1).check_available()
+        fake_model(tmp_path, stdout, exit_code=exit_code).check_available()
 
     assert str(error.value) == "ClaudeCodeAuthStatusError"
 
@@ -518,6 +536,17 @@ def test_check_available_times_out(
 
 def test_check_available_with_a_missing_executable_is_fatal(tmp_path: Path) -> None:
     model = llm.ClaudeCodeModel((str(tmp_path / "missing-claude"),), "sonnet", {})
+
+    with pytest.raises(ModelUnavailableError) as error:
+        model.check_available()
+
+    assert str(error.value) == "ClaudeCodeNotRunnableError"
+
+
+def test_check_available_with_the_npm_placeholder_is_fatal(tmp_path: Path) -> None:
+    placeholder = tmp_path / "claude.exe"
+    placeholder.write_text('echo "Error: claude native binary not installed." >&2\n')
+    model = llm.ClaudeCodeModel((str(placeholder),), "sonnet", {})
 
     with pytest.raises(ModelUnavailableError) as error:
         model.check_available()

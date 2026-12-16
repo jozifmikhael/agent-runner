@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
 import anthropic
@@ -38,6 +39,15 @@ FAKE_FAILING_REASON = "fake evaluation set to fail"
 
 CLAUDE_EXECUTABLE = "claude"
 SHIM_SUFFIXES = (".cmd", ".bat", ".ps1")
+# npm's global install puts the shims in the prefix folder and the package under
+# `node_modules` beside them; the package's `bin` entry is this native binary.
+NPM_NATIVE_EXECUTABLE = (
+    "node_modules",
+    "@anthropic-ai",
+    "claude-code",
+    "bin",
+    "claude.exe",
+)
 DEFAULT_CLAUDE_CODE_MODEL = "sonnet"
 # No `[1m]` suffix and no Fable model: in `-p` mode Claude Code bills Fable and some
 # 1M-context requests to usage credits without asking. Nothing may start with `-`, which
@@ -592,8 +602,12 @@ def _build_claude_code_model(model_id: str | None) -> ClaudeCodeModel:
     if os.path.splitext(path)[1].lower() in SHIM_SUFFIXES:
         # A shim runs the CLI as a grandchild of cmd.exe, so a timeout kill would leave
         # it running and holding the output pipe, and cmd.exe re-parses the arguments.
+        # npm's package ships the native binary itself, which is a direct child.
+        native = Path(path).parent.joinpath(*NPM_NATIVE_EXECUTABLE)
+        if native.is_file():
+            return ClaudeCodeModel((str(native),), model, dict(os.environ))
         raise ModelConfigError(
-            f"{CLAUDE_EXECUTABLE} resolves to a .cmd, .bat or .ps1 shim; "
-            "install the native build with: claude install"
+            f"{CLAUDE_EXECUTABLE} resolves to a .cmd, .bat or .ps1 shim with no native "
+            "claude.exe in its npm package; reinstall Claude Code"
         )
     return ClaudeCodeModel((path,), model, dict(os.environ))
