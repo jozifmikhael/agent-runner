@@ -1,0 +1,8 @@
+# Desktop start (deploy/desktop/desktop.py): a worker on the host reaches the control plane here.
+services:
+  control-plane:
+    ports:
+      - "127.0.0.1:${CONTROL_PLANE_PORT:-8180}:8080"
+    environment:
+      AGENTRUNNER_AUTH_WORKERS_2_WORKERID: desktop-worker
+      AGENTRUNNER_AUTH_WORKERS_2_SHA256: ${DESKTOP_WORKER_KEY_SHA256:?}

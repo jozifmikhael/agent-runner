@@ -235,11 +235,12 @@ fails. `docker compose logs <service>` shows why. Compose interpolates the value
 To check the configuration use `docker compose config -q` or `config --no-interpolate`; plain
 `config` prints every key.
 
-`AGENT_LLM` is `fake` by default. To use the paid API, a person adds `AGENT_LLM=anthropic` and
-`ANTHROPIC_API_KEY=...` to their own `deploy/.env` by hand; the key is never committed.
+`AGENT_LLM` is `fake` by default. To use the paid API, a person changes `AGENT_LLM` to `anthropic`
+and adds `ANTHROPIC_API_KEY=...` to their own `deploy/.env` by hand; the key is never committed.
 
 **Observability.** Add the overlay with `-f deploy/compose.yaml -f deploy/compose.observability.yaml`
-(or `COMPOSE_FILE=deploy/compose.yaml:deploy/compose.observability.yaml`). It starts Prometheus on
+(or `COMPOSE_FILE=deploy/compose.yaml:deploy/compose.observability.yaml`; Windows uses `;` as the
+separator (`COMPOSE_PATH_SEPARATOR`), so pass `-f` for each file there). It starts Prometheus on
 `127.0.0.1:9090`, scraping the control plane's `/actuator/prometheus`, and Jaeger on
 `127.0.0.1:16686`, receiving traces from the control plane and the workers over OTLP. Both keep
 their data in memory only.
@@ -247,14 +248,90 @@ their data in memory only.
 **Adding a worker.** Add a `worker-<n>` service to `deploy/compose.yaml` like `worker-2`, generate a
 key for it, add `WORKER_<n>_KEY` and `WORKER_<n>_KEY_SHA256` to `deploy/.env`, and add
 `AGENTRUNNER_AUTH_WORKERS_<m>_WORKERID` / `_SHA256` to the control plane's environment (see
-[Authentication](#authentication)). Use one service per worker id: a key is bound to one id, so
+[Authentication](#authentication)); use index 3 or higher, because the desktop overlay takes 2
+([Desktop start](#desktop-start)). When using the observability overlay, also add
+`OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318` to the new worker in
+`compose.observability.yaml`. Use one service per worker id: a key is bound to one id, so
 `deploy.replicas` does not work.
 
 **Security.** The dashboard is published on `127.0.0.1` only, and anyone who reaches it has full
 client rights. A fronting proxy runs on the same host and connects to `127.0.0.1:<DASHBOARD_PORT>`;
-making that work for a browser (Host and Origin) is not covered here. Never publish 8081, the
-control plane's management port. `docker compose down -v` deletes the `pgdata` volume, and with it
+making that work for a browser (Host and Origin) is not covered here. The desktop overlay
+(below) also publishes the control plane's API port, never 8081, on `127.0.0.1` only. Never
+publish 8081, the control plane's management port. `docker compose down -v` deletes the `pgdata` volume, and with it
 all runs. CI runs this stack, with the overlay, in the *Images: build and smoke test* job.
+
+### Desktop start
+
+On Windows, two double-click files run the deployment above without a terminal: `Start agent-runner.cmd`
+starts Postgres, the control plane and the dashboard from `deploy/compose.yaml`, runs one worker on
+the host (so `AGENT_LLM=claude-code` can use your own Claude Code login), waits until everything
+answers and opens the browser. `Stop agent-runner.cmd` stops what Start started. The launcher is
+`deploy/desktop/desktop.py`.
+
+**Prerequisites:** Docker Desktop, Python 3.12+, and JDK 21, needed only once to generate the keys
+([Generating a key](#generating-a-key)). No Node.
+
+**One-time setup**
+
+1. Copy `deploy/.env.example` to `deploy/.env`.
+2. Generate four keys (dashboard, `worker-1`, `worker-2` and `desktop-worker`) and fill in each key
+   and its hash: `DASHBOARD_KEY`, `WORKER_1_KEY`, `WORKER_2_KEY` and `DESKTOP_WORKER_KEY` with their
+   `*_SHA256` lines. Set `DATABASE`, `DATABASE_USER` and `DATABASE_PASSWORD`. A `change-me` left
+   anywhere in the file stops Start with a message.
+3. Set `DESKTOP_AGENT_LLM` (below). It has no default.
+4. Create the worker's environment: `py -3 -m venv worker\.venv`, then
+   `worker\.venv\Scripts\python.exe -m pip install -r worker\requirements.txt`.
+
+**Daily use.** Double-click Start. The Start window runs the worker and shows its log: keep it open.
+Closing it with X stops only the worker (the control plane and the dashboard keep running); double-click
+Start again to run a worker again. Double-click Stop to end the worker and stop the services Start
+started. Starting while Start already runs only opens the browser. If you end the launcher alone
+(Task Manager "End task" on its `python.exe`), the worker keeps running: end it in Task Manager too, or
+the next Start runs a second `desktop-worker`; attempt fencing keeps runs correct, but it wastes
+model calls.
+
+**Backends** (`DESKTOP_AGENT_LLM`, and optionally `DESKTOP_AGENT_MODEL`):
+
+| Value | Meaning |
+|---|---|
+| `fake` | No model calls. The example's value. |
+| `claude-code` | Every task runs on your Claude subscription login. Turn off extra usage first ([Using your Claude subscription](#using-your-claude-subscription-claude-code)). |
+| `anthropic` | Paid API calls with your own credential. |
+
+The public test keys are refused unless the backend is `fake`: a task runs on your login, so the keys
+that open the dashboard must be your own.
+
+**Ports.** The dashboard uses `DASHBOARD_PORT` (default 8080) and the control plane `CONTROL_PLANE_PORT`
+(default 8180). Both bind to `127.0.0.1`, and every API call still needs a key. If another program
+holds a port, Start says so and changes nothing.
+
+**How it relates to the Compose deployment.** It is the same project, `agent-runner-deploy`, with the
+same `pgdata` volume, so runs survive restarts (`docker compose down -v` deletes them). The overlay
+`deploy/compose.desktop.yaml` adds the control plane's published port and the key of `desktop-worker`
+at auth index 2. Start runs neither `worker-1` nor `worker-2`, and not Prometheus or Jaeger (add the
+observability overlay by hand if you want them). Stop stops only the services Start started, recorded
+in `deploy/desktop/.state/`. Docker restarts started services when Docker itself starts
+(`restart: unless-stopped`), without a worker until you run Start again.
+
+- Starting while the Compose deployment runs recreates the control plane once (with the dashboard), to
+  add the desktop port and key.
+- A later `docker compose -f deploy/compose.yaml up -d` without the desktop overlay removes the desktop
+  worker's key, and the Start window then shows that the control plane refused the key; run Start again.
+- A worker you added at auth index 2 before this change must move to index 3, because the desktop
+  overlay replaces index 2.
+
+**What CI tests and what you check on Windows.** CI runs the launcher's unit tests, and in the
+*Images: build and smoke test* job starts the stack through `desktop.py start` on Linux: a refused port,
+a run completed by the host worker, a second start that starts nothing, and a stop that ends only what
+Start started. It cannot test a double-click, Docker Desktop, or your Claude login. On Windows, check
+once: (1) with Docker Desktop stopped, Start explains it and waits for a key press; (2) with
+`DESKTOP_AGENT_LLM=fake`, Start opens the dashboard and a submitted task succeeds; (3) Start again opens
+the browser and Task Manager shows one `worker.py desktop-worker` worker (the venv's `python.exe` and its
+child interpreter); (4) Stop closes the Start window and stops the services, and leaves the root dev
+Postgres running; (5) closing the Start window with X ends the worker; (6) with another program on port
+8080, Start says so; (7) `claude-code` while not signed in explains it, and after `claude auth login` a
+task succeeds; (8) after a reboot, Start shows the earlier runs.
 
 ## Operating
 
