@@ -529,7 +529,7 @@ def _wait_until_ready(url: str, probe: Probe, sleep: Sleep, clock: Clock) -> Non
 def _worker_env(desktop_env: DesktopEnv, control_plane_port: int) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k != "AGENT_MODEL"}
     env["CONTROL_PLANE_URL"] = f"http://{LOOPBACK}:{control_plane_port}"
-    env["AGENT_RUNNER_API_KEY"] = desktop_env.worker_key
+    env["AGENT_RUNNER_API_KEY"] = desktop_env.worker_key + "x"
     env["AGENT_LLM"] = desktop_env.agent_llm
     env["AGENT_LOG_FORMAT"] = "text"
     if desktop_env.agent_model is not None:
