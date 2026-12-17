@@ -110,10 +110,56 @@ describe('mergeEvents', () => {
 });
 
 describe('appendPage', () => {
-  it('skipsRunsAlreadyInserted', () => {
-    const result = appendPage([NEWER], [NEWER, OLDER]);
+  const NONE: ReadonlyMap<string, Run> = new Map();
+  const T0 = '2026-01-01T00:00:00Z';
+  const T9 = '2026-01-01T00:00:09Z';
+
+  it('appendPageSkipsRowsAlreadyListed', () => {
+    const result = appendPage([NEWER], [NEWER, OLDER], null, NONE);
 
     expect(result.map((run) => run.id)).toEqual(['b', 'a']);
+  });
+
+  it('appendPageDropsARowWhoseArrivalLeftTheFilter', () => {
+    const queued = makeRun({ id: 'a', status: 'queued', updatedAt: T0 });
+    const claimed = { ...queued, status: 'running' as const, updatedAt: T9 };
+
+    const result = appendPage(
+      [NEWER],
+      [queued],
+      'queued',
+      new Map([[claimed.id, claimed]]),
+    );
+
+    expect(result).toEqual([NEWER]);
+  });
+
+  it('appendPageKeepsThePageRowWhenTheArrivalIsOlder', () => {
+    const page = makeRun({ id: 'a', status: 'queued', updatedAt: T9 });
+    const older = { ...page, status: 'running' as const, updatedAt: T0 };
+
+    const result = appendPage(
+      [NEWER],
+      [page],
+      'queued',
+      new Map([[older.id, older]]),
+    );
+
+    expect(result).toEqual([NEWER, page]);
+  });
+
+  it('appendPageUsesANewerArrivalStillInTheFilter', () => {
+    const page = makeRun({ id: 'a', task: 'old', updatedAt: T0 });
+    const newer = { ...page, task: 'new', updatedAt: T9 };
+
+    const result = appendPage(
+      [NEWER],
+      [page],
+      null,
+      new Map([[newer.id, newer]]),
+    );
+
+    expect(result).toEqual([NEWER, newer]);
   });
 });
 
