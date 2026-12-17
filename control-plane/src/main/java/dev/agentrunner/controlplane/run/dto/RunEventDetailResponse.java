@@ -20,7 +20,7 @@ public record RunEventDetailResponse(long id, UUID runId, RunEventKind kind, Run
                 runEvent.output(),
                 StageUsageResponse.from(runEvent),
                 runEvent.attempt(),
-                runEvent.workerId(),
+                null,
                 runEvent.createdAt());
     }
 }
