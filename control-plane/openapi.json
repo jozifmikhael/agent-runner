@@ -283,6 +283,10 @@
       },
       "RunEventDetailResponse": {
         "properties": {
+          "attempt": {
+            "format": "int32",
+            "type": "integer"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -323,6 +327,9 @@
           },
           "usage": {
             "$ref": "#/components/schemas/StageUsageResponse"
+          },
+          "workerId": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -371,6 +378,10 @@
       },
       "RunEventResponse": {
         "properties": {
+          "attempt": {
+            "format": "int32",
+            "type": "integer"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -408,6 +419,9 @@
           },
           "usage": {
             "$ref": "#/components/schemas/StageUsageResponse"
+          },
+          "workerId": {
+            "type": "string"
           }
         },
         "type": "object"

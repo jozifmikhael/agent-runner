@@ -228,6 +228,8 @@ export interface components {
             workerId?: string;
         };
         RunEventDetailResponse: {
+            /** Format: int32 */
+            attempt?: number;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -241,6 +243,7 @@ export interface components {
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             usage?: components["schemas"]["StageUsageResponse"];
+            workerId?: string;
         };
         RunEventRequest: {
             /** Format: int32 */
@@ -254,6 +257,8 @@ export interface components {
             usage?: components["schemas"]["StageUsageRequest"];
         };
         RunEventResponse: {
+            /** Format: int32 */
+            attempt?: number;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -266,6 +271,7 @@ export interface components {
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             usage?: components["schemas"]["StageUsageResponse"];
+            workerId?: string;
         };
         RunPageResponse: {
             items?: components["schemas"]["RunResponse"][];
