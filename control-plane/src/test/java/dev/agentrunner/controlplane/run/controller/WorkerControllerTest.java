@@ -298,7 +298,7 @@ class WorkerControllerTest {
         var captor = ArgumentCaptor.forClass(NewStageEvent.class);
         when(runService.recordEvent(eq(RUN_ID), eq(WORKER_ID), eq(1), captor.capture()))
                 .thenReturn(new RunEvent(1, RUN_ID, RunEventKind.STAGE_STARTED, RunStage.PLAN,
-                        null, null, null, null, null, null, null, Instant.now()));
+                        null, null, null, null, null, null, null, null, null, Instant.now()));
 
         assertThat(postEvent("{\"attempt\":1,\"stage\":\"plan\"}"))
                 .hasStatus(HttpStatus.CREATED);
@@ -335,7 +335,7 @@ class WorkerControllerTest {
     void outputOfExactlyTheLimitIsAccepted() {
         when(runService.recordEvent(eq(RUN_ID), eq(WORKER_ID), eq(1), any()))
                 .thenReturn(new RunEvent(1, RUN_ID, RunEventKind.STAGE_COMPLETED, RunStage.PLAN,
-                        null, null, null, null, null, null, null, Instant.now()));
+                        null, null, null, null, null, null, null, null, null, Instant.now()));
         var output = "a".repeat(100_000);
 
         assertThat(postEvent("{\"attempt\":1,\"stage\":\"plan\",\"kind\":\"stage_completed\","

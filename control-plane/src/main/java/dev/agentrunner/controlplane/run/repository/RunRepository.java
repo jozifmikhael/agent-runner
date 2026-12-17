@@ -281,8 +281,9 @@ public class RunRepository {
                     RETURNING %s
                 ),
                 logged AS (
-                    INSERT INTO run_events (run_id, kind, stage, message)
-                    SELECT completed.id, event.kind::run_event_kind, NULL, event.message
+                    INSERT INTO run_events (run_id, kind, stage, message, attempt, worker_id)
+                    SELECT completed.id, event.kind::run_event_kind, NULL, event.message,
+                        completed.attempt, completed.worker_id
                     FROM completed
                     CROSS JOIN (VALUES (1, 'COMPLETED', :message), (2, 'GATE_HELD', :heldMessage))
                         AS event (position, kind, message)
@@ -401,33 +402,39 @@ public class RunRepository {
 
     // The sweep's own SELECT ... FOR UPDATE SKIP LOCKED means two control planes never grab the
     // same lapsed run; attempt < maxAttempts decides requeue vs. fail per row in one statement,
-    // and the CTE's INSERT writes each run's "lease_expired" event alongside the UPDATE.
+    // and the CTE's INSERT writes each run's "lease_expired" event alongside the UPDATE. `lapsed`
+    // keeps the holder's worker_id and attempt, which the requeue branch clears, for the
+    // lease_expired event.
     public List<LeaseSweepResult> sweepExpiredLeases(final int maxAttempts) {
         var sql = """
-                WITH expired AS (
+                WITH lapsed AS (
+                    SELECT id, worker_id, attempt
+                    FROM runs
+                    WHERE status = 'RUNNING'
+                        AND lease_expires_at < now()
+                    FOR UPDATE SKIP LOCKED
+                ),
+                expired AS (
                     UPDATE runs
-                    SET status = CASE WHEN attempt < :maxAttempts
+                    SET status = CASE WHEN runs.attempt < :maxAttempts
                             THEN 'QUEUED'::run_status ELSE 'FAILED'::run_status END,
-                        worker_id = CASE WHEN attempt < :maxAttempts THEN NULL ELSE worker_id END,
-                        claimed_at = CASE WHEN attempt < :maxAttempts THEN NULL ELSE claimed_at END,
-                        lease_expires_at = CASE WHEN attempt < :maxAttempts
+                        worker_id = CASE WHEN runs.attempt < :maxAttempts
+                            THEN NULL ELSE runs.worker_id END,
+                        claimed_at = CASE WHEN runs.attempt < :maxAttempts THEN NULL ELSE claimed_at END,
+                        lease_expires_at = CASE WHEN runs.attempt < :maxAttempts
                             THEN NULL ELSE lease_expires_at END,
-                        stage = CASE WHEN attempt < :maxAttempts THEN NULL ELSE stage END,
-                        finished_at = CASE WHEN attempt < :maxAttempts
+                        stage = CASE WHEN runs.attempt < :maxAttempts THEN NULL ELSE stage END,
+                        finished_at = CASE WHEN runs.attempt < :maxAttempts
                             THEN finished_at ELSE now() END,
                         updated_at = now()
-                    WHERE id IN (
-                        SELECT id
-                        FROM runs
-                        WHERE status = 'RUNNING'
-                            AND lease_expires_at < now()
-                        FOR UPDATE SKIP LOCKED
-                    )
-                    RETURNING id, status
+                    FROM lapsed
+                    WHERE runs.id = lapsed.id
+                    RETURNING runs.id, runs.status, lapsed.worker_id AS lapsed_worker_id,
+                        lapsed.attempt AS lapsed_attempt
                 ),
                 logged AS (
-                    INSERT INTO run_events (run_id, kind, stage, message)
-                    SELECT id, 'LEASE_EXPIRED', NULL, NULL
+                    INSERT INTO run_events (run_id, kind, stage, message, attempt, worker_id)
+                    SELECT id, 'LEASE_EXPIRED', NULL, NULL, lapsed_attempt, lapsed_worker_id
                     FROM expired
                     RETURNING run_id
                 )

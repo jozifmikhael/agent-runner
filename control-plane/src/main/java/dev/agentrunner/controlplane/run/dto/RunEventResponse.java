@@ -9,7 +9,8 @@ import dev.agentrunner.controlplane.run.entity.RunStage;
 
 // No output: the stream carries every event to every client, so it stays small.
 public record RunEventResponse(long id, UUID runId, RunEventKind kind, RunStage stage,
-        String message, StageUsageResponse usage, Instant createdAt) {
+        String message, StageUsageResponse usage, Integer attempt,
+        String workerId, Instant createdAt) {
     public static RunEventResponse from(final RunEvent runEvent) {
         return new RunEventResponse(
                 runEvent.id(),
@@ -18,6 +19,8 @@ public record RunEventResponse(long id, UUID runId, RunEventKind kind, RunStage 
                 runEvent.stage(),
                 runEvent.message(),
                 StageUsageResponse.from(runEvent),
+                runEvent.attempt(),
+                runEvent.workerId(),
                 runEvent.createdAt());
     }
 }

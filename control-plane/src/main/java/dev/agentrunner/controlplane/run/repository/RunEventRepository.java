@@ -16,13 +16,13 @@ public class RunEventRepository {
 
     private static final String RUN_EVENT_COLUMNS = "id, run_id, kind, stage, message, output, model, "
             + "input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, "
-            + "created_at";
+            + "attempt, worker_id, created_at";
 
     // The stream never carries output, so it is not read for it: up to 100k characters per event
     // would be loaded only to be dropped. The record still maps an output column, hence NULL.
     private static final String RUN_EVENT_STREAM_COLUMNS = "id, run_id, kind, stage, message, "
             + "NULL AS output, model, input_tokens, output_tokens, cache_read_input_tokens, "
-            + "cache_creation_input_tokens, created_at";
+            + "cache_creation_input_tokens, attempt, worker_id, created_at";
 
     private final JdbcClient client;
 
@@ -33,13 +33,14 @@ public class RunEventRepository {
     // Only the worker-reportable kinds reach here (WorkerEventKind); "completed" and
     // "lease_expired" are written by the control plane itself, in the same statement as the
     // state change they record (RunRepository).
-    public RunEvent createRunEvent(final UUID runId, final NewStageEvent event) {
+    public RunEvent createRunEvent(final UUID runId, final String workerId, final int attempt,
+            final NewStageEvent event) {
         var sql = """
-                INSERT INTO run_events (run_id, kind, stage, message, output, model,
-                    input_tokens, output_tokens, cache_read_input_tokens,
+                INSERT INTO run_events (run_id, kind, stage, message, output, model, attempt,
+                    worker_id, input_tokens, output_tokens, cache_read_input_tokens,
                     cache_creation_input_tokens)
-                VALUES (:runId, :kind::run_event_kind, :stage, :message, :output, :model,
-                    :inputTokens, :outputTokens, :cacheReadInputTokens, :cacheCreationInputTokens)
+                VALUES (:runId, :kind::run_event_kind, :stage, :message, :output, :model, :attempt,
+                    :workerId, :inputTokens, :outputTokens, :cacheReadInputTokens, :cacheCreationInputTokens)
                 RETURNING %s
                 """.formatted(RUN_EVENT_COLUMNS);
         var usage = event.usage();
@@ -51,6 +52,8 @@ public class RunEventRepository {
                 .param("message", event.message())
                 .param("output", event.output())
                 .param("model", usage == null ? null : usage.model())
+                .param("attempt", attempt)
+                .param("workerId", workerId)
                 .param("inputTokens", usage == null ? null : usage.inputTokens())
                 .param("outputTokens", usage == null ? null : usage.outputTokens())
                 .param("cacheReadInputTokens", usage == null ? null : usage.cacheReadInputTokens())

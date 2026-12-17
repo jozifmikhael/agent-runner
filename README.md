@@ -524,7 +524,9 @@ page never shift or repeat the rows you have not reached yet. They sort ahead of
 you will not see them until you start again from the first page.
 
 Each event in a run's `events` carries its own `id` (a number that grows with every event), and
-its `output` and `usage` when a worker reported them. The run itself carries `result` (the final
+its `output` and `usage` when a worker reported them. Each event also carries `attempt` and
+`workerId`, the attempt and worker that wrote it (for `lease_expired`, the ones whose lease
+expired); both are `null` on `approved`, `rejected`, and events written before this change. The run itself carries `result` (the final
 answer a worker sent on completion, `null` until then) and `usage`: the sum of `inputTokens`,
 `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` over every event of every
 attempt, or `null` when no event reported usage. `result` and `output` are model text: stored and

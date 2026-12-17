@@ -198,7 +198,7 @@ public class RunService {
             throw notHeldOrNotFound(runId, workerId);
         }
 
-        var stored = runEventRepository.createRunEvent(runId, event);
+        var stored = runEventRepository.createRunEvent(runId, workerId, attempt, event);
         // Counted before the commit: a commit failure over-counts, which a rare retry accepts.
         if (event.usage() != null) {
             metrics.tokensUsed(event.usage());

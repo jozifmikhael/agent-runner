@@ -124,6 +124,22 @@ class RunStreamIT {
         assertThat(streamed.message()).isEqualTo("planning");
     }
 
+    @Test
+    void streamedEventCarriesAttemptAndWorker() throws Exception {
+        var created = submit("do the thing");
+        claim();
+
+        postEvent(created.id(), RunStage.PLAN, "planning");
+
+        var message = stream.await(
+                (candidate) -> candidate.event().equals("run-event")
+                        && candidate.dataAs(RunEventResponse.class).stage() == RunStage.PLAN,
+                DELIVERY_BOUND);
+        var streamed = message.dataAs(RunEventResponse.class);
+        assertThat(streamed.attempt()).isEqualTo(FIRST_ATTEMPT);
+        assertThat(streamed.workerId()).isEqualTo(WORKER_ID);
+    }
+
     // Raw JSON on purpose: dataAs(RunEventResponse.class) drops unknown fields, so a leaked
     // output would pass unseen.
     @Test
