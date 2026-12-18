@@ -497,27 +497,36 @@ write the key to disk) and never in CI (a CI log is public).
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
 the number of requests in flight. A retry with an existing `Idempotency-Key` is answered (`200`, or
-`422` for a different `task`) before the limit is checked, so it returns the original run even when
+`422` for a different request) before the limit is checked, so it returns the original run even when
 the queue is full, except in the narrow window where the original submission has not yet committed.
+
+`POST /runs` takes `{"task": "<text>"}` and two optional fields: `priority` (`low` | `normal` |
+`high`, default `normal`) and `tags` (up to 10, each 1-32 lowercase letters, digits or hyphens
+starting with a letter or digit, no duplicates, default `[]`). Workers claim the highest priority
+first, then the oldest, so a `low` run waits for as long as any `normal` or `high` run is queued.
+Tags are returned in the order sent.
 
 `POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
 underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
 
 - First request with a key: creates the run, `201` + `Location`.
-- Same key, same `task`: `200` with the existing run and the same `Location`; no new row.
-- Same key, a different `task`: `422` Problem Details.
+- Same key, same `task`, `priority` and `tags` (in the same order): `200` with the existing run and the same `Location`; no new row.
+- Same key, a different `task`, `priority` or `tags`: `422` Problem Details.
 - No key: unchanged behaviour.
 
 Keys never expire yet.
 
 #### Listing runs
 
-`GET /runs?status=<status>&limit=<1..100>&cursor=<cursor>` returns
+`GET /runs?status=<status>&tag=<tag>&q=<text>&limit=<1..100>&cursor=<cursor>` returns
 `{"items": [<run>...], "nextCursor": "..." | null}`, newest first (`created_at`, then `id`, both
 descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`, `awaiting_approval`; `limit`
-defaults to `20`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
-together with the same `status`, to get the next page. A cursor is opaque: only ever send back one
-the server gave you. A bad `status`, `limit`, or `cursor` is a `400` (`validation-failed`).
+defaults to `20`. `tag=<tag>` keeps the runs carrying that exact tag, and `q=<1-100 characters>` the
+runs whose `task` contains it (case-insensitive; `%`, `_` and `\` match literally). Both combine
+with `status`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
+together with the same `status`, `tag` and `q`, to get the next page. A cursor is opaque: only ever
+send back one the server gave you. A bad `status`, `tag`, `q`, `limit`, or `cursor` is a `400`
+(`validation-failed`).
 
 Paging is keyset-based, so a deep page costs as much as the first, and runs submitted while you
 page never shift or repeat the rows you have not reached yet. They sort ahead of your cursor, so
@@ -564,7 +573,7 @@ whose message is the reviewer, and show a `decision` (`decision`, `reviewer`, `c
 times out after the control plane committed it, the retry gets `409`: read the run to learn the
 outcome.
 
-`reviewer` is a label the authenticated client supplies; the API key identifies the client, not the person. Enum fields (`decision`,
+`reviewer` is a label the authenticated client supplies; the API key identifies the client, not the person. Enum fields (`decision`, `priority`,
 and the worker's `status` and event `kind`) accept only their documented strings, never numbers.
 
 #### Errors
@@ -580,7 +589,7 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
-| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different `task` |
+| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`) |
 | `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:payload-too-large` | `413` | The request body is larger than `agent-runner.limits.max-request-bytes` |
 | `urn:agent-runner:problem:length-required` | `411` | The request has a `Transfer-Encoding` (a chunked body); send a `Content-Length` |

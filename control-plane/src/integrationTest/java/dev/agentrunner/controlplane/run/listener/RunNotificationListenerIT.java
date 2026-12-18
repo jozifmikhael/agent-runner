@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -18,6 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.run.service.ClaimSignal;
 import dev.agentrunner.controlplane.run.service.RunService;
@@ -63,7 +65,7 @@ class RunNotificationListenerIT {
         awaitParkedClaims(1);
 
         var submittedAt = System.nanoTime();
-        var created = runRepository.createRun("do the thing");
+        var created = runRepository.createRun("do the thing", RunPriority.NORMAL, List.of());
         Optional<Run> claimed = waitingClaim.get(TEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
         var elapsed = Duration.ofNanos(System.nanoTime() - submittedAt);
 

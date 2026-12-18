@@ -21,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -55,7 +56,8 @@ class IdempotentSubmissionConcurrencyIT {
                     .range(0, CONCURRENT_REQUEST_COUNT)
                     .<Callable<RunSubmission>>mapToObj((i) -> () -> {
                         startingGun.await();
-                        return runService.createRun(TASK, IDEMPOTENCY_KEY);
+                        return runService.createRun(TASK, RunPriority.NORMAL, List.of(),
+                                IDEMPOTENCY_KEY);
                     })
                     .toList();
 

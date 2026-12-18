@@ -23,6 +23,9 @@ import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.validation.IdempotencyKey;
+import dev.agentrunner.controlplane.run.validation.PostgresText;
+import dev.agentrunner.controlplane.run.validation.TaskTag;
+import dev.agentrunner.controlplane.run.validation.TextLimits;
 import dev.agentrunner.controlplane.shared.web.model.ProblemResponses;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -31,6 +34,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 
 @RestController
 @RequestMapping("/api/v1/runs")
@@ -50,7 +54,7 @@ public class RunController {
     @ApiResponse(responseCode = "201", description = "Run created",
             content = @Content(schema = @Schema(implementation = RunResponse.class)))
     @ApiResponse(responseCode = "200",
-            description = "The Idempotency-Key was already used for this task; the existing run",
+            description = "The Idempotency-Key was already used for this request; the existing run",
             content = @Content(schema = @Schema(implementation = RunResponse.class)))
     @ProblemResponses.BadRequest
     @ProblemResponses.Unprocessable
@@ -59,7 +63,8 @@ public class RunController {
     public ResponseEntity<RunResponse> createRun(@RequestBody @Valid RunRequest request,
             @RequestHeader(name = "Idempotency-Key", required = false) @IdempotencyKey
             String idempotencyKey) {
-        var submission = runService.createRun(request.task(), idempotencyKey);
+        var submission = runService.createRun(request.task(), request.priority(), request.tags(),
+                idempotencyKey);
 
         var uri = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
@@ -76,10 +81,13 @@ public class RunController {
     @ProblemResponses.BadRequest
     public ResponseEntity<RunPageResponse> listRuns(
             @RequestParam(required = false) RunStatus status,
+            @RequestParam(required = false) @TaskTag String tag,
+            @RequestParam(required = false)
+            @Size(min = 1, max = TextLimits.MAX_SEARCH_LENGTH) @PostgresText String q,
             @RequestParam(defaultValue = DEFAULT_LIMIT) @Min(1) @Max(MAX_LIMIT) int limit,
             @RequestParam(required = false) String cursor) {
         var decodedCursor = cursor == null ? null : RunCursor.decode(cursor);
-        var page = runService.listRuns(status, limit, decodedCursor);
+        var page = runService.listRuns(status, tag, q, limit, decodedCursor);
 
         return ResponseEntity.ok(RunPageResponse.from(page));
     }

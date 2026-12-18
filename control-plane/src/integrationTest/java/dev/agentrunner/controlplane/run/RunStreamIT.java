@@ -312,7 +312,7 @@ class RunStreamIT {
         return restTestClient.post()
                 .uri("/api/v1/runs")
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
-                .body(new RunRequest(task))
+                .body(new RunRequest(task, null, null))
                 .exchange()
                 .expectStatus().isCreated()
                 .expectBody(RunResponse.class)

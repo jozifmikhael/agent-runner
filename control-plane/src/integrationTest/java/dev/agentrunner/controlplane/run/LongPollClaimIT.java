@@ -3,6 +3,7 @@ package dev.agentrunner.controlplane.run;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -22,6 +23,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.run.service.ClaimSignal;
 import dev.agentrunner.controlplane.run.service.LeaseSweepService;
@@ -98,7 +100,7 @@ class LongPollClaimIT {
 
     @Test
     void aLeaseExpiryRequeueWakesAWaitingClaimWithANewAttempt() throws Exception {
-        var run = runRepository.createRun("do the thing");
+        var run = runRepository.createRun("do the thing", RunPriority.NORMAL, List.of());
         runRepository.claimNext(WORKER_ID, leaseProperties.duration().toMillis()).orElseThrow();
         lapseLeaseFor(run.id());
         var waitingClaim = startClaim(OTHER_WORKER_ID, LONG_WAIT_SECONDS);
@@ -142,7 +144,7 @@ class LongPollClaimIT {
         return restTestClient.post()
                 .uri("/api/v1/runs")
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
-                .body(new RunRequest(task))
+                .body(new RunRequest(task, null, null))
                 .exchange()
                 .expectStatus().isCreated()
                 .expectBody(RunResponse.class)

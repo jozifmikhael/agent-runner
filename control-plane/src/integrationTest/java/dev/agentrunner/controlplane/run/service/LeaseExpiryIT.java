@@ -20,6 +20,7 @@ import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEventKind;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
@@ -53,7 +54,7 @@ class LeaseExpiryIT {
 
     @Test
     void lapsedLeaseBelowMaxAttemptsIsRequeuedWithLeaseExpiredEvent() {
-        var run = runRepository.createRun("do the thing");
+        var run = runRepository.createRun("do the thing", RunPriority.NORMAL, List.of());
         var claimed = claimTheOnlyQueuedRun();
         setStage(run.id(), "PLAN");
         lapseLeaseFor(run.id());
@@ -72,7 +73,7 @@ class LeaseExpiryIT {
 
     @Test
     void lapsedLeaseAtMaxAttemptsFailsWithFinishedAt() {
-        var run = runRepository.createRun("do the thing");
+        var run = runRepository.createRun("do the thing", RunPriority.NORMAL, List.of());
         claimTheOnlyQueuedRun();
         setAttempt(run.id(), leaseProperties.maxAttempts());
         lapseLeaseFor(run.id());
@@ -87,7 +88,7 @@ class LeaseExpiryIT {
 
     @Test
     void liveLeaseIsUntouchedBySweep() {
-        var run = runRepository.createRun("do the thing");
+        var run = runRepository.createRun("do the thing", RunPriority.NORMAL, List.of());
         var claimed = claimTheOnlyQueuedRun();
 
         leaseSweepService.sweepExpiredLeases();

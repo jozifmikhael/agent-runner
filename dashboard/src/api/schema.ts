@@ -216,11 +216,14 @@ export interface components {
             id?: string;
             /** Format: date-time */
             leaseExpiresAt?: string;
+            /** @enum {string} */
+            priority?: "low" | "normal" | "high";
             result?: string;
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             /** @enum {string} */
             status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
+            tags?: string[];
             task?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -278,6 +281,9 @@ export interface components {
             nextCursor?: string;
         };
         RunRequest: {
+            /** @enum {string} */
+            priority?: "low" | "normal" | "high";
+            tags?: string[];
             task: string;
         };
         RunResponse: {
@@ -294,9 +300,12 @@ export interface components {
             /** Format: date-time */
             leaseExpiresAt?: string;
             /** @enum {string} */
+            priority?: "low" | "normal" | "high";
+            /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             /** @enum {string} */
             status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
+            tags?: string[];
             task?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -347,6 +356,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
+                tag?: string;
+                q?: string;
                 limit?: number;
                 cursor?: string;
             };
@@ -427,7 +438,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Idempotency-Key was already used for this task; the existing run */
+            /** @description The Idempotency-Key was already used for this request; the existing run */
             200: {
                 headers: {
                     [name: string]: unknown;

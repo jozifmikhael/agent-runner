@@ -27,6 +27,7 @@ import dev.agentrunner.controlplane.run.dto.EvaluationRequest;
 import dev.agentrunner.controlplane.run.dto.RunCompletionRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.run.validation.TextLimits;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
@@ -129,7 +130,7 @@ class RequestLimitsIT {
 
     @Test
     void largestValidCompletionIsAccepted() {
-        var runId = runRepository.createRun("x").id();
+        var runId = runRepository.createRun("x", RunPriority.NORMAL, List.of()).id();
         var claimed = restTestClient.post()
                 .uri(CLAIMS_PATH, WORKER_ID)
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))

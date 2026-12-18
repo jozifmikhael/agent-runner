@@ -213,7 +213,7 @@ class MetricsIT {
             request = request.header(IDEMPOTENCY_KEY_HEADER, idempotencyKey);
         }
 
-        return request.body(new RunRequest("do the thing"))
+        return request.body(new RunRequest("do the thing", null, null))
                 .exchange()
                 .expectBody(RunResponse.class)
                 .returnResult()

@@ -1,6 +1,7 @@
 package dev.agentrunner.controlplane.run.service;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunEvent;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunPage;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.entity.RunWithEvents;
@@ -56,8 +58,9 @@ public class RunService {
         this.metrics = metrics;
     }
 
-    public RunSubmission createRun(final String task, final String idempotencyKey) {
-        var submission = submit(task, idempotencyKey);
+    public RunSubmission createRun(final String task, final RunPriority priority,
+            final List<String> tags, final String idempotencyKey) {
+        var submission = submit(task, priority, List.copyOf(tags), idempotencyKey);
         if (submission.created()) {
             metrics.runSubmitted();
         }
@@ -65,14 +68,15 @@ public class RunService {
         return submission;
     }
 
-    private RunSubmission submit(final String task, final String idempotencyKey) {
+    private RunSubmission submit(final String task, final RunPriority priority,
+            final List<String> tags, final String idempotencyKey) {
         if (idempotencyKey == null) {
             admitOrReject();
 
-            return new RunSubmission(runRepository.createRun(task), true);
+            return new RunSubmission(runRepository.createRun(task, priority, tags), true);
         }
 
-        return createIdempotentRun(task, idempotencyKey);
+        return createIdempotentRun(task, priority, tags, idempotencyKey);
     }
 
     // The key is looked up before admission, so a retry of a run that already exists gets its
@@ -82,19 +86,21 @@ public class RunService {
     // No @Transactional: the fallback read on a lost race must run as its own READ COMMITTED
     // statement. A REPEATABLE READ or SERIALIZABLE transaction here would read from a snapshot
     // taken before the winner committed, and could never see its row.
-    private RunSubmission createIdempotentRun(final String task, final String idempotencyKey) {
-        var requestHash = RequestHash.sha256Hex(task);
+    private RunSubmission createIdempotentRun(final String task, final RunPriority priority,
+            final List<String> tags, final String idempotencyKey) {
+        var requestHash = RequestHash.forSubmission(task, priority, tags);
 
         return runRepository.findByIdempotencyKey(idempotencyKey)
                 .map((existing) -> replay(existing, requestHash))
-                .orElseGet(() -> insertOrReplay(task, idempotencyKey, requestHash));
+                .orElseGet(() -> insertOrReplay(task, priority, tags, idempotencyKey,
+                        requestHash));
     }
 
-    private RunSubmission insertOrReplay(final String task, final String idempotencyKey,
-            final String requestHash) {
+    private RunSubmission insertOrReplay(final String task, final RunPriority priority,
+            final List<String> tags, final String idempotencyKey, final String requestHash) {
         admitOrReject();
 
-        return runRepository.insertIfAbsent(task, idempotencyKey, requestHash)
+        return runRepository.insertIfAbsent(task, priority, tags, idempotencyKey, requestHash)
                 .map((run) -> new RunSubmission(run, true))
                 .orElseGet(() -> replay(findAfterLostRace(idempotencyKey), requestHash));
     }
@@ -109,7 +115,7 @@ public class RunService {
     }
 
     // The stored row, not this request, decides whether the replay is safe or the key was reused
-    // for a different task.
+    // for a different request.
     private RunSubmission replay(final ExistingRun existing, final String requestHash) {
         if (!existing.requestHash().equals(requestHash)) {
             throw new IdempotencyKeyConflictException();
@@ -131,8 +137,9 @@ public class RunService {
     }
 
     // One row beyond the limit tells whether another page exists without a second count query.
-    public RunPage listRuns(final RunStatus status, final int limit, final RunCursor cursor) {
-        var rows = runRepository.findPage(status, cursor, limit + 1);
+    public RunPage listRuns(final RunStatus status, final String tag, final String search,
+            final int limit, final RunCursor cursor) {
+        var rows = runRepository.findPage(status, tag, search, cursor, limit + 1);
         if (rows.size() <= limit) {
             return new RunPage(rows, null);
         }

@@ -291,7 +291,7 @@ class EvaluationGateIT {
         var created = restTestClient.post()
                 .uri("/api/v1/runs")
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
-                .body(new RunRequest("do the thing"))
+                .body(new RunRequest("do the thing", null, null))
                 .exchange()
                 .expectStatus().isCreated()
                 .expectBody(RunResponse.class)

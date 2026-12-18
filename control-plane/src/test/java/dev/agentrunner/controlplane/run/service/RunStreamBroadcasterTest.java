@@ -29,6 +29,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import dev.agentrunner.controlplane.run.config.StreamProperties;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.repository.RunEventRepository;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
@@ -222,7 +223,7 @@ class RunStreamBroadcasterTest {
         var now = Instant.now();
 
         return new Run(UUID.randomUUID(), "task", RunStatus.QUEUED, null, 0, null, null, null,
-                null, now, now);
+                null, now, now, RunPriority.NORMAL, List.of());
     }
 
     // Blocks every send until the latch opens; a null latch never blocks.
