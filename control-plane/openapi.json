@@ -244,6 +244,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "type": "string"
+          },
           "result": {
             "type": "string"
           },
@@ -264,6 +272,12 @@
               "awaiting_approval"
             ],
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "task": {
             "type": "string"
@@ -442,6 +456,23 @@
       },
       "RunRequest": {
         "properties": {
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 0,
+            "type": "array"
+          },
           "task": {
             "maxLength": 3000,
             "minLength": 0,
@@ -479,6 +510,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "type": "string"
+          },
           "stage": {
             "enum": [
               "plan",
@@ -496,6 +535,12 @@
               "awaiting_approval"
             ],
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "task": {
             "type": "string"
@@ -627,6 +672,25 @@
           },
           {
             "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -744,7 +808,7 @@
                 }
               }
             },
-            "description": "The Idempotency-Key was already used for this task; the existing run"
+            "description": "The Idempotency-Key was already used for this request; the existing run"
           },
           "201": {
             "content": {

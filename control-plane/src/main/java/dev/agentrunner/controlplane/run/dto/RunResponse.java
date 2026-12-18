@@ -1,9 +1,11 @@
 package dev.agentrunner.controlplane.run.dto;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 
@@ -17,7 +19,9 @@ public record RunResponse(UUID id,
         Instant leaseExpiresAt,
         Instant finishedAt,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        RunPriority priority,
+        List<String> tags) {
     public static RunResponse from(final Run run) {
         return new RunResponse(
                 run.id(),
@@ -30,6 +34,8 @@ public record RunResponse(UUID id,
                 run.leaseExpiresAt(),
                 run.finishedAt(),
                 run.createdAt(),
-                run.updatedAt());
+                run.updatedAt(),
+                run.priority(),
+                run.tags());
     }
 }

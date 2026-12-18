@@ -2,6 +2,10 @@ package dev.agentrunner.controlplane.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -13,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
@@ -27,6 +32,7 @@ import dev.agentrunner.controlplane.run.dto.RunEventRequest;
 import dev.agentrunner.controlplane.run.dto.RunRequest;
 import dev.agentrunner.controlplane.run.dto.RunResponse;
 import dev.agentrunner.controlplane.run.entity.CompletionStatus;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.repository.RunRepository;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
@@ -241,13 +247,13 @@ class RunApiIT {
     @Test
     void submittingWhenTheQueueIsAtMaxDepthReturnsServiceUnavailableWithRetryAfter() {
         for (var i = 0; i < queueProperties.maxDepth(); i++) {
-            runRepository.createRun("queued-" + i);
+            runRepository.createRun("queued-" + i, RunPriority.NORMAL, List.of());
         }
 
         restTestClient.post()
                 .uri("/api/v1/runs")
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
-                .body(new RunRequest("one too many"))
+                .body(new RunRequest("one too many", null, null))
                 .exchange()
                 .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
                 .expectHeader().valueEquals("Retry-After", "5");
@@ -295,18 +301,156 @@ class RunApiIT {
     private void fillQueueToMaxDepth() {
         var queued = countRuns();
         for (var i = queued; i < queueProperties.maxDepth(); i++) {
-            runRepository.createRun("queued-" + i);
+            runRepository.createRun("queued-" + i, RunPriority.NORMAL, List.of());
         }
     }
 
     @Test
     void claimingARunMakesRoomForAnotherSubmission() {
         for (var i = 0; i < queueProperties.maxDepth(); i++) {
-            runRepository.createRun("queued-" + i);
+            runRepository.createRun("queued-" + i, RunPriority.NORMAL, List.of());
         }
         claimTheOnlyQueuedRun();
 
         createRun("fits now");
+    }
+
+    @Test
+    void runRoundTripsTagsAndPriority() {
+        postRunJson("{\"task\":\"t\",\"priority\":\"high\",\"tags\":[\"b\",\"a\"]}", null)
+                .expectStatus().isCreated()
+                .expectBody()
+                .jsonPath("$.priority").isEqualTo("high")
+                .jsonPath("$.tags[0]").isEqualTo("b")
+                .jsonPath("$.tags[1]").isEqualTo("a")
+                .jsonPath("$.tags.length()").isEqualTo(2);
+        var runId = jdbcClient.sql("SELECT id FROM runs").query(UUID.class).single();
+
+        restTestClient.get()
+                .uri("/api/v1/runs/{runId}", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.priority").isEqualTo("high")
+                .jsonPath("$.tags.length()").isEqualTo(2)
+                .jsonPath("$.tags[0]").isEqualTo("b")
+                .jsonPath("$.tags[1]").isEqualTo("a");
+        restTestClient.get()
+                .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.items[0].priority").isEqualTo("high")
+                .jsonPath("$.items[0].tags.length()").isEqualTo(2)
+                .jsonPath("$.items[0].tags[0]").isEqualTo("b")
+                .jsonPath("$.items[0].tags[1]").isEqualTo("a");
+        restTestClient.post()
+                .uri("/api/v1/workers/{workerId}/claims", WORKER_ID)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_ID))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.priority").isEqualTo("high")
+                .jsonPath("$.tags.length()").isEqualTo(2)
+                .jsonPath("$.tags[0]").isEqualTo("b")
+                .jsonPath("$.tags[1]").isEqualTo("a");
+    }
+
+    @Test
+    void omittedPriorityAndTagsDefault() {
+        postRunJson("{\"task\":\"t\"}", null)
+                .expectStatus().isCreated()
+                .expectBody()
+                .jsonPath("$.priority").isEqualTo("normal")
+                .jsonPath("$.tags.length()").isEqualTo(0);
+    }
+
+    @Test
+    void replayWithSameTagsAndPriorityReturnsExisting() {
+        var body = "{\"task\":\"t\",\"priority\":\"high\",\"tags\":[\"b\",\"a\"]}";
+        var first = postRunJson(body, "replay-key")
+                .expectStatus().isCreated()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        var second = postRunJson(body, "replay-key")
+                .expectStatus().isOk()
+                .expectBody(RunResponse.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(second.priority()).isEqualTo(RunPriority.HIGH);
+        assertThat(second.tags()).containsExactly("b", "a");
+        assertThat(countRunsWithIdempotencyKey("replay-key")).isEqualTo(1L);
+    }
+
+    @Test
+    void sameKeyDifferentPriorityIsRejected() {
+        postRunJson("{\"task\":\"t\"}", "priority-key").expectStatus().isCreated();
+
+        postRunJson("{\"task\":\"t\",\"priority\":\"high\"}", "priority-key")
+                .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
+                .expectBody()
+                .jsonPath("$.type").isEqualTo("urn:agent-runner:problem:idempotency-key-reused");
+    }
+
+    @Test
+    void sameKeyDifferentPriorityWithTagsIsRejected() {
+        postRunJson("{\"task\":\"t\",\"priority\":\"high\",\"tags\":[\"x\"]}",
+                "priority-tags-key").expectStatus().isCreated();
+
+        postRunJson("{\"task\":\"t\",\"priority\":\"low\",\"tags\":[\"x\"]}",
+                "priority-tags-key")
+                .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
+                .expectBody()
+                .jsonPath("$.type").isEqualTo("urn:agent-runner:problem:idempotency-key-reused");
+    }
+
+    @Test
+    void sameKeyDifferentTagsIsRejected() {
+        postRunJson("{\"task\":\"t\",\"tags\":[\"a\",\"b\"]}", "tags-key")
+                .expectStatus().isCreated();
+
+        postRunJson("{\"task\":\"t\",\"tags\":[\"a\",\"c\"]}", "tags-key")
+                .expectStatus().isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
+                .expectBody()
+                .jsonPath("$.type").isEqualTo("urn:agent-runner:problem:idempotency-key-reused");
+    }
+
+    @Test
+    void legacyHashStillReplaysForNormalUntaggedRequest() throws NoSuchAlgorithmException {
+        var legacyHash = HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256")
+                        .digest("t".getBytes(StandardCharsets.UTF_8)));
+        var legacyId = jdbcClient.sql("""
+                INSERT INTO runs (task, idempotency_key, request_hash)
+                VALUES ('t', 'legacy-1', :requestHash)
+                RETURNING id
+                """)
+                .param("requestHash", legacyHash)
+                .query(UUID.class)
+                .single();
+
+        postRunJson("{\"task\":\"t\"}", "legacy-1")
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.id").isEqualTo(legacyId.toString());
+    }
+
+    private ResponseSpec postRunJson(final String body, final String idempotencyKey) {
+        var request = restTestClient.post()
+                .uri("/api/v1/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
+                .contentType(MediaType.APPLICATION_JSON);
+        if (idempotencyKey != null) {
+            request = request.header("Idempotency-Key", idempotencyKey);
+        }
+
+        return request.body(body).exchange();
     }
 
     private long countRuns() {
@@ -320,7 +464,7 @@ class RunApiIT {
                 .uri("/api/v1/runs")
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .header("Idempotency-Key", idempotencyKey)
-                .body(new RunRequest(task))
+                .body(new RunRequest(task, null, null))
                 .exchange();
     }
 
@@ -335,7 +479,7 @@ class RunApiIT {
         return restTestClient.post()
                 .uri("/api/v1/runs")
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
-                .body(new RunRequest(task))
+                .body(new RunRequest(task, null, null))
                 .exchange()
                 .expectStatus().isCreated()
                 .expectBody(RunResponse.class)

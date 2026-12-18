@@ -2,6 +2,7 @@ package dev.agentrunner.controlplane.run.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,8 +11,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpStatus;
@@ -22,6 +28,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunPage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
@@ -60,7 +67,8 @@ class RunControllerTest {
     @Test
     void newIdempotencyKeyReturnsCreated() {
         var run = aRun();
-        when(runService.createRun(TASK, "retry-key-1")).thenReturn(new RunSubmission(run, true));
+        when(runService.createRun(TASK, RunPriority.NORMAL, List.of(), "retry-key-1"))
+                .thenReturn(new RunSubmission(run, true));
 
         assertThat(mvc.post()
                 .uri("/api/v1/runs")
@@ -73,7 +81,8 @@ class RunControllerTest {
     @Test
     void replayedIdempotencyKeyReturnsOk() {
         var run = aRun();
-        when(runService.createRun(TASK, "retry-key-1")).thenReturn(new RunSubmission(run, false));
+        when(runService.createRun(TASK, RunPriority.NORMAL, List.of(), "retry-key-1"))
+                .thenReturn(new RunSubmission(run, false));
 
         assertThat(mvc.post()
                 .uri("/api/v1/runs")
@@ -85,7 +94,7 @@ class RunControllerTest {
 
     @Test
     void sameKeyWithADifferentTaskReturnsUnprocessableEntity() {
-        when(runService.createRun(TASK, "retry-key-1"))
+        when(runService.createRun(TASK, RunPriority.NORMAL, List.of(), "retry-key-1"))
                 .thenThrow(new IdempotencyKeyConflictException());
 
         assertThat(mvc.post()
@@ -99,7 +108,7 @@ class RunControllerTest {
 
     @Test
     void submittingToAFullQueueReturnsServiceUnavailableWithRetryAfter() {
-        when(runService.createRun(TASK, null))
+        when(runService.createRun(TASK, RunPriority.NORMAL, List.of(), null))
                 .thenThrow(new QueueFullException(1000, Duration.ofSeconds(5)));
 
         assertThat(mvc.post()
@@ -109,6 +118,104 @@ class RunControllerTest {
                 .hasStatus(HttpStatus.SERVICE_UNAVAILABLE)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .hasHeader("Retry-After", "5");
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidTags")
+    void invalidTagReturnsBadRequest(final String tag) {
+        assertInvalidRunField("{\"task\":\"t\",\"tags\":[\"%s\"]}".formatted(tag), "tags[0]");
+    }
+
+    // Each is already JSON-escaped.
+    private static Stream<String> invalidTags() {
+        return Stream.of("a/", "a:", "a`", "a{", "a,", "a.", "aB", "-a", "", "a".repeat(33),
+                "a\\n", "é");
+    }
+
+    @Test
+    void elevenTagsReturnBadRequest() {
+        var tags = IntStream.rangeClosed(0, 10)
+                .mapToObj((i) -> "\"t" + i + "\"")
+                .collect(Collectors.joining(","));
+
+        assertInvalidRunField("{\"task\":\"t\",\"tags\":[%s]}".formatted(tags), "tags");
+    }
+
+    @Test
+    void duplicateTagsReturnBadRequest() {
+        assertInvalidRunField("{\"task\":\"t\",\"tags\":[\"a\",\"a\"]}", "tags");
+    }
+
+    @Test
+    void nullTagReturnsBadRequest() {
+        assertInvalidRunField("{\"task\":\"t\",\"tags\":[\"a\",null]}", "tags[1]");
+    }
+
+    @Test
+    void numericPriorityReturnsBadRequest() {
+        assertUnreadableRun("{\"task\":\"t\",\"priority\":2}");
+    }
+
+    @Test
+    void quotedIndexPriorityReturnsBadRequest() {
+        assertUnreadableRun("{\"task\":\"t\",\"priority\":\"2\"}");
+    }
+
+    @Test
+    void constantNamePriorityReturnsBadRequest() {
+        assertUnreadableRun("{\"task\":\"t\",\"priority\":\"HIGH\"}");
+    }
+
+    @Test
+    void malformedTagFilterReturnsBadRequest() {
+        assertInvalidListParameter("/api/v1/runs?tag=Bad", "tag");
+    }
+
+    @Test
+    void emptyTagFilterReturnsBadRequest() {
+        assertInvalidListParameter("/api/v1/runs?tag=", "tag");
+    }
+
+    @Test
+    void searchLongerThan100ReturnsBadRequest() {
+        assertInvalidListParameter("/api/v1/runs?q=" + "a".repeat(101), "q");
+    }
+
+    @Test
+    void emptySearchReturnsBadRequest() {
+        assertInvalidListParameter("/api/v1/runs?q=", "q");
+    }
+
+    @Test
+    void searchWithNulReturnsBadRequest() {
+        var result = mvc.get().uri("/api/v1/runs").param("q", "a\u0000b").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("q");
+        verify(runService, never()).listRuns(any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void listPassesTheTagAndTheSearchToTheService() {
+        when(runService.listRuns(null, "blue", "pars", 20, null))
+                .thenReturn(new RunPage(List.of(), null));
+
+        assertThat(mvc.get().uri("/api/v1/runs?tag=blue&q=pars")).hasStatus(HttpStatus.OK);
+    }
+
+    @Test
+    void createRunPassesThePriorityAndTagsInRequestOrderToTheService() {
+        when(runService.createRun(TASK, RunPriority.HIGH, List.of("b", "a"), null))
+                .thenReturn(new RunSubmission(aRun(), true));
+
+        assertThat(mvc.post()
+                .uri("/api/v1/runs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"task\":\"%s\",\"priority\":\"high\",\"tags\":[\"b\",\"a\"]}"
+                        .formatted(TASK)))
+                .hasStatus(HttpStatus.CREATED);
     }
 
     @Test
@@ -125,7 +232,7 @@ class RunControllerTest {
 
     @Test
     void aReusedIdempotencyKeyCarriesTheIdempotencyKeyReusedType() {
-        when(runService.createRun(TASK, "retry-key-1"))
+        when(runService.createRun(TASK, RunPriority.NORMAL, List.of(), "retry-key-1"))
                 .thenThrow(new IdempotencyKeyConflictException());
 
         assertThat(mvc.post()
@@ -140,7 +247,7 @@ class RunControllerTest {
 
     @Test
     void aFullQueueCarriesTheQueueFullType() {
-        when(runService.createRun(TASK, null))
+        when(runService.createRun(TASK, RunPriority.NORMAL, List.of(), null))
                 .thenThrow(new QueueFullException(1000, Duration.ofSeconds(5)));
 
         assertThat(mvc.post()
@@ -168,7 +275,8 @@ class RunControllerTest {
     void listWithoutParametersUsesTheDefaultLimitAndReturnsItemsWithTheNextCursor() {
         var run = aRun();
         var next = new RunCursor(run.createdAt(), run.id());
-        when(runService.listRuns(null, 20, null)).thenReturn(new RunPage(List.of(run), next));
+        when(runService.listRuns(null, null, null, 20, null))
+                .thenReturn(new RunPage(List.of(run), next));
 
         var result = mvc.get().uri("/api/v1/runs");
 
@@ -182,7 +290,8 @@ class RunControllerTest {
 
     @Test
     void listOnTheLastPageReturnsANullNextCursor() {
-        when(runService.listRuns(null, 20, null)).thenReturn(new RunPage(List.of(aRun()), null));
+        when(runService.listRuns(null, null, null, 20, null))
+                .thenReturn(new RunPage(List.of(aRun()), null));
 
         assertThat(mvc.get().uri("/api/v1/runs"))
                 .bodyJson()
@@ -194,7 +303,7 @@ class RunControllerTest {
     void listPassesTheLowercaseStatusTheLimitAndTheDecodedCursorToTheService() {
         var cursor = new RunCursor(Instant.parse("2026-01-02T03:04:05.123456Z"),
                 UUID.randomUUID());
-        when(runService.listRuns(RunStatus.RUNNING, 5, cursor))
+        when(runService.listRuns(RunStatus.RUNNING, null, null, 5, cursor))
                 .thenReturn(new RunPage(List.of(), null));
 
         assertThat(mvc.get()
@@ -234,7 +343,7 @@ class RunControllerTest {
 
     @Test
     void listAcceptsTheAwaitingApprovalStatus() {
-        when(runService.listRuns(RunStatus.AWAITING_APPROVAL, 20, null))
+        when(runService.listRuns(RunStatus.AWAITING_APPROVAL, null, null, 20, null))
                 .thenReturn(new RunPage(List.of(), null));
 
         assertThat(mvc.get().uri("/api/v1/runs?status=awaiting_approval&limit=20"))
@@ -365,6 +474,43 @@ class RunControllerTest {
                 .isEqualTo("urn:agent-runner:problem:validation-failed");
     }
 
+    private void assertInvalidRunField(final String body, final String field) {
+        assertThat(postRun(body))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo(field);
+        verify(runService, never()).createRun(any(), any(), any(), any());
+    }
+
+    private void assertUnreadableRun(final String body) {
+        var result = postRun(body);
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+        assertThat(result).bodyJson().doesNotHavePath("$.errors");
+        verify(runService, never()).createRun(any(), any(), any(), any());
+    }
+
+    private void assertInvalidListParameter(final String uri, final String field) {
+        assertThat(mvc.get().uri(uri))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo(field);
+        verify(runService, never()).listRuns(any(), any(), any(), anyInt(), any());
+    }
+
+    private MvcTestResult postRun(final String body) {
+        return mvc.post()
+                .uri("/api/v1/runs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .exchange();
+    }
+
     private void assertInvalidDecisionField(final String body, final String field) {
         assertThat(postDecision(UUID.randomUUID(), body))
                 .hasStatus(HttpStatus.BAD_REQUEST)
@@ -397,13 +543,14 @@ class RunControllerTest {
     private Run aRunWithStatus(final UUID runId, final RunStatus status) {
         var now = Instant.now();
 
-        return new Run(runId, TASK, status, null, 1, "worker-1", now, null, now, now, now);
+        return new Run(runId, TASK, status, null, 1, "worker-1", now, null, now, now, now,
+                RunPriority.NORMAL, List.of());
     }
 
     private Run aRun() {
         var now = Instant.now();
 
-        return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now,
-                now);
+        return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
+                now, now, RunPriority.NORMAL, List.of());
     }
 }

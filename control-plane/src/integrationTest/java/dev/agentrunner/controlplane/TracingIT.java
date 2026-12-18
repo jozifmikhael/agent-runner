@@ -126,7 +126,7 @@ class TracingIT {
                 .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new RunRequest(SECRET_TASK))
+                .body(new RunRequest(SECRET_TASK, null, null))
                 .exchange().expectStatus().isCreated();
 
         awaitServerSpan();

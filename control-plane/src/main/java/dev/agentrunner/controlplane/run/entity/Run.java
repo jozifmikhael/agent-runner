@@ -1,6 +1,7 @@
 package dev.agentrunner.controlplane.run.entity;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record Run(UUID id,
@@ -13,5 +14,12 @@ public record Run(UUID id,
     Instant leaseExpiresAt,
     Instant finishedAt,
     Instant createdAt,
-    Instant updatedAt
-){}
+    Instant updatedAt,
+    RunPriority priority,
+    List<String> tags
+){
+    // The row mapper hands over a mutable list.
+    public Run {
+        tags = List.copyOf(tags);
+    }
+}

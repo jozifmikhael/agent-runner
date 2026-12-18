@@ -25,6 +25,7 @@ import dev.agentrunner.controlplane.run.entity.LeaseSweepResult;
 import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunDecision;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 
@@ -32,7 +33,8 @@ import dev.agentrunner.controlplane.run.entity.RunStatus;
 public class RunRepository {
 
     private static final String RUN_COLUMNS = "id, task, status, stage, attempt, worker_id, "
-            + "claimed_at, lease_expires_at, finished_at, created_at, updated_at";
+            + "claimed_at, lease_expires_at, finished_at, created_at, updated_at, priority, "
+            + "array_to_string(tags, ',') AS tags";
 
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {
     };
@@ -45,15 +47,18 @@ public class RunRepository {
         this.jsonMapper = jsonMapper;
     }
 
-    public Run createRun(final String task) {
+    public Run createRun(final String task, final RunPriority priority,
+            final List<String> tags) {
         var sql = """
-                INSERT INTO runs (task)
-                VALUES (:task)
+                INSERT INTO runs (task, priority, tags)
+                VALUES (:task, CAST(:priority AS run_priority), CAST(:tags AS text[]))
                 RETURNING %s
                 """.formatted(RUN_COLUMNS);
 
         return client.sql(sql)
                 .param("task", task)
+                .param("priority", priority.name())
+                .param("tags", tagsArray(tags))
                 .query(Run.class)
                 .single();
     }
@@ -72,12 +77,19 @@ public class RunRepository {
     }
 
     // Keyset, never OFFSET: the row comparison walks idx_runs_created_at_id from the cursor, so a
-    // deep page costs the same as the first and rows inserted meanwhile cannot shift it. Both
-    // optional predicates are fixed fragments; every value is still a bound parameter.
-    public List<Run> findPage(final RunStatus status, final RunCursor cursor, final int limit) {
+    // deep page costs the same as the first and rows inserted meanwhile cannot shift it. Every
+    // optional predicate is a fixed fragment; every value is still a bound parameter.
+    public List<Run> findPage(final RunStatus status, final String tag, final String search,
+            final RunCursor cursor, final int limit) {
         var predicates = new ArrayList<String>();
         if (status != null) {
             predicates.add("status = :status::run_status");
+        }
+        if (tag != null) {
+            predicates.add("tags @> ARRAY[CAST(:tag AS text)]");
+        }
+        if (search != null) {
+            predicates.add("task ILIKE :search");
         }
         if (cursor != null) {
             predicates.add("(created_at, id) < (:cursorCreatedAt, :cursorId)");
@@ -95,6 +107,12 @@ public class RunRepository {
         if (status != null) {
             statement = statement.param("status", status.name());
         }
+        if (tag != null) {
+            statement = statement.param("tag", tag);
+        }
+        if (search != null) {
+            statement = statement.param("search", likeSubstring(search));
+        }
         if (cursor != null) {
             statement = statement
                     .param("cursorCreatedAt", OffsetDateTime.ofInstant(cursor.createdAt(), UTC))
@@ -106,17 +124,20 @@ public class RunRepository {
 
     // Concurrent requests with the same key must yield one row; ON CONFLICT DO NOTHING lets
     // Postgres's unique index decide the race instead of a read-then-insert check racing itself.
-    public Optional<Run> insertIfAbsent(final String task, final String idempotencyKey,
-            final String requestHash) {
+    public Optional<Run> insertIfAbsent(final String task, final RunPriority priority,
+            final List<String> tags, final String idempotencyKey, final String requestHash) {
         var sql = """
-                INSERT INTO runs (task, idempotency_key, request_hash)
-                VALUES (:task, :idempotencyKey, :requestHash)
+                INSERT INTO runs (task, priority, tags, idempotency_key, request_hash)
+                VALUES (:task, CAST(:priority AS run_priority), CAST(:tags AS text[]),
+                    :idempotencyKey, :requestHash)
                 ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                 RETURNING %s
                 """.formatted(RUN_COLUMNS);
 
         return client.sql(sql)
                 .param("task", task)
+                .param("priority", priority.name())
+                .param("tags", tagsArray(tags))
                 .param("idempotencyKey", idempotencyKey)
                 .param("requestHash", requestHash)
                 .query(Run.class)
@@ -153,7 +174,7 @@ public class RunRepository {
                     SELECT id
                     FROM runs
                     WHERE status = 'QUEUED'
-                    ORDER BY created_at
+                    ORDER BY priority DESC, created_at
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
                 )
@@ -167,7 +188,7 @@ public class RunRepository {
                 .optional();
     }
 
-    // An approximate count is enough for backpressure; the partial index on QUEUED rows serves it.
+    // An approximate count is enough for backpressure; idx_runs_status_created_at_id serves it.
     public long countQueued() {
         var sql = """
                 SELECT count(*)
@@ -447,6 +468,21 @@ public class RunRepository {
                 .list();
     }
 
+    // Never bind the List itself: JdbcClient expands an Iterable into "?, ?", which breaks CAST.
+    private static String[] tagsArray(final List<String> tags) {
+        return tags.toArray(String[]::new);
+    }
+
+    // The backslash is escaped first, so the escapes added for % and _ are not escaped again.
+    // Postgres's default LIKE escape is already the backslash, so the predicate needs no ESCAPE.
+    static String likeSubstring(final String search) {
+        var escaped = search.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+
+        return "%" + escaped + "%";
+    }
+
     private record EvaluationRow(boolean evaluationPassed, BigDecimal evaluationScore,
             String evaluationReasons) {
     }
@@ -454,12 +490,13 @@ public class RunRepository {
     // Flat shape to map one row of RUN_COLUMNS plus request_hash; Run has no field for the hash.
     private record ExistingRunRow(UUID id, String task, RunStatus status, RunStage stage,
             int attempt, String workerId, Instant claimedAt, Instant leaseExpiresAt,
-            Instant finishedAt, Instant createdAt, Instant updatedAt, String requestHash) {
+            Instant finishedAt, Instant createdAt, Instant updatedAt, RunPriority priority,
+            List<String> tags, String requestHash) {
 
         ExistingRun toExistingRun() {
             return new ExistingRun(
                     new Run(id, task, status, stage, attempt, workerId, claimedAt,
-                            leaseExpiresAt, finishedAt, createdAt, updatedAt),
+                            leaseExpiresAt, finishedAt, createdAt, updatedAt, priority, tags),
                     requestHash);
         }
     }

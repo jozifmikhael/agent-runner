@@ -36,6 +36,7 @@ import dev.agentrunner.controlplane.run.entity.Decision;
 import dev.agentrunner.controlplane.run.entity.Evaluation;
 import dev.agentrunner.controlplane.run.entity.NewStageEvent;
 import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunCursor;
 import dev.agentrunner.controlplane.run.entity.RunStage;
 import dev.agentrunner.controlplane.run.entity.WorkerEventKind;
@@ -307,29 +308,31 @@ class RunServiceTest {
     void createRunAtMaxQueueDepthThrowsQueueFullExceptionAndInsertsNothing() {
         when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH);
 
-        assertThatThrownBy(() -> runService.createRun(TASK, null))
+        assertThatThrownBy(() -> runService.createRun(TASK, RunPriority.NORMAL, List.of(), null))
                 .isInstanceOfSatisfying(QueueFullException.class,
                         (exception) -> assertThat(exception.retryAfter())
                                 .isEqualTo(QUEUE_RETRY_AFTER));
-        verify(runRepository, never()).createRun(anyString());
-        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
+        verify(runRepository, never()).createRun(anyString(), any(), any());
+        verify(runRepository, never()).insertIfAbsent(anyString(), any(), any(), anyString(),
+                anyString());
     }
 
     @Test
     void createRunJustBelowMaxQueueDepthInsertsTheRun() {
         var run = aRun();
         when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH - 1);
-        when(runRepository.createRun(TASK)).thenReturn(run);
+        when(runRepository.createRun(TASK, RunPriority.NORMAL, List.of())).thenReturn(run);
 
-        assertThat(runService.createRun(TASK, null).run()).isEqualTo(run);
+        assertThat(runService.createRun(TASK, RunPriority.NORMAL, List.of(), null).run())
+                .isEqualTo(run);
     }
 
     @Test
     void createRunWithoutAnIdempotencyKeyAlwaysInsertsANewRun() {
         var run = aRun();
-        when(runRepository.createRun(TASK)).thenReturn(run);
+        when(runRepository.createRun(TASK, RunPriority.NORMAL, List.of())).thenReturn(run);
 
-        var submission = runService.createRun(TASK, null);
+        var submission = runService.createRun(TASK, RunPriority.NORMAL, List.of(), null);
 
         assertThat(submission.created()).isTrue();
         assertThat(submission.run()).isEqualTo(run);
@@ -339,10 +342,11 @@ class RunServiceTest {
     void createRunWithAFirstUseOfAnIdempotencyKeyInsertsANewRun() {
         var run = aRun();
         var requestHash = RequestHash.sha256Hex(TASK);
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+        when(runRepository.insertIfAbsent(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY,
+                requestHash))
                 .thenReturn(Optional.of(run));
 
-        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+        var submission = runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY);
 
         assertThat(submission.created()).isTrue();
         assertThat(submission.run()).isEqualTo(run);
@@ -355,11 +359,12 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
 
-        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+        var submission = runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY);
 
         assertThat(submission.created()).isFalse();
         assertThat(submission.run()).isEqualTo(existingRun);
-        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
+        verify(runRepository, never()).insertIfAbsent(anyString(), any(), any(), anyString(),
+                anyString());
     }
 
     @Test
@@ -369,7 +374,7 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(existingRun, requestHash)));
 
-        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+        var submission = runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY);
 
         assertThat(submission.run()).isEqualTo(existingRun);
         verify(runRepository, never()).countQueued();
@@ -381,7 +386,8 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
 
-        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+        assertThatThrownBy(
+                () -> runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY))
                 .isInstanceOf(IdempotencyKeyConflictException.class);
         verify(runRepository, never()).countQueued();
     }
@@ -391,9 +397,11 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
         when(runRepository.countQueued()).thenReturn((long) MAX_QUEUE_DEPTH);
 
-        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+        assertThatThrownBy(
+                () -> runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY))
                 .isInstanceOf(QueueFullException.class);
-        verify(runRepository, never()).insertIfAbsent(anyString(), anyString(), anyString());
+        verify(runRepository, never()).insertIfAbsent(anyString(), any(), any(), anyString(),
+                anyString());
     }
 
     @Test
@@ -403,10 +411,11 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(new ExistingRun(winner, requestHash)));
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+        when(runRepository.insertIfAbsent(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY,
+                requestHash))
                 .thenReturn(Optional.empty());
 
-        var submission = runService.createRun(TASK, IDEMPOTENCY_KEY);
+        var submission = runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY);
 
         assertThat(submission.created()).isFalse();
         assertThat(submission.run()).isEqualTo(winner);
@@ -419,19 +428,21 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(new ExistingRun(aRun(), differentHash)));
-        when(runRepository.insertIfAbsent(TASK, IDEMPOTENCY_KEY, requestHash))
+        when(runRepository.insertIfAbsent(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY,
+                requestHash))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> runService.createRun(TASK, IDEMPOTENCY_KEY))
+        assertThatThrownBy(
+                () -> runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY))
                 .isInstanceOf(IdempotencyKeyConflictException.class);
     }
 
     @Test
     void listRunsWithAnExtraRowReturnsTheFirstLimitRowsAndACursorAtTheLastOfThem() {
         var rows = List.of(aRunWithId(), aRunWithId(), aRunWithId());
-        when(runRepository.findPage(null, null, 3)).thenReturn(rows);
+        when(runRepository.findPage(null, null, null, null, 3)).thenReturn(rows);
 
-        var page = runService.listRuns(null, 2, null);
+        var page = runService.listRuns(null, null, null, 2, null);
 
         assertThat(page.items()).containsExactly(rows.get(0), rows.get(1));
         assertThat(page.next()).isEqualTo(RunCursor.of(rows.get(1)));
@@ -440,9 +451,9 @@ class RunServiceTest {
     @Test
     void listRunsWithNoExtraRowReturnsEveryRowAndNoCursor() {
         var rows = List.of(aRunWithId(), aRunWithId());
-        when(runRepository.findPage(RunStatus.QUEUED, null, 3)).thenReturn(rows);
+        when(runRepository.findPage(RunStatus.QUEUED, null, null, null, 3)).thenReturn(rows);
 
-        var page = runService.listRuns(RunStatus.QUEUED, 2, null);
+        var page = runService.listRuns(RunStatus.QUEUED, null, null, 2, null);
 
         assertThat(page.items()).isEqualTo(rows);
         assertThat(page.next()).isNull();
@@ -450,9 +461,9 @@ class RunServiceTest {
 
     @Test
     void createdSubmissionCountsOnce() {
-        when(runRepository.createRun(TASK)).thenReturn(aRun());
+        when(runRepository.createRun(TASK, RunPriority.NORMAL, List.of())).thenReturn(aRun());
 
-        runService.createRun(TASK, null);
+        runService.createRun(TASK, RunPriority.NORMAL, List.of(), null);
 
         assertThat(count("agent_runner.runs.submitted")).isEqualTo(1.0);
     }
@@ -462,7 +473,7 @@ class RunServiceTest {
         when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional
                 .of(new ExistingRun(aRun(), RequestHash.sha256Hex(TASK))));
 
-        runService.createRun(TASK, IDEMPOTENCY_KEY);
+        runService.createRun(TASK, RunPriority.NORMAL, List.of(), IDEMPOTENCY_KEY);
 
         assertThat(count("agent_runner.runs.submitted")).isZero();
     }
@@ -582,13 +593,14 @@ class RunServiceTest {
     private Run aRun() {
         var now = Instant.now();
 
-        return new Run(RUN_ID, TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now, now);
+        return new Run(RUN_ID, TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now, now,
+                RunPriority.NORMAL, List.of());
     }
 
     private Run aRunWithId() {
         var now = Instant.now();
 
         return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
-                now, now);
+                now, now, RunPriority.NORMAL, List.of());
     }
 }
