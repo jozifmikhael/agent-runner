@@ -369,7 +369,7 @@ Counters start at zero on every start (Prometheus handles the reset) and are per
 | Series | Type | Labels | Meaning |
 |---|---|---|---|
 | `agent_runner_runs_submitted_total` | counter | none | Runs created; an idempotent replay is not counted. |
-| `agent_runner_runs_finished_total` | counter | `status` = `succeeded`/`failed` | Runs that reached a final status: a completion (not one held for approval), a decision, or a lease sweep that failed the run. |
+| `agent_runner_runs_finished_total` | counter | `status` = `succeeded`/`failed`/`cancelled` | Runs that reached a final status: a completion (not one held for approval), a decision, a lease sweep that failed the run, or a cancel. |
 | `agent_runner_claim_wait_seconds_count`, `_sum`, `_max` | timer | `result` = `claimed`/`empty` | Time each claim request took, from entry to return. `_count{result="claimed"}` is the number of claims. |
 | `agent_runner_lease_expirations_total` | counter | `outcome` = `requeued`/`failed` | Runs whose lease the sweep found expired. |
 | `agent_runner_queue_depth` | gauge | none | QUEUED runs at the last refresh. |
@@ -493,6 +493,7 @@ write the key to disk) and never in CI (a CI log is public).
 | `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 | `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
+| `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
 
 `POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
@@ -520,7 +521,7 @@ Keys never expire yet.
 
 `GET /runs?status=<status>&tag=<tag>&q=<text>&limit=<1..100>&cursor=<cursor>` returns
 `{"items": [<run>...], "nextCursor": "..." | null}`, newest first (`created_at`, then `id`, both
-descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`, `awaiting_approval`; `limit`
+descending). `status` is optional and one of `queued`, `running`, `succeeded`, `failed`, `awaiting_approval`, `cancelled`; `limit`
 defaults to `20`. `tag=<tag>` keeps the runs carrying that exact tag, and `q=<1-100 characters>` the
 runs whose `task` contains it (case-insensitive; `%`, `_` and `\` match literally). Both combine
 with `status`. `nextCursor` is `null` on the last page; otherwise pass it back as `cursor`,
@@ -535,7 +536,7 @@ you will not see them until you start again from the first page.
 Each event in a run's `events` carries its own `id` (a number that grows with every event), and
 its `output` and `usage` when a worker reported them. Each event also carries `attempt` and
 `workerId`, the attempt and worker that wrote it (for `lease_expired`, the ones whose lease
-expired); both are `null` on `approved`, `rejected`, and events written before this change. The run itself carries `result` (the final
+expired); both are `null` on `approved`, `rejected`, and events written before this change, and on `cancelled` for a run that was queued. The run itself carries `result` (the final
 answer a worker sent on completion, `null` until then) and `usage`: the sum of `inputTokens`,
 `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` over every event of every
 attempt, or `null` when no event reported usage. `result` and `output` are model text: stored and
@@ -548,7 +549,7 @@ stream (`Accept: text/event-stream`; `curl -N` shows it). It sends:
 
 | Event | Data | When |
 |---|---|---|
-| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, decision, requeue, failure |
+| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, decision, cancel, requeue, failure |
 | `run-event` | The event, with its `runId` and `id` | An event is appended |
 | `: keep-alive` (comment) | none | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
 
@@ -573,6 +574,15 @@ whose message is the reviewer, and show a `decision` (`decision`, `reviewer`, `c
 times out after the control plane committed it, the retry gets `409`: read the run to learn the
 outcome.
 
+#### Cancelling a run
+
+`POST /runs/{runId}/cancel` takes no body and cancels a `queued` or `running` run: it becomes
+`cancelled`, loses its lease, gets a `finishedAt`, and gains a `cancelled` event whose message is
+the authenticated client's name. A cancel is final and made once: a run that is not `queued` or
+`running` gets `409` `run-not-cancellable` (a held run is rejected through its decision instead),
+and an unknown run gets `404`. If a request times out after the control plane committed it, the
+retry gets `409`: read the run. The worker stops at its next heartbeat or write.
+
 `reviewer` is a label the authenticated client supplies; the API key identifies the client, not the person. Enum fields (`decision`, `priority`,
 and the worker's `status` and event `kind`) accept only their documented strings, never numbers.
 
@@ -589,6 +599,7 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
+| `urn:agent-runner:problem:run-not-cancellable` | `409` | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`) |
 | `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:payload-too-large` | `413` | The request body is larger than `agent-runner.limits.max-request-bytes` |

@@ -1,0 +1,1 @@
+ALTER TABLE runs DROP CONSTRAINT terminal_has_finished_at, ADD CONSTRAINT terminal_has_finished_at CHECK (status NOT IN ('SUCCEEDED','FAILED','CANCELLED') OR finished_at IS NOT NULL), ADD CONSTRAINT cancelled_has_no_lease CHECK (status <> 'CANCELLED' OR lease_expires_at IS NULL);

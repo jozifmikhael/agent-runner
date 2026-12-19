@@ -56,6 +56,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{runId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{runId}/decision": {
         parameters: {
             query?: never;
@@ -183,7 +199,7 @@ export interface components {
              * @description Stable identifier of the error; branch on this, never on detail
              * @enum {string}
              */
-            type?: "urn:agent-runner:problem:run-not-found" | "urn:agent-runner:problem:run-not-held" | "urn:agent-runner:problem:run-not-awaiting-approval" | "urn:agent-runner:problem:validation-failed" | "urn:agent-runner:problem:idempotency-key-reused" | "urn:agent-runner:problem:queue-full" | "urn:agent-runner:problem:rate-limited" | "urn:agent-runner:problem:payload-too-large" | "urn:agent-runner:problem:length-required" | "urn:agent-runner:problem:unauthenticated" | "urn:agent-runner:problem:forbidden" | "urn:agent-runner:problem:internal-error";
+            type?: "urn:agent-runner:problem:run-not-found" | "urn:agent-runner:problem:run-not-held" | "urn:agent-runner:problem:run-not-awaiting-approval" | "urn:agent-runner:problem:run-not-cancellable" | "urn:agent-runner:problem:validation-failed" | "urn:agent-runner:problem:idempotency-key-reused" | "urn:agent-runner:problem:queue-full" | "urn:agent-runner:problem:rate-limited" | "urn:agent-runner:problem:payload-too-large" | "urn:agent-runner:problem:length-required" | "urn:agent-runner:problem:unauthenticated" | "urn:agent-runner:problem:forbidden" | "urn:agent-runner:problem:internal-error";
         };
         RunCompletionRequest: {
             /** Format: int32 */
@@ -222,7 +238,7 @@ export interface components {
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             /** @enum {string} */
-            status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
+            status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval" | "cancelled";
             tags?: string[];
             task?: string;
             /** Format: date-time */
@@ -238,7 +254,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** @enum {string} */
-            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held" | "approved" | "rejected";
+            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held" | "approved" | "rejected" | "cancelled";
             message?: string;
             output?: string;
             /** Format: uuid */
@@ -267,7 +283,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** @enum {string} */
-            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held" | "approved" | "rejected";
+            kind?: "stage_started" | "stage_completed" | "completed" | "lease_expired" | "gate_held" | "approved" | "rejected" | "cancelled";
             message?: string;
             /** Format: uuid */
             runId?: string;
@@ -304,7 +320,7 @@ export interface components {
             /** @enum {string} */
             stage?: "plan" | "implement" | "verify";
             /** @enum {string} */
-            status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
+            status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval" | "cancelled";
             tags?: string[];
             task?: string;
             /** Format: date-time */
@@ -355,7 +371,7 @@ export interface operations {
     listRuns: {
         parameters: {
             query?: {
-                status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval";
+                status?: "queued" | "running" | "succeeded" | "failed" | "awaiting_approval" | "cancelled";
                 tag?: string;
                 q?: string;
                 limit?: number;
@@ -635,6 +651,91 @@ export interface operations {
             };
             /** @description run-not-found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description length-required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description payload-too-large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    cancelRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResponse"];
+                };
+            };
+            /** @description validation-failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description run-not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description run-not-cancellable */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

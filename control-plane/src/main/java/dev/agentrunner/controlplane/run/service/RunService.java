@@ -27,6 +27,7 @@ import dev.agentrunner.controlplane.run.entity.RunWithEvents;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
+import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.metrics.RunMetrics;
@@ -249,6 +250,23 @@ public class RunService {
         metrics.runFinished(decision.resultingStatus());
 
         return decided;
+    }
+
+    // Single statement, so no @Transactional: the status check, the write and the event are one
+    // statement, and under READ COMMITTED a racing claim or second cancel re-checks the row.
+    public Run cancel(final UUID runId, final String clientName) {
+        var cancelled = runRepository.cancel(runId, clientName)
+                .orElseThrow(() -> notCancellableOrNotFound(runId));
+        metrics.runFinished(RunStatus.CANCELLED);
+
+        return cancelled;
+    }
+
+    // Only called after a zero-row update, so this read never decides the write.
+    private RuntimeException notCancellableOrNotFound(final UUID runId) {
+        return runRepository.existsById(runId)
+                ? new RunNotCancellableException(runId)
+                : new RunNotFoundException(runId);
     }
 
     // Only called after a zero-row update, so this read never decides the write.

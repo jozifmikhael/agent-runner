@@ -130,6 +130,7 @@
               "urn:agent-runner:problem:run-not-found",
               "urn:agent-runner:problem:run-not-held",
               "urn:agent-runner:problem:run-not-awaiting-approval",
+              "urn:agent-runner:problem:run-not-cancellable",
               "urn:agent-runner:problem:validation-failed",
               "urn:agent-runner:problem:idempotency-key-reused",
               "urn:agent-runner:problem:queue-full",
@@ -269,7 +270,8 @@
               "running",
               "succeeded",
               "failed",
-              "awaiting_approval"
+              "awaiting_approval",
+              "cancelled"
             ],
             "type": "string"
           },
@@ -317,7 +319,8 @@
               "lease_expired",
               "gate_held",
               "approved",
-              "rejected"
+              "rejected",
+              "cancelled"
             ],
             "type": "string"
           },
@@ -412,7 +415,8 @@
               "lease_expired",
               "gate_held",
               "approved",
-              "rejected"
+              "rejected",
+              "cancelled"
             ],
             "type": "string"
           },
@@ -532,7 +536,8 @@
               "running",
               "succeeded",
               "failed",
-              "awaiting_approval"
+              "awaiting_approval",
+              "cancelled"
             ],
             "type": "string"
           },
@@ -665,7 +670,8 @@
                 "running",
                 "succeeded",
                 "failed",
-                "awaiting_approval"
+                "awaiting_approval",
+                "cancelled"
               ],
               "type": "string"
             }
@@ -1032,6 +1038,107 @@
               }
             },
             "description": "run-not-found"
+          },
+          "411": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "length-required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "payload-too-large"
+          }
+        },
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/api/v1/runs/{runId}/cancel": {
+      "post": {
+        "operationId": "cancelRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResponse"
+                }
+              }
+            },
+            "description": "The run, cancelled"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "validation-failed"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "run-not-found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "run-not-cancellable"
           },
           "411": {
             "content": {

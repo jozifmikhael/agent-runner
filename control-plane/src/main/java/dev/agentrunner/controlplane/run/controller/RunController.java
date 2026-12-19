@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import dev.agentrunner.controlplane.auth.ClientPrincipal;
 import dev.agentrunner.controlplane.run.dto.RunDecisionRequest;
 import dev.agentrunner.controlplane.run.dto.RunDetailResponse;
 import dev.agentrunner.controlplane.run.dto.RunPageResponse;
@@ -113,6 +115,19 @@ public class RunController {
             @RequestBody @Valid RunDecisionRequest request) {
         var run = runService.decide(runId, request.decision(), request.reviewer(),
                 request.comment());
+
+        return ResponseEntity.ok(RunResponse.from(run));
+    }
+
+    @PostMapping("/{runId}/cancel")
+    @ApiResponse(responseCode = "200", description = "The run, cancelled",
+            content = @Content(schema = @Schema(implementation = RunResponse.class)))
+    @ProblemResponses.BadRequest
+    @ProblemResponses.NotFound
+    @ProblemResponses.NotCancellable
+    public ResponseEntity<RunResponse> cancelRun(@PathVariable UUID runId,
+            @AuthenticationPrincipal ClientPrincipal principal) {
+        var run = runService.cancel(runId, principal.name());
 
         return ResponseEntity.ok(RunResponse.from(run));
     }
