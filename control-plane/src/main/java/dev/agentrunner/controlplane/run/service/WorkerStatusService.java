@@ -70,7 +70,7 @@ public class WorkerStatusService {
             return WorkerState.OFFLINE;
         }
 
-        return row.currentRunId() == null ? WorkerState.IDLE : WorkerState.BUSY;
+        return WorkerState.IDLE;
     }
 
     private static WorkerStatus neverSeen(final String workerId) {
