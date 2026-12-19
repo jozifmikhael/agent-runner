@@ -28,6 +28,7 @@ import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.service.RunSubmission;
+import dev.agentrunner.controlplane.run.service.WorkerStatusService;
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
 import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimiter;
 import dev.agentrunner.controlplane.support.TestApiKeys;
@@ -51,6 +52,9 @@ class CorsConfigTest {
 
     @MockitoBean
     private RunService runService;
+
+    @MockitoBean
+    private WorkerStatusService workerStatusService;
 
     @Test
     void preflightFromAnAllowedOriginSucceeds() {

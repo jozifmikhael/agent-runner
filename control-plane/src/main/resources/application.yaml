@@ -91,6 +91,15 @@ agent-runner:
   claim:
     retry-after: 2s
     listener-health-interval: 30s
+  workers:
+    # A worker silent for longer is offline. Must exceed the longest silence of a healthy worker:
+    # the worker's model-error backoff (60s, MODEL_ERROR_BACKOFF_SECONDS in worker/worker.py),
+    # longer than a long poll (30s, WorkerController.MAX_WAIT_SECONDS), a short-poll Retry-After
+    # (at most 30s, MAX_RETRY_AFTER_SECONDS in worker/control_plane.py) and the heartbeat
+    # interval (10s, HEARTBEAT_INTERVAL_SECONDS in worker/worker.py).
+    offline-after: 75s
+    # The span the workers list counts completions and lost leases over.
+    stats-window: 24h
   gate:
     min-score: 0.8
   queue:

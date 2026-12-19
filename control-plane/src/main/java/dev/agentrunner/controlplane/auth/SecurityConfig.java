@@ -17,8 +17,10 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
+import dev.agentrunner.controlplane.run.service.WorkerStatusService;
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
 import dev.agentrunner.controlplane.shared.web.model.ProblemType;
+import dev.agentrunner.controlplane.shared.web.presence.WorkerPresenceFilter;
 import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimitFilter;
 import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimiter;
 import jakarta.servlet.DispatcherType;
@@ -43,7 +45,8 @@ public class SecurityConfig {
     @Order(1)
     public SecurityFilterChain apiFilterChain(final HttpSecurity http,
             final ApiKeyRegistry registry, final ProblemDetailsWriter problemWriter,
-            final SubmitRateLimiter submitRateLimiter) throws Exception {
+            final SubmitRateLimiter submitRateLimiter,
+            final WorkerStatusService workerStatusService) throws Exception {
         stateless(http)
                 .securityMatcher(API_PATTERN)
                 // So CorsConfig still answers preflights, which carry no key, before auth.
@@ -52,6 +55,9 @@ public class SecurityConfig {
                         AnonymousAuthenticationFilter.class)
                 // After authorization, so only authorized clients spend tokens.
                 .addFilterAfter(new SubmitRateLimitFilter(submitRateLimiter, problemWriter),
+                        AuthorizationFilter.class)
+                // After authorization too: a refused request is not a sign of life.
+                .addFilterAfter(new WorkerPresenceFilter(workerStatusService, problemWriter),
                         AuthorizationFilter.class)
                 .exceptionHandling((exceptions) -> exceptions
                         .authenticationEntryPoint((request, response, exception) -> {

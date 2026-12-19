@@ -12,14 +12,15 @@ import dev.agentrunner.controlplane.run.config.LeaseProperties;
 import dev.agentrunner.controlplane.run.config.MetricsProperties;
 import dev.agentrunner.controlplane.run.config.QueueProperties;
 import dev.agentrunner.controlplane.run.config.StreamProperties;
+import dev.agentrunner.controlplane.run.config.WorkersProperties;
 import dev.agentrunner.controlplane.shared.web.config.CorsProperties;
 import dev.agentrunner.controlplane.shared.web.limits.RequestLimitProperties;
 import dev.agentrunner.controlplane.shared.web.ratelimit.RateLimitProperties;
 
 @SpringBootApplication
 @EnableConfigurationProperties({ LeaseProperties.class, ClaimProperties.class,
-        QueueProperties.class, GateProperties.class, StreamProperties.class,
-        CorsProperties.class, AuthProperties.class, RateLimitProperties.class,
+        QueueProperties.class, WorkersProperties.class, GateProperties.class,
+        StreamProperties.class, CorsProperties.class, AuthProperties.class, RateLimitProperties.class,
         RequestLimitProperties.class, MetricsProperties.class })
 @EnableScheduling
 public class ControlplaneApplication {

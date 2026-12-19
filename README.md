@@ -492,6 +492,7 @@ write the key to disk) and never in CI (a CI log is public).
 | `POST /runs` | `201` + `Location` | Submit a task |
 | `GET /runs` | `200` | List runs, newest first, one page at a time |
 | `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
+| `GET /runs/workers` | `200` | List workers: busy, idle or offline, with their current run and recent counts |
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 | `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 | `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
