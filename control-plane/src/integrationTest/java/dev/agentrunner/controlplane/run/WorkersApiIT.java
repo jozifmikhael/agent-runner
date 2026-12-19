@@ -149,26 +149,30 @@ class WorkersApiIT {
 
     @Test
     void refusedWorkerRequestRecordsNoPresence() {
-        restTestClient.post()
-                .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", WORKER_1)
-                .exchange()
-                .expectStatus().isUnauthorized();
-        restTestClient.post()
-                .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", WORKER_2)
-                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.workerAuthorization(WORKER_1))
-                .exchange()
-                .expectStatus().isForbidden();
-        restTestClient.post()
-                .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", WORKER_1)
-                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
-                .exchange()
-                .expectStatus().isForbidden();
+        var statuses = List.of(
+                restTestClient.post()
+                        .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", WORKER_1)
+                        .exchange()
+                        .returnResult(String.class).getStatus(),
+                restTestClient.post()
+                        .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", WORKER_2)
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestApiKeys.workerAuthorization(WORKER_1))
+                        .exchange()
+                        .returnResult(String.class).getStatus(),
+                restTestClient.post()
+                        .uri("/api/v1/workers/{workerId}/claims?waitSeconds=0", WORKER_1)
+                        .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
+                        .exchange()
+                        .returnResult(String.class).getStatus());
 
         var rows = jdbcClient.sql("SELECT count(*) FROM worker_presence")
                 .query(Long.class)
                 .single();
 
         assertThat(rows).isZero();
+        assertThat(statuses).containsExactly(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN,
+                HttpStatus.FORBIDDEN);
     }
 
     @Test
