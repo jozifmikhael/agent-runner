@@ -40,6 +40,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List workers with presence
+         * @description A worker is offline when it has not called the control plane for the configured offline-after time. Counts cover the last statsWindowSeconds.
+         */
+        get: operations["listWorkers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{runId}": {
         parameters: {
             query?: never;
@@ -379,6 +399,29 @@ export interface components {
             /** Format: int32 */
             outputTokens?: number;
         };
+        WorkerListResponse: {
+            /** Format: date-time */
+            generatedAt?: string;
+            /** Format: int64 */
+            statsWindowSeconds?: number;
+            workers?: components["schemas"]["WorkerResponse"][];
+        };
+        WorkerResponse: {
+            /** Format: int32 */
+            completedInWindow?: number;
+            configured?: boolean;
+            /** Format: uuid */
+            currentRunId?: string;
+            /** @enum {string} */
+            currentStage?: "plan" | "implement" | "verify";
+            /** Format: date-time */
+            lastSeenAt?: string;
+            /** Format: int32 */
+            leasesLostInWindow?: number;
+            /** @enum {string} */
+            state?: "busy" | "idle" | "offline";
+            workerId?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -582,6 +625,62 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description length-required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description payload-too-large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    listWorkers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every known worker, sorted by id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerListResponse"];
                 };
             };
             /** @description unauthenticated */

@@ -67,6 +67,15 @@ public class ApiKeyRegistry {
         return Optional.ofNullable(match);
     }
 
+    // The ids whose keys are configured, for listing workers that have never called in.
+    public List<String> workerIds() {
+        return entries.stream()
+                .map(Entry::principal)
+                .filter(WorkerPrincipal.class::isInstance)
+                .map((principal) -> ((WorkerPrincipal) principal).workerId())
+                .toList();
+    }
+
     private static void requireNewHash(final String sha256, final String entryPath,
             final Map<String, String> seen) {
         var hashPath = entryPath + ".sha256";

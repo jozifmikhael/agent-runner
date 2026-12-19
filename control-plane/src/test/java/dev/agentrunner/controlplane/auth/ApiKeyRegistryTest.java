@@ -42,6 +42,15 @@ class ApiKeyRegistryTest {
     }
 
     @Test
+    void workerIdsListsConfiguredIdsInOrder() {
+        var registry = registry(List.of(new ClientKey("test-client", CLIENT_HASH)),
+                List.of(new WorkerKey("worker-2", OTHER_HASH),
+                        new WorkerKey("worker-1", WORKER_HASH)));
+
+        assertThat(registry.workerIds()).containsExactly("worker-2", "worker-1");
+    }
+
+    @Test
     void unknownKeyResolvesToNothing() {
         var registry = registry(List.of(new ClientKey("test-client", CLIENT_HASH)),
                 List.of(new WorkerKey("worker-1", WORKER_HASH)));

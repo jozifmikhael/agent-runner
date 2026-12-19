@@ -650,6 +650,68 @@
           }
         },
         "type": "object"
+      },
+      "WorkerListResponse": {
+        "properties": {
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "statsWindowSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerResponse"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "WorkerResponse": {
+        "properties": {
+          "completedInWindow": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "currentRunId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "currentStage": {
+            "enum": [
+              "plan",
+              "implement",
+              "verify"
+            ],
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "leasesLostInWindow": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "busy",
+              "idle",
+              "offline"
+            ],
+            "type": "string"
+          },
+          "workerId": {
+            "type": "string"
+          }
+        },
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -978,6 +1040,68 @@
           }
         },
         "summary": "Stream run changes (Server-Sent Events)",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/api/v1/runs/workers": {
+      "get": {
+        "description": "A worker is offline when it has not called the control plane for the configured offline-after time. Counts cover the last statsWindowSeconds.",
+        "operationId": "listWorkers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerListResponse"
+                }
+              }
+            },
+            "description": "Every known worker, sorted by id"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "411": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "length-required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "payload-too-large"
+          }
+        },
+        "summary": "List workers with presence",
         "tags": [
           "client"
         ]

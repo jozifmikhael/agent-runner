@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 import requests
-from conftest import PASSING_EVALUATION
+from conftest import PASSING_EVALUATION, SUCCEEDED
 from opentelemetry.sdk.trace import TracerProvider
 
 import control_plane
@@ -162,3 +162,32 @@ def test_succeeded_completion_with_an_evaluation_is_accepted(
         timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
     ).json()
     assert detail["status"] == "succeeded"
+
+
+def test_worker_is_listed_busy_while_processing(
+    session: requests.Session,
+    client_session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    claimed_run: dict[str, Any],
+) -> None:
+    try:
+        response = client_session.get(
+            f"{base_url}/api/v1/runs/workers",
+            timeout=control_plane.REQUEST_TIMEOUT_SECONDS,
+        )
+        listed = {entry["workerId"]: entry for entry in response.json()["workers"]}
+    finally:
+        control_plane.complete_run(
+            session,
+            base_url,
+            worker_id,
+            claimed_run["id"],
+            claimed_run["attempt"],
+            SUCCEEDED,
+            evaluation=PASSING_EVALUATION,
+        )
+
+    assert response.status_code == 200
+    assert listed[worker_id]["state"] == "busy"
+    assert listed[worker_id]["currentRunId"] == claimed_run["id"]
