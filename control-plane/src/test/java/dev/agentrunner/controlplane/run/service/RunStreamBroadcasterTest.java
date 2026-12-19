@@ -223,7 +223,7 @@ class RunStreamBroadcasterTest {
         var now = Instant.now();
 
         return new Run(UUID.randomUUID(), "task", RunStatus.QUEUED, null, 0, null, null, null,
-                null, now, now, RunPriority.NORMAL, List.of());
+                null, now, now, RunPriority.NORMAL, List.of(), null);
     }
 
     // Blocks every send until the latch opens; a null latch never blocks.

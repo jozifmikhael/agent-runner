@@ -37,6 +37,7 @@ import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictExceptio
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
+import dev.agentrunner.controlplane.run.exception.RunNotFinishedException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.service.RunSubmission;
@@ -474,6 +475,81 @@ class RunControllerTest {
     }
 
     @Test
+    void retryWithMalformedIdReturnsBadRequest() {
+        assertThat(mvc.post().uri("/api/v1/runs/not-a-uuid/retry").exchange())
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+    }
+
+    @Test
+    void retryWithMalformedIdempotencyKeyReturnsBadRequest() {
+        var sourceId = UUID.randomUUID();
+        when(runService.retry(any(), any())).thenReturn(new RunSubmission(aRun(), true));
+
+        assertThat(mvc.post()
+                .uri("/api/v1/runs/{runId}/retry", sourceId)
+                .header("Idempotency-Key", "has a space"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("Idempotency-Key");
+    }
+
+    @Test
+    void createdRetryReturnsCreatedWithTheNewRunsLocation() {
+        var sourceId = UUID.randomUUID();
+        var retried = aRunRetrying(sourceId);
+        when(runService.retry(sourceId, null)).thenReturn(new RunSubmission(retried, true));
+
+        assertThat(mvc.post().uri("/api/v1/runs/{runId}/retry", sourceId))
+                .hasStatus(HttpStatus.CREATED)
+                .hasHeader("Location", "http://localhost/api/v1/runs/" + retried.id())
+                .bodyJson()
+                .extractingPath("$.retryOf")
+                .isEqualTo(sourceId.toString());
+    }
+
+    @Test
+    void replayedRetryReturnsOk() {
+        var sourceId = UUID.randomUUID();
+        var retried = aRunRetrying(sourceId);
+        when(runService.retry(sourceId, "retry-key-1"))
+                .thenReturn(new RunSubmission(retried, false));
+
+        assertThat(mvc.post()
+                .uri("/api/v1/runs/{runId}/retry", sourceId)
+                .header("Idempotency-Key", "retry-key-1"))
+                .hasStatus(HttpStatus.OK)
+                .hasHeader("Location", "http://localhost/api/v1/runs/" + retried.id());
+    }
+
+    @Test
+    void runNotFinishedReturnsConflictWithItsProblemType() {
+        var sourceId = UUID.randomUUID();
+        when(runService.retry(sourceId, null)).thenThrow(new RunNotFinishedException(sourceId));
+
+        assertThat(mvc.post().uri("/api/v1/runs/{runId}/retry", sourceId))
+                .hasStatus(HttpStatus.CONFLICT)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:run-not-finished");
+    }
+
+    @Test
+    void taskWithNulReturnsBadRequest() {
+        assertThat(mvc.post()
+                .uri("/api/v1/runs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"task\":\"a\\u0000b\"}"))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.errors[0].field")
+                .isEqualTo("task");
+    }
+
+    @Test
     void unknownRunReturnsNotFound() {
         var runId = UUID.randomUUID();
         when(runService.decide(runId, Decision.APPROVED, "alice", null))
@@ -568,13 +644,20 @@ class RunControllerTest {
         var now = Instant.now();
 
         return new Run(runId, TASK, status, null, 1, "worker-1", now, null, now, now, now,
-                RunPriority.NORMAL, List.of());
+                RunPriority.NORMAL, List.of(), null);
+    }
+
+    private Run aRunRetrying(final UUID sourceId) {
+        var now = Instant.now();
+
+        return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
+                now, now, RunPriority.NORMAL, List.of(), sourceId);
     }
 
     private Run aRun() {
         var now = Instant.now();
 
         return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
-                now, now, RunPriority.NORMAL, List.of());
+                now, now, RunPriority.NORMAL, List.of(), null);
     }
 }

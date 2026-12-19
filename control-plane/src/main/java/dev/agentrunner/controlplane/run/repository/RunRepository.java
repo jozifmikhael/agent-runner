@@ -34,7 +34,7 @@ public class RunRepository {
 
     private static final String RUN_COLUMNS = "id, task, status, stage, attempt, worker_id, "
             + "claimed_at, lease_expires_at, finished_at, created_at, updated_at, priority, "
-            + "array_to_string(tags, ',') AS tags";
+            + "array_to_string(tags, ',') AS tags, retry_of";
 
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {
     };
@@ -138,6 +138,28 @@ public class RunRepository {
                 .param("task", task)
                 .param("priority", priority.name())
                 .param("tags", tagsArray(tags))
+                .param("idempotencyKey", idempotencyKey)
+                .param("requestHash", requestHash)
+                .query(Run.class)
+                .optional();
+    }
+
+    // One statement copies the source, so the read of the source and the insert cannot disagree.
+    // Zero rows means no finished source matched, or the key is already taken. Without a key both
+    // bound values are null, so ON CONFLICT never fires.
+    public Optional<Run> insertRetry(final UUID sourceRunId, final String idempotencyKey,
+            final String requestHash) {
+        var sql = """
+                INSERT INTO runs (task, priority, tags, retry_of, idempotency_key, request_hash)
+                SELECT task, priority, tags, id, :idempotencyKey, :requestHash
+                FROM runs
+                WHERE id = :sourceRunId AND status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')
+                ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+                RETURNING %s
+                """.formatted(RUN_COLUMNS);
+
+        return client.sql(sql)
+                .param("sourceRunId", sourceRunId)
                 .param("idempotencyKey", idempotencyKey)
                 .param("requestHash", requestHash)
                 .query(Run.class)
@@ -523,12 +545,13 @@ public class RunRepository {
     private record ExistingRunRow(UUID id, String task, RunStatus status, RunStage stage,
             int attempt, String workerId, Instant claimedAt, Instant leaseExpiresAt,
             Instant finishedAt, Instant createdAt, Instant updatedAt, RunPriority priority,
-            List<String> tags, String requestHash) {
+            List<String> tags, UUID retryOf, String requestHash) {
 
         ExistingRun toExistingRun() {
             return new ExistingRun(
                     new Run(id, task, status, stage, attempt, workerId, claimedAt,
-                            leaseExpiresAt, finishedAt, createdAt, updatedAt, priority, tags),
+                            leaseExpiresAt, finishedAt, createdAt, updatedAt, priority, tags,
+                            retryOf),
                     requestHash);
         }
     }

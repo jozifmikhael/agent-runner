@@ -27,6 +27,7 @@ import dev.agentrunner.controlplane.run.entity.Run;
 import dev.agentrunner.controlplane.run.entity.RunPriority;
 import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.service.RunService;
+import dev.agentrunner.controlplane.run.service.RunSubmission;
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
 import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimiter;
 import dev.agentrunner.controlplane.support.TestApiKeys;
@@ -149,11 +150,27 @@ class CorsConfigTest {
         assertThat(result).body().asString().isEqualTo("Invalid CORS request");
     }
 
+    @Test
+    void crossOriginRetryWithAValidClientKeyIsRefused() {
+        var runId = UUID.randomUUID();
+        when(runService.retry(any(), any()))
+                .thenReturn(new RunSubmission(cancelledRun(runId), true));
+
+        var result = mvc.post()
+                .uri("/api/v1/runs/{runId}/retry", runId)
+                .header("Origin", OTHER_ORIGIN)
+                .header("Authorization", TestApiKeys.clientAuthorization())
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).body().asString().isEqualTo("Invalid CORS request");
+    }
+
     private static Run cancelledRun(final UUID runId) {
         var now = Instant.now();
 
         return new Run(runId, "x", RunStatus.CANCELLED, null, 0, null, null, null, now, now, now,
-                RunPriority.NORMAL, List.of());
+                RunPriority.NORMAL, List.of(), null);
     }
 
     private MvcTestResult preflight(

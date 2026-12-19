@@ -368,7 +368,7 @@ Counters start at zero on every start (Prometheus handles the reset) and are per
 
 | Series | Type | Labels | Meaning |
 |---|---|---|---|
-| `agent_runner_runs_submitted_total` | counter | none | Runs created; an idempotent replay is not counted. |
+| `agent_runner_runs_submitted_total` | counter | none | Runs created by a submit or a retry; an idempotent replay is not counted. |
 | `agent_runner_runs_finished_total` | counter | `status` = `succeeded`/`failed`/`cancelled` | Runs that reached a final status: a completion (not one held for approval), a decision, a lease sweep that failed the run, or a cancel. |
 | `agent_runner_claim_wait_seconds_count`, `_sum`, `_max` | timer | `result` = `claimed`/`empty` | Time each claim request took, from entry to return. `_count{result="claimed"}` is the number of claims. |
 | `agent_runner_lease_expirations_total` | counter | `outcome` = `requeued`/`failed` | Runs whose lease the sweep found expired. |
@@ -466,7 +466,8 @@ write the key to disk) and never in CI (a CI log is public).
 
 ### Limits
 
-- **Submit rate limit.** Each client (by key name) may call `POST /api/v1/runs` at most
+- **Submit rate limit.** Each client (by key name) may call `POST /api/v1/runs` and
+  `POST /api/v1/runs/{runId}/retry`, which share one bucket, at most
   `agent-runner.rate-limit.submit-per-minute` times a minute (default `60`): a token bucket of that
   size, refilled continuously. A request with no token left gets `429` (`rate-limited`) with
   `Retry-After` in seconds. Every request spends a token, including an idempotent replay and one
@@ -494,8 +495,9 @@ write the key to disk) and never in CI (a CI log is public).
 | `GET /runs/{runId}` | `200` | Read a run with its event history |
 | `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 | `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
+| `POST /runs/{runId}/retry` | `201` + `Location` | Queue a new run with a finished run's task, priority and tags |
 
-`POST /runs` answers `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
+`POST /runs` and `POST /runs/{runId}/retry` answer `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
 the number of requests in flight. A retry with an existing `Idempotency-Key` is answered (`200`, or
 `422` for a different request) before the limit is checked, so it returns the original run even when
@@ -505,7 +507,7 @@ the queue is full, except in the narrow window where the original submission has
 `high`, default `normal`) and `tags` (up to 10, each 1-32 lowercase letters, digits or hyphens
 starting with a letter or digit, no duplicates, default `[]`). Workers claim the highest priority
 first, then the oldest, so a `low` run waits for as long as any `normal` or `high` run is queued.
-Tags are returned in the order sent.
+Tags are returned in the order sent. A `task` containing the NUL character gets `400`.
 
 `POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
 underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
@@ -583,6 +585,10 @@ the authenticated client's name. A cancel is final and made once: a run that is 
 and an unknown run gets `404`. If a request times out after the control plane committed it, the
 retry gets `409`: read the run. The worker stops at its next heartbeat or write.
 
+#### Retrying a run
+
+`POST /runs/{runId}/retry` takes no body and queues a new run with the `task`, `priority` and `tags` of a `succeeded`, `failed` or `cancelled` run. The new run's `retryOf` is the source id, and the source is unchanged. A run in any other status gets `409` `run-not-finished`, and an unknown run gets `404`. It accepts `Idempotency-Key` with the submit's rules: the same key for the same source returns `200` with the existing run, and a key used by a submit or by a retry of another run gets `422`. Without a key, every call creates a run.
+
 `reviewer` is a label the authenticated client supplies; the API key identifies the client, not the person. Enum fields (`decision`, `priority`,
 and the worker's `status` and event `kind`) accept only their documented strings, never numbers.
 
@@ -599,8 +605,9 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
+| `urn:agent-runner:problem:run-not-finished` | `409` | A retry was sent for a run that is not succeeded, failed or cancelled |
 | `urn:agent-runner:problem:run-not-cancellable` | `409` | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled) |
-| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`) |
+| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`, or a retry of another run) |
 | `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
 | `urn:agent-runner:problem:payload-too-large` | `413` | The request body is larger than `agent-runner.limits.max-request-bytes` |
 | `urn:agent-runner:problem:length-required` | `411` | The request has a `Transfer-Encoding` (a chunked body); send a `Content-Length` |

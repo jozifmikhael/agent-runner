@@ -119,6 +119,33 @@ public class RunController {
         return ResponseEntity.ok(RunResponse.from(run));
     }
 
+    @PostMapping("/{runId}/retry")
+    @ApiResponse(responseCode = "201", description = "Run created",
+            content = @Content(schema = @Schema(implementation = RunResponse.class)))
+    @ApiResponse(responseCode = "200",
+            description = "The Idempotency-Key was already used for this request; the existing run",
+            content = @Content(schema = @Schema(implementation = RunResponse.class)))
+    @ProblemResponses.BadRequest
+    @ProblemResponses.NotFound
+    @ProblemResponses.NotFinished
+    @ProblemResponses.Unprocessable
+    @ProblemResponses.TooManyRequests
+    @ProblemResponses.ServiceUnavailable
+    public ResponseEntity<RunResponse> retryRun(@PathVariable UUID runId,
+            @RequestHeader(name = "Idempotency-Key", required = false) @IdempotencyKey
+            String idempotencyKey) {
+        var submission = runService.retry(runId, idempotencyKey);
+
+        // Not fromCurrentRequest(): that would append the id to .../retry.
+        var uri = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/api/v1/runs/{id}")
+                .buildAndExpand(submission.run().id())
+                .toUri();
+        var status = submission.created() ? HttpStatus.CREATED : HttpStatus.OK;
+
+        return ResponseEntity.status(status).location(uri).body(RunResponse.from(submission.run()));
+    }
+
     @PostMapping("/{runId}/cancel")
     @ApiResponse(responseCode = "200", description = "The run, cancelled",
             content = @Content(schema = @Schema(implementation = RunResponse.class)))

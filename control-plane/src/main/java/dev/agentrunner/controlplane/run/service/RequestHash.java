@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 
 import dev.agentrunner.controlplane.run.entity.RunPriority;
 
@@ -13,6 +14,10 @@ import dev.agentrunner.controlplane.run.entity.RunPriority;
 final class RequestHash {
 
     private static final String ALGORITHM = "SHA-256";
+    // The NUL cannot appear in a submitted task (RunRequest.task is @PostgresText), and a
+    // submission preimage is the task itself or starts with "v2\n", so no submission hash can
+    // equal a retry hash.
+    private static final String RETRY_PREFIX = "retry\u0000";
 
     private RequestHash() {
     }
@@ -26,6 +31,10 @@ final class RequestHash {
         }
 
         return sha256Hex("v2\n" + priority.name() + "\n" + String.join(",", tags) + "\n" + task);
+    }
+
+    static String forRetry(final UUID sourceRunId) {
+        return sha256Hex(RETRY_PREFIX + sourceRunId);
     }
 
     static String sha256Hex(final String value) {

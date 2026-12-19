@@ -47,6 +47,7 @@ import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
+import dev.agentrunner.controlplane.run.exception.RunNotFinishedException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.metrics.RunMetrics;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
@@ -586,6 +587,48 @@ class RunServiceTest {
         assertThat(meterRegistry.find("agent_runner.llm.tokens").counters()).isEmpty();
     }
 
+    @Test
+    void retryWithAKeyThatInsertsNothingForAnUnfinishedSourceIsConflict() {
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(runRepository.insertRetry(eq(RUN_ID), eq(IDEMPOTENCY_KEY), anyString()))
+                .thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> runService.retry(RUN_ID, IDEMPOTENCY_KEY))
+                .isInstanceOf(RunNotFinishedException.class);
+    }
+
+    @Test
+    void retryWithAKeyThatInsertsNothingForAnUnknownSourceIsNotFound() {
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(runRepository.insertRetry(eq(RUN_ID), eq(IDEMPOTENCY_KEY), anyString()))
+                .thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> runService.retry(RUN_ID, IDEMPOTENCY_KEY))
+                .isInstanceOf(RunNotFoundException.class);
+    }
+
+    @Test
+    void createdRetryCountsOnce() {
+        when(runRepository.insertRetry(RUN_ID, null, null)).thenReturn(Optional.of(aRun()));
+
+        runService.retry(RUN_ID, null);
+
+        assertThat(count("agent_runner.runs.submitted")).isEqualTo(1.0);
+    }
+
+    @Test
+    void replayedRetryIsNotCounted() {
+        when(runRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.of(
+                new ExistingRun(aRun(), RequestHash.forRetry(RUN_ID))));
+
+        var submission = runService.retry(RUN_ID, IDEMPOTENCY_KEY);
+
+        assertThat(submission.created()).isFalse();
+        assertThat(count("agent_runner.runs.submitted")).isZero();
+    }
+
     private double count(final String name, final String... tags) {
         var counter = meterRegistry.find(name).tags(tags).counter();
 
@@ -606,13 +649,13 @@ class RunServiceTest {
         var now = Instant.now();
 
         return new Run(RUN_ID, TASK, RunStatus.QUEUED, null, 0, null, null, null, null, now, now,
-                RunPriority.NORMAL, List.of());
+                RunPriority.NORMAL, List.of(), null);
     }
 
     private Run aRunWithId() {
         var now = Instant.now();
 
         return new Run(UUID.randomUUID(), TASK, RunStatus.QUEUED, null, 0, null, null, null, null,
-                now, now, RunPriority.NORMAL, List.of());
+                now, now, RunPriority.NORMAL, List.of(), null);
     }
 }
