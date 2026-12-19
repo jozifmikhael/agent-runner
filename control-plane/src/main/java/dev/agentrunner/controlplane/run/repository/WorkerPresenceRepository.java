@@ -40,7 +40,7 @@ public class WorkerPresenceRepository {
 
     public List<WorkerActivity> findActivity(final long windowMillis) {
         var sql = """
-                SELECT p.worker_id, p.last_seen_at, gen_random_uuid() AS current_run_id,
+                SELECT p.worker_id, p.last_seen_at, r.id AS current_run_id,
                     r.stage AS current_stage, e.completed AS completed_in_window,
                     e.leases_lost AS leases_lost_in_window
                 FROM worker_presence p
