@@ -113,7 +113,7 @@ class WorkerControllerTest {
     void longPollPassesTheWaitToTheServiceAndReturnsTheClaimedRun() {
         var now = Instant.now();
         var run = new Run(RUN_ID, "task", RunStatus.RUNNING, null, 1, WORKER_ID, now, now, null,
-                now, now, RunPriority.NORMAL, List.of());
+                now, now, RunPriority.NORMAL, List.of(), null);
         when(runService.claimNext(WORKER_ID, Duration.ofSeconds(10)))
                 .thenReturn(Optional.of(run));
 
@@ -490,7 +490,7 @@ class WorkerControllerTest {
     void heldCompletionReturnsOkWithAwaitingApproval() {
         var held = new Run(RUN_ID, "task", RunStatus.AWAITING_APPROVAL, null, 1, WORKER_ID,
                 Instant.now(), null, null, Instant.now(), Instant.now(), RunPriority.NORMAL,
-                List.of());
+                List.of(), null);
         when(runService.complete(eq(RUN_ID), eq(WORKER_ID), eq(1), eq(CompletionStatus.SUCCEEDED),
                 any(), any(), any())).thenReturn(held);
 
@@ -508,7 +508,7 @@ class WorkerControllerTest {
     void completionPassesTheRoundedEvaluationToTheService() {
         var held = new Run(RUN_ID, "task", RunStatus.AWAITING_APPROVAL, null, 1, WORKER_ID,
                 Instant.now(), null, null, Instant.now(), Instant.now(), RunPriority.NORMAL,
-                List.of());
+                List.of(), null);
         var expected = new Evaluation(false, new BigDecimal("0.800"), List.of("x"));
         when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null,
                 expected)).thenReturn(held);
@@ -527,7 +527,7 @@ class WorkerControllerTest {
     void aScoreLiteralWithAHugeNegativeExponentRoundsToZero() {
         var held = new Run(RUN_ID, "task", RunStatus.AWAITING_APPROVAL, null, 1, WORKER_ID,
                 Instant.now(), null, null, Instant.now(), Instant.now(), RunPriority.NORMAL,
-                List.of());
+                List.of(), null);
         var expected = new Evaluation(true, new BigDecimal("0.000"), List.of());
         when(runService.complete(RUN_ID, WORKER_ID, 1, CompletionStatus.SUCCEEDED, null, null,
                 expected)).thenReturn(held);

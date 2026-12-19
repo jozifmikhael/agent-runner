@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 
@@ -81,6 +82,19 @@ class SubmitRateLimitFilterTest {
         assertThat(response.getContentType()).isEqualTo("application/problem+json");
         assertThat(body.get("type").asString()).isEqualTo(RATE_LIMITED_TYPE);
         assertThat(body.get("detail").asString()).isEqualTo("Too many submissions; retry later");
+        assertThat(chain.getRequest()).isNull();
+    }
+
+    @Test
+    void retryIsRateLimited() throws Exception {
+        authenticate(new ClientPrincipal("dashboard"));
+        emptyBucket("dashboard");
+
+        filter.doFilter(
+                new MockHttpServletRequest("POST", RUNS_PATH + "/" + UUID.randomUUID() + "/retry"),
+                response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(429);
         assertThat(chain.getRequest()).isNull();
     }
 

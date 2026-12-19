@@ -13,6 +13,7 @@ public enum ProblemType {
     RUN_NOT_HELD("run-not-held"),
     RUN_NOT_AWAITING_APPROVAL("run-not-awaiting-approval"),
     RUN_NOT_CANCELLABLE("run-not-cancellable"),
+    RUN_NOT_FINISHED("run-not-finished"),
     VALIDATION_FAILED("validation-failed"),
     IDEMPOTENCY_KEY_REUSED("idempotency-key-reused"),
     QUEUE_FULL("queue-full"),

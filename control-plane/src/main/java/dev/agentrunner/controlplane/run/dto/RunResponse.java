@@ -21,7 +21,8 @@ public record RunResponse(UUID id,
         Instant createdAt,
         Instant updatedAt,
         RunPriority priority,
-        List<String> tags) {
+        List<String> tags,
+        UUID retryOf) {
     public static RunResponse from(final Run run) {
         return new RunResponse(
                 run.id(),
@@ -36,6 +37,7 @@ public record RunResponse(UUID id,
                 run.createdAt(),
                 run.updatedAt(),
                 run.priority(),
-                run.tags());
+                run.tags(),
+                run.retryOf());
     }
 }

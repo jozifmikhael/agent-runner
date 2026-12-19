@@ -5,6 +5,7 @@ import java.util.List;
 import org.hibernate.validator.constraints.UniqueElements;
 
 import dev.agentrunner.controlplane.run.entity.RunPriority;
+import dev.agentrunner.controlplane.run.validation.PostgresText;
 import dev.agentrunner.controlplane.run.validation.TaskTag;
 import dev.agentrunner.controlplane.run.validation.TextLimits;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +17,7 @@ import jakarta.validation.constraints.Size;
 public record RunRequest(
     @NotBlank(message = "Task cannot be blank")
     @Size(max = 3000)
+    @PostgresText
     String task,
     RunPriority priority,
     @Size(max = TextLimits.MAX_TAGS)

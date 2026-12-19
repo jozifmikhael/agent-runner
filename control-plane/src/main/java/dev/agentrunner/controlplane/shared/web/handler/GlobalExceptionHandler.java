@@ -27,6 +27,7 @@ import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
+import dev.agentrunner.controlplane.run.exception.RunNotFinishedException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
 import dev.agentrunner.controlplane.shared.web.model.FieldViolation;
@@ -58,6 +59,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleRunNotCancellableException(
             final RunNotCancellableException exception) {
         return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_CANCELLABLE,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(RunNotFinishedException.class)
+    public ProblemDetail handleRunNotFinishedException(
+            final RunNotFinishedException exception) {
+        return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_FINISHED,
                 exception.getMessage());
     }
 

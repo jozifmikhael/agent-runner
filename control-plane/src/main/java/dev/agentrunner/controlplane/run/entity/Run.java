@@ -16,7 +16,8 @@ public record Run(UUID id,
     Instant createdAt,
     Instant updatedAt,
     RunPriority priority,
-    List<String> tags
+    List<String> tags,
+    UUID retryOf
 ){
     // The row mapper hands over a mutable list.
     public Run {

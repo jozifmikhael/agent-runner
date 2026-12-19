@@ -29,6 +29,7 @@ import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
 import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
+import dev.agentrunner.controlplane.run.exception.RunNotFinishedException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.metrics.RunMetrics;
 import dev.agentrunner.controlplane.run.repository.ExistingRun;
@@ -104,6 +105,57 @@ public class RunService {
         return runRepository.insertIfAbsent(task, priority, tags, idempotencyKey, requestHash)
                 .map((run) -> new RunSubmission(run, true))
                 .orElseGet(() -> replay(findAfterLostRace(idempotencyKey), requestHash));
+    }
+
+    public RunSubmission retry(final UUID sourceRunId, final String idempotencyKey) {
+        var submission = idempotencyKey == null ? insertRetry(sourceRunId, null, null)
+                : retryIdempotently(sourceRunId, idempotencyKey);
+        if (submission.created()) {
+            metrics.runSubmitted();
+        }
+
+        return submission;
+    }
+
+    // Same order and the same no-@Transactional reasoning as createIdempotentRun.
+    private RunSubmission retryIdempotently(final UUID sourceRunId, final String idempotencyKey) {
+        var requestHash = RequestHash.forRetry(sourceRunId);
+
+        return runRepository.findByIdempotencyKey(idempotencyKey)
+                .map((existing) -> replay(existing, requestHash))
+                .orElseGet(() -> insertRetry(sourceRunId, idempotencyKey, requestHash));
+    }
+
+    private RunSubmission insertRetry(final UUID sourceRunId, final String idempotencyKey,
+            final String requestHash) {
+        admitOrReject();
+
+        return runRepository.insertRetry(sourceRunId, idempotencyKey, requestHash)
+                .map((run) -> new RunSubmission(run, true))
+                .orElseGet(() -> replayOrExplainNoInsert(sourceRunId, idempotencyKey,
+                        requestHash));
+    }
+
+    // Zero rows with a key can mean a lost race, where the winner's row holds the key, or no
+    // finished source, where no row does; a re-read tells them apart. Unlike findAfterLostRace, a
+    // missing row is expected.
+    private RunSubmission replayOrExplainNoInsert(final UUID sourceRunId,
+            final String idempotencyKey, final String requestHash) {
+        if (idempotencyKey != null) {
+            var existing = runRepository.findByIdempotencyKey(idempotencyKey);
+            if (existing.isPresent()) {
+                return replay(existing.get(), requestHash);
+            }
+        }
+
+        throw notFinishedOrNotFound(sourceRunId);
+    }
+
+    // Only called after a zero-row insert, so this read never decides the write.
+    private RuntimeException notFinishedOrNotFound(final UUID runId) {
+        return runRepository.existsById(runId)
+                ? new RunNotFinishedException(runId)
+                : new RunNotFoundException(runId);
     }
 
     // The count and the insert are separate statements, so concurrent submits can overshoot the
