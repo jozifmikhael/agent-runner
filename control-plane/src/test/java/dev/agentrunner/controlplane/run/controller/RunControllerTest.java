@@ -3,6 +3,7 @@ package dev.agentrunner.controlplane.run.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -35,6 +36,7 @@ import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
+import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.run.service.RunSubmission;
@@ -447,6 +449,28 @@ class RunControllerTest {
                 .bodyJson()
                 .extractingPath("$.type")
                 .isEqualTo("urn:agent-runner:problem:run-not-awaiting-approval");
+    }
+
+    @Test
+    void cancelWithMalformedIdReturnsBadRequest() {
+        assertThat(mvc.post().uri("/api/v1/runs/not-a-uuid/cancel").exchange())
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:validation-failed");
+    }
+
+    @Test
+    void notCancellableReturnsConflictWithItsProblemType() {
+        var runId = UUID.randomUUID();
+        when(runService.cancel(eq(runId), any()))
+                .thenThrow(new RunNotCancellableException(runId));
+
+        assertThat(mvc.post().uri("/api/v1/runs/{runId}/cancel", runId).exchange())
+                .hasStatus(HttpStatus.CONFLICT)
+                .bodyJson()
+                .extractingPath("$.type")
+                .isEqualTo("urn:agent-runner:problem:run-not-cancellable");
     }
 
     @Test

@@ -406,6 +406,38 @@ public class RunRepository {
                 .optional();
     }
 
+    // One statement so the status check, the write and the event are atomic. The event's attempt
+    // and worker come from the row the UPDATE changed, never from an earlier read, so a claim that
+    // wins the race is attributed. A QUEUED row has no worker, so its event carries neither.
+    public Optional<Run> cancel(final UUID runId, final String clientName) {
+        var sql = """
+                WITH cancelled AS (
+                    UPDATE runs
+                    SET status = 'CANCELLED',
+                        lease_expires_at = NULL,
+                        finished_at = now(),
+                        updated_at = now()
+                    WHERE id = :runId
+                        AND status IN ('QUEUED', 'RUNNING')
+                    RETURNING %s
+                ),
+                logged AS (
+                    INSERT INTO run_events (run_id, kind, stage, message, attempt, worker_id)
+                    SELECT id, 'CANCELLED', NULL, :clientName,
+                        CASE WHEN worker_id IS NULL THEN NULL ELSE attempt END, worker_id
+                    FROM cancelled
+                    RETURNING run_id
+                )
+                SELECT * FROM cancelled
+                """.formatted(RUN_COLUMNS);
+
+        return client.sql(sql)
+                .param("runId", runId)
+                .param("clientName", clientName)
+                .query(Run.class)
+                .optional();
+    }
+
     // Kept out of RUN_COLUMNS: the comment can reach 1,000 characters per run.
     public Optional<RunDecision> findDecisionById(final UUID runId) {
         var sql = """

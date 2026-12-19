@@ -25,6 +25,7 @@ import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictExceptio
 import dev.agentrunner.controlplane.run.exception.InvalidCursorException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
+import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
@@ -50,6 +51,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleRunNotAwaitingApprovalException(
             final RunNotAwaitingApprovalException exception) {
         return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_AWAITING_APPROVAL,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(RunNotCancellableException.class)
+    public ProblemDetail handleRunNotCancellableException(
+            final RunNotCancellableException exception) {
+        return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_CANCELLABLE,
                 exception.getMessage());
     }
 

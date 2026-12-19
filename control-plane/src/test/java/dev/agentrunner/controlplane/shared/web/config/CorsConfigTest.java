@@ -1,6 +1,12 @@
 package dev.agentrunner.controlplane.shared.web.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +23,9 @@ import dev.agentrunner.controlplane.auth.ApiKeyRegistry;
 import dev.agentrunner.controlplane.auth.SecurityConfig;
 import dev.agentrunner.controlplane.run.controller.RunController;
 import dev.agentrunner.controlplane.run.controller.WorkerController;
+import dev.agentrunner.controlplane.run.entity.Run;
+import dev.agentrunner.controlplane.run.entity.RunPriority;
+import dev.agentrunner.controlplane.run.entity.RunStatus;
 import dev.agentrunner.controlplane.run.service.RunService;
 import dev.agentrunner.controlplane.shared.web.handler.ProblemDetailsWriter;
 import dev.agentrunner.controlplane.shared.web.ratelimit.SubmitRateLimiter;
@@ -123,6 +132,28 @@ class CorsConfigTest {
 
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(result).body().asString().isEqualTo("Invalid CORS request");
+    }
+
+    @Test
+    void crossOriginCancelWithAValidClientKeyIsRefused() {
+        var runId = UUID.randomUUID();
+        when(runService.cancel(any(), any())).thenReturn(cancelledRun(runId));
+
+        var result = mvc.post()
+                .uri("/api/v1/runs/{runId}/cancel", runId)
+                .header("Origin", OTHER_ORIGIN)
+                .header("Authorization", TestApiKeys.clientAuthorization())
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).body().asString().isEqualTo("Invalid CORS request");
+    }
+
+    private static Run cancelledRun(final UUID runId) {
+        var now = Instant.now();
+
+        return new Run(runId, "x", RunStatus.CANCELLED, null, 0, null, null, null, now, now, now,
+                RunPriority.NORMAL, List.of());
     }
 
     private MvcTestResult preflight(

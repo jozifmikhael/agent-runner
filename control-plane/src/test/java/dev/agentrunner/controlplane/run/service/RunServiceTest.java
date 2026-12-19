@@ -45,6 +45,7 @@ import dev.agentrunner.controlplane.run.entity.StageUsage;
 import dev.agentrunner.controlplane.run.exception.IdempotencyKeyConflictException;
 import dev.agentrunner.controlplane.run.exception.QueueFullException;
 import dev.agentrunner.controlplane.run.exception.RunNotAwaitingApprovalException;
+import dev.agentrunner.controlplane.run.exception.RunNotCancellableException;
 import dev.agentrunner.controlplane.run.exception.RunNotFoundException;
 import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.run.metrics.RunMetrics;
@@ -488,6 +489,17 @@ class RunServiceTest {
 
         assertThat(count("agent_runner.runs.finished", "status", "succeeded")).isZero();
         assertThat(count("agent_runner.runs.finished", "status", "failed")).isZero();
+    }
+
+    @Test
+    void refusedCancelIsNotCounted() {
+        when(runRepository.cancel(RUN_ID, "test-client")).thenReturn(Optional.empty());
+        when(runRepository.existsById(RUN_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> runService.cancel(RUN_ID, "test-client"))
+                .isInstanceOf(RunNotCancellableException.class);
+
+        assertThat(count("agent_runner.runs.finished", "status", "cancelled")).isZero();
     }
 
     @Test

@@ -46,6 +46,8 @@ class MetricsIT {
     private static final String SUBMITTED = "agent_runner_runs_submitted_total";
     private static final String FINISHED_SUCCEEDED =
             "agent_runner_runs_finished_total{status=\"succeeded\"}";
+    private static final String FINISHED_CANCELLED =
+            "agent_runner_runs_finished_total{status=\"cancelled\"}";
     private static final String CLAIMED = "agent_runner_claim_wait_seconds_count{result=\"claimed\"}";
     private static final String EMPTY = "agent_runner_claim_wait_seconds_count{result=\"empty\"}";
     private static final String AWAITING = "agent_runner_runs_awaiting_approval";
@@ -119,6 +121,20 @@ class MetricsIT {
         complete(runId, new EvaluationRequest(true, 1.0, List.of()));
 
         assertThat(series(FINISHED_SUCCEEDED)).isEqualTo(before + 1);
+    }
+
+    @Test
+    void cancelCountsAsFinishedCancelled() {
+        var runId = submit(null);
+        var before = series(FINISHED_CANCELLED);
+
+        restTestClient.post()
+                .uri("/api/v1/runs/{runId}/cancel", runId)
+                .header(HttpHeaders.AUTHORIZATION, TestApiKeys.clientAuthorization())
+                .exchange()
+                .expectStatus().isOk();
+
+        assertThat(series(FINISHED_CANCELLED)).isEqualTo(before + 1);
     }
 
     @Test
