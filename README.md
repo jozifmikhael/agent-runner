@@ -5,11 +5,11 @@ of workers; workers execute an agent loop and report progress back over HTTP.
 
 ## Architecture
 
-| Component                            | Stack                              | Responsibility                                                      |
-| ------------------------------------ | ---------------------------------- | ------------------------------------------------------------------- |
-| **Control plane** (`control-plane/`) | Java 21, Spring Boot 4.1, Postgres | Owns all run state; hands out work via an atomic claim              |
-| **Worker** (`worker/`)               | Python                             | Claims a run, executes stages, reports back over HTTP               |
-| **Postgres**                         | Docker Compose                     | Current state and append-only event history; schema owned by Flyway |
+| Component | Stack | Responsibility |
+|---|---|---|
+| **Control plane** (`control-plane/`) | Java 21, Spring Boot 4.1, Postgres | Owns all run state; hands out work via an atomic claim |
+| **Worker** (`worker/`) | Python | Claims a run, executes stages, reports back over HTTP |
+| **Postgres** | Docker Compose | Current state and append-only event history; schema owned by Flyway |
 
 Workers never talk to each other or to the database directly — only to the control plane over HTTP.
 
@@ -69,14 +69,14 @@ AGENT_RUNNER_API_KEY=ar_test-worker-1-key-not-a-secret0000000000000 AGENT_LLM=fa
 
 The key above is the public test key for `worker-1`; a real deployment gets its worker keys from the control plane's operator.
 
-| Variable                      | Meaning                                                                                                                                                                                                                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AGENT_RUNNER_API_KEY`        | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty, or containing a space or a character outside printable ASCII exits `4` before any request.                                                                                  |
-| `AGENT_LLM`                   | **Required**, no default: `fake` (deterministic text, no network, no credential), `anthropic` (real model calls) or `claude-code` (stages run through your local Claude Code CLI on your claude.ai subscription login). Unset or anything else exits `3` before claiming a run.                                    |
-| `AGENT_FAKE_EVAL`             | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic` and `claude-code`.                                                                              |
-| `AGENT_MODEL`                 | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan.    |
-| `CONTROL_PLANE_URL`           | Default `http://127.0.0.1:8080`.                                                                                                                                                                                                                                                                                   |
-| `AGENT_LOG_FORMAT`            | `text` (default when unset or empty) or `json`: one object per line on stderr with `ts`, `level`, `logger`, `message` and `worker_id`; inside a run also `run_id` and `attempt`; under a span `trace_id` and `span_id`; a logged exception adds `exc`. Anything else exits `5` before any request.                 |
+| Variable | Meaning |
+|---|---|
+| `AGENT_RUNNER_API_KEY` | **Required**: this worker's API key, bound to its worker id, sent as a bearer token on every request and never logged. Missing, empty, or containing a space or a character outside printable ASCII exits `4` before any request. |
+| `AGENT_LLM` | **Required**, no default: `fake` (deterministic text, no network, no credential), `anthropic` (real model calls) or `claude-code` (stages run through your local Claude Code CLI on your claude.ai subscription login). Unset or anything else exits `3` before claiming a run. |
+| `AGENT_FAKE_EVAL` | Only for `AGENT_LLM=fake`: `pass` (default when unset or empty) or `fail`, which makes the fake verify stage report a failing evaluation. Any other value exits `3` before claiming a run. Ignored for `anthropic` and `claude-code`. |
+| `AGENT_MODEL` | Model id for `anthropic`; default `claude-opus-5-5`. For `claude-code`: `sonnet` (default), `opus`, `haiku`, or a full `claude-opus-…`, `claude-sonnet-…` or `claude-haiku-…` id. Fable and `[1m]` models are refused because print mode bills them to usage credits without asking. Opus is not on every plan. |
+| `CONTROL_PLANE_URL` | Default `http://127.0.0.1:8080`. |
+| `AGENT_LOG_FORMAT` | `text` (default when unset or empty) or `json`: one object per line on stderr with `ts`, `level`, `logger`, `message` and `worker_id`; inside a run also `run_id` and `attempt`; under a span `trace_id` and `span_id`; a logged exception adds `exc`. Anything else exits `5` before any request. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint (JSON bodies), e.g. `http://jaeger:4318` (`/v1/traces` is appended). Unset or empty (the default): spans exist, so the control plane's spans still join the run's trace, but nothing is exported. A collector that is down drops spans; runs never wait on it. Spans are flushed on exit. |
 
 `AGENT_LLM=anthropic` makes paid calls. The SDK reads its credential from the environment
@@ -109,7 +109,7 @@ claimed run is not completed: its lease lapses and the run is requeued.
 - Turn off usage credits (extra usage) on your account before using it: the worker cannot tell
   whether a request bills to them.
 - Setup: Claude Code from its native installer or from npm (`npm install -g
-@anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`; the flag is needed on npm 12
+  @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`; the flag is needed on npm 12
   and later, which skip install scripts by default). After an npm install the worker runs the native
   `bin/claude.exe` inside the package, never the `.cmd`/`.ps1` shim. Sign in with `claude auth login`
   using your claude.ai account. The worker removes API keys
@@ -268,7 +268,7 @@ client rights. A fronting proxy runs on the same host and connects to `127.0.0.1
 making that work for a browser (Host and Origin) is not covered here. The desktop overlay
 (below) also publishes the control plane's API port, never 8081, on `127.0.0.1` only. Never
 publish 8081, the control plane's management port. `docker compose down -v` deletes the `pgdata` volume, and with it
-all runs. CI runs this stack, with the overlay, in the _Images: build and smoke test_ job.
+all runs. CI runs this stack, with the overlay, in the *Images: build and smoke test* job.
 
 ### Desktop start
 
@@ -306,11 +306,11 @@ model calls.
 
 **Backends** (`DESKTOP_AGENT_LLM`, and optionally `DESKTOP_AGENT_MODEL`):
 
-| Value         | Meaning                                                                                                                                                        |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fake`        | No model calls. The example's value.                                                                                                                           |
+| Value | Meaning |
+|---|---|
+| `fake` | No model calls. The example's value. |
 | `claude-code` | Every task runs on your Claude subscription login. Turn off extra usage first ([Using your Claude subscription](#using-your-claude-subscription-claude-code)). |
-| `anthropic`   | Paid API calls with your own credential.                                                                                                                       |
+| `anthropic` | Paid API calls with your own credential. |
 
 The public test keys are refused unless the backend is `fake`: a task runs on your login, so the keys
 that open the dashboard must be your own.
@@ -335,7 +335,7 @@ in `deploy/desktop/.state/`. Docker restarts started services when Docker itself
   overlay replaces index 2.
 
 **What CI tests and what you check on Windows.** CI runs the launcher's unit tests, and in the
-_Images: build and smoke test_ job starts the stack through `desktop.py start` on Linux: the first start creating the worker's environment, a refused port,
+*Images: build and smoke test* job starts the stack through `desktop.py start` on Linux: the first start creating the worker's environment, a refused port,
 a run completed by the host worker, a second start that starts nothing, and a stop that ends only what
 Start started. It cannot test a double-click, Docker Desktop, or your Claude login. On Windows, check
 once: (0) with no worker\.venv, the first Start creates it and installs the packages, and the next Start does not install again; (1) with Docker Desktop stopped, Start explains it and waits for a key press; (2) with
@@ -352,11 +352,11 @@ Health is served on a separate management port, `127.0.0.1:8081` (`management.se
 API port never serves `/actuator`. The management port is bound to localhost like the API. Two
 instances on one machine need distinct ports: pass `--management.server.port=<m>` to the second.
 
-| URL                              | Meaning                                                                                                                                                                                                                |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /actuator/health/liveness`  | `200 {"status":"UP"}` while the process runs. Never checks the database or the listener, so an outage there does not restart the process.                                                                              |
+| URL | Meaning |
+|---|---|
+| `GET /actuator/health/liveness` | `200 {"status":"UP"}` while the process runs. Never checks the database or the listener, so an outage there does not restart the process. |
 | `GET /actuator/health/readiness` | `200 {"status":"UP"}` only when the application is accepting traffic, the database answers and the notification listener holds its `LISTEN` connection; otherwise `503` (`DOWN`, or `OUT_OF_SERVICE` during shutdown). |
-| `GET /actuator/health`           | The aggregate status only; no component names, database URL or error text.                                                                                                                                             |
+| `GET /actuator/health` | The aggregate status only; no component names, database URL or error text. |
 
 A readiness `DOWN` because of the listener means long-poll claims would wait out their deadline
 instead of being woken; it clears once the listener reconnects.
@@ -367,15 +367,15 @@ instead of being woken; it clears once the listener reconnects.
 does not serve it. No series carries a run id, worker id, client name, task or idempotency key.
 Counters start at zero on every start (Prometheus handles the reset) and are per instance.
 
-| Series                                                  | Type    | Labels                                                           | Meaning                                                                                                                                          |
-| ------------------------------------------------------- | ------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `agent_runner_runs_submitted_total`                     | counter | none                                                             | Runs created by a submit or a retry; an idempotent replay is not counted.                                                                        |
-| `agent_runner_runs_finished_total`                      | counter | `status` = `succeeded`/`failed`/`cancelled`                      | Runs that reached a final status: a completion (not one held for approval), a decision, a lease sweep that failed the run, or a cancel.          |
-| `agent_runner_claim_wait_seconds_count`, `_sum`, `_max` | timer   | `result` = `claimed`/`empty`                                     | Time each claim request took, from entry to return. `_count{result="claimed"}` is the number of claims.                                          |
-| `agent_runner_lease_expirations_total`                  | counter | `outcome` = `requeued`/`failed`                                  | Runs whose lease the sweep found expired.                                                                                                        |
-| `agent_runner_queue_depth`                              | gauge   | none                                                             | QUEUED runs at the last refresh.                                                                                                                 |
-| `agent_runner_runs_awaiting_approval`                   | gauge   | none                                                             | AWAITING_APPROVAL runs at the last refresh.                                                                                                      |
-| `agent_runner_llm_tokens_total`                         | counter | `model`, `kind` = `input`/`output`/`cache_read`/`cache_creation` | Tokens workers reported on stage events. A model name that is malformed, or beyond the first 16 distinct names since start, is labelled `other`. |
+| Series | Type | Labels | Meaning |
+|---|---|---|---|
+| `agent_runner_runs_submitted_total` | counter | none | Runs created by a submit or a retry; an idempotent replay is not counted. |
+| `agent_runner_runs_finished_total` | counter | `status` = `succeeded`/`failed`/`cancelled` | Runs that reached a final status: a completion (not one held for approval), a decision, a lease sweep that failed the run, or a cancel. |
+| `agent_runner_claim_wait_seconds_count`, `_sum`, `_max` | timer | `result` = `claimed`/`empty` | Time each claim request took, from entry to return. `_count{result="claimed"}` is the number of claims. |
+| `agent_runner_lease_expirations_total` | counter | `outcome` = `requeued`/`failed` | Runs whose lease the sweep found expired. |
+| `agent_runner_queue_depth` | gauge | none | QUEUED runs at the last refresh. |
+| `agent_runner_runs_awaiting_approval` | gauge | none | AWAITING_APPROVAL runs at the last refresh. |
+| `agent_runner_llm_tokens_total` | counter | `model`, `kind` = `input`/`output`/`cache_read`/`cache_creation` | Tokens workers reported on stage events. A model name that is malformed, or beyond the first 16 distinct names since start, is labelled `other`. |
 
 The two gauges are recounted every `agent-runner.metrics.gauge-refresh-interval` (default `5s`) and
 read from memory on a scrape, so a scrape never queries the database. They are `NaN` until the
@@ -389,10 +389,10 @@ with `service.name` = `control-plane`. An incoming W3C `traceparent` makes it a 
 caller's span; a missing or malformed one starts a new trace. Spans carry no bodies, header values
 or task text. All requests are sampled (`management.tracing.sampling.probability: 1.0`).
 
-| Variable                                                | Meaning                                                                                                                                                                                                                             |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it.                               |
-| `LOGGING_STRUCTURED_FORMAT_CONSOLE`                     | Set to `ecs` for JSON log lines. A line written under a span carries its ids in the fields `traceId` and `spanId` (32 and 16 hex characters); the default console format stays human-readable and shows them in the line's bracket. |
+| Variable | Meaning |
+|---|---|
+| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | OTLP/HTTP trace endpoint, e.g. `http://jaeger:4318/v1/traces`. Unset (the default): spans are not exported and nothing connects out. A collector that is down drops spans; requests never wait on it. |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | Set to `ecs` for JSON log lines. A line written under a span carries its ids in the fields `traceId` and `spanId` (32 and 16 hex characters); the default console format stays human-readable and shows them in the line's bracket. |
 
 The worker starts the trace: each run is a span `run` with one child span per stage (`stage plan`,
 `stage implement`, `stage verify`), and its event, heartbeat and completion requests carry
@@ -449,7 +449,7 @@ them anywhere else.
 #### Generating a key
 
 Generate one key per client name or worker id, locally, from `control-plane/` (`gradlew.bat -q
-classes` in cmd or PowerShell). `java` on `PATH` must be JDK 21 or later (see _Prerequisites_); an
+classes` in cmd or PowerShell). `java` on `PATH` must be JDK 21 or later (see *Prerequisites*); an
 older one fails with `UnsupportedClassVersionError` and prints no key.
 
 ```sh
@@ -488,17 +488,20 @@ write the key to disk) and never in CI (a CI log is public).
 
 ### Client
 
-| Method & path                 | Success                   | Purpose                                                                                             |
-| ----------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `POST /runs`                  | `201` + `Location`        | Submit a task                                                                                       |
-| `GET /runs`                   | `200`                     | List runs, newest first, one page at a time                                                         |
-| `GET /runs/stream`            | `200` `text/event-stream` | Hear about run changes as they happen                                                               |
-| `GET /runs/workers`           | `200`                     | List workers: busy, idle or offline, with their current run and recent counts                       |
-| `GET /runs/stats`             | `200`                     | Queue counts, hourly run counts, stage times and tokens for the last `hours` (1 to 168, default 24) |
-| `GET /runs/{runId}`           | `200`                     | Read a run with its event history                                                                   |
-| `POST /runs/{runId}/decision` | `200`                     | Approve or reject a run held in `awaiting_approval`                                                 |
-| `POST /runs/{runId}/cancel`   | `200`                     | Cancel a `queued` or `running` run                                                                  |
-| `POST /runs/{runId}/retry`    | `201` + `Location`        | Queue a new run with a finished run's task, priority and tags                                       |
+| Method & path | Success | Purpose |
+|---|---|---|
+| `POST /runs` | `201` + `Location` | Submit a task |
+| `GET /runs` | `200` | List runs, newest first, one page at a time |
+| `GET /runs/stream` | `200` `text/event-stream` | Hear about run changes as they happen |
+| `GET /runs/workers` | `200` | List workers: busy, idle or offline, with their current run and recent counts |
+| `GET /runs/stats` | `200` | Queue counts, hourly run counts, stage times and tokens for the last `hours` (1 to 168, default 24) |
+| `GET /runs/{runId}` | `200` | Read a run with its event history |
+| `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
+| `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
+| `POST /runs/{runId}/retry` | `201` + `Location` | Queue a new run with a finished run's task, priority and tags |
+| `GET /runs/templates` | `200` | List every task template, sorted by name |
+| `POST /runs/templates` | `201` + `Location` | Save a template: a unique `name` (up to 64 characters) with a `task`, `priority` and `tags`; at most 200 are kept |
+| `DELETE /runs/templates/{templateId}` | `204` | Delete a template |
 
 `POST /runs` and `POST /runs/{runId}/retry` answer `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
@@ -553,11 +556,11 @@ returned as data, never interpreted. The stream's `run-event` carries `usage` bu
 `GET /runs/stream` is a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
 stream (`Accept: text/event-stream`; `curl -N` shows it). It sends:
 
-| Event                    | Data                                 | When                                                                                                 |
-| ------------------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `run`                    | The run, as in `GET /runs`           | A run row changes: submit, claim, stage change, completion, decision, cancel, requeue, failure       |
-| `run-event`              | The event, with its `runId` and `id` | An event is appended                                                                                 |
-| `: keep-alive` (comment) | none                                 | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
+| Event | Data | When |
+|---|---|---|
+| `run` | The run, as in `GET /runs` | A run row changes: submit, claim, stage change, completion, decision, cancel, requeue, failure |
+| `run-event` | The event, with its `runId` and `id` | An event is appended |
+| `: keep-alive` (comment) | none | Every `agent-runner.stream.keep-alive-interval` (default `15s`), so proxies keep the connection open |
 
 A heartbeat renewing a lease is not a change and sends nothing. A `run` event always carries the
 run's state at the moment it was sent, which can already be newer than the change that triggered
@@ -601,22 +604,25 @@ and the worker's `status` and event `kind`) accept only their documented strings
 Every error is a Problem Details (RFC 9457) body whose `type` is stable. Branch on `type`, never
 on `detail`:
 
-| `type`                                               | Status | Meaning                                                                                                          |
-| ---------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
-| `urn:agent-runner:problem:unauthenticated`           | `401`  | No valid API key                                                                                                 |
-| `urn:agent-runner:problem:forbidden`                 | `403`  | The key may not call this endpoint                                                                               |
-| `urn:agent-runner:problem:validation-failed`         | `400`  | A path, query, header, or body value is invalid; `errors` lists each `field`                                     |
-| `urn:agent-runner:problem:run-not-found`             | `404`  | No run has that id                                                                                               |
-| `urn:agent-runner:problem:run-not-held`              | `409`  | The worker does not hold that run at that `attempt`                                                              |
-| `urn:agent-runner:problem:run-not-awaiting-approval` | `409`  | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided)             |
-| `urn:agent-runner:problem:run-not-finished`          | `409`  | A retry was sent for a run that is not succeeded, failed or cancelled                                            |
-| `urn:agent-runner:problem:run-not-cancellable`       | `409`  | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled)             |
-| `urn:agent-runner:problem:idempotency-key-reused`    | `422`  | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`, or a retry of another run) |
-| `urn:agent-runner:problem:rate-limited`              | `429`  | The client submitted too often; `Retry-After` says when to retry                                                 |
-| `urn:agent-runner:problem:payload-too-large`         | `413`  | The request body is larger than `agent-runner.limits.max-request-bytes`                                          |
-| `urn:agent-runner:problem:length-required`           | `411`  | The request has a `Transfer-Encoding` (a chunked body); send a `Content-Length`                                  |
-| `urn:agent-runner:problem:queue-full`                | `503`  | The queue is full; `Retry-After` says when to retry                                                              |
-| `urn:agent-runner:problem:internal-error`            | `500`  | Anything else; the body carries no detail                                                                        |
+| `type` | Status | Meaning |
+|---|---|---|
+| `urn:agent-runner:problem:unauthenticated` | `401` | No valid API key |
+| `urn:agent-runner:problem:forbidden` | `403` | The key may not call this endpoint |
+| `urn:agent-runner:problem:validation-failed` | `400` | A path, query, header, or body value is invalid; `errors` lists each `field` |
+| `urn:agent-runner:problem:run-not-found` | `404` | No run has that id |
+| `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
+| `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
+| `urn:agent-runner:problem:run-not-finished` | `409` | A retry was sent for a run that is not succeeded, failed or cancelled |
+| `urn:agent-runner:problem:template-not-found` | `404` | No template has that id |
+| `urn:agent-runner:problem:template-name-taken` | `409` | Another template has that name |
+| `urn:agent-runner:problem:template-limit-reached` | `409` | 200 templates are saved; delete one first |
+| `urn:agent-runner:problem:run-not-cancellable` | `409` | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled) |
+| `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`, or a retry of another run) |
+| `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
+| `urn:agent-runner:problem:payload-too-large` | `413` | The request body is larger than `agent-runner.limits.max-request-bytes` |
+| `urn:agent-runner:problem:length-required` | `411` | The request has a `Transfer-Encoding` (a chunked body); send a `Content-Length` |
+| `urn:agent-runner:problem:queue-full` | `503` | The queue is full; `Retry-After` says when to retry |
+| `urn:agent-runner:problem:internal-error` | `500` | Anything else; the body carries no detail |
 
 Errors raised by the web layer itself for other reasons (a wrong method) keep the default
 `about:blank` type; an unknown path under `/api/v1` answers `401` without a key and `403` with one.
@@ -637,19 +643,19 @@ cd control-plane
 
 #### Browser access (CORS)
 
-Browsers may call `/api/v1/runs/**` (`GET` and `POST`) only from the origins listed in
-`agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
+Browsers may call `/api/v1/runs/**` (`GET` and `POST`, and `DELETE` under
+`/api/v1/runs/templates/**`) only from the origins listed in `agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
 explicit (`http://localhost:5173`); a wildcard is rejected at startup. Worker paths are never open
 to browsers.
 
 ### Worker
 
-| Method & path                                      | Success       | Purpose                                                                                                                                                              |
-| -------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /workers/{workerId}/claims?waitSeconds=N`    | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work                                                                                                  |
-| `POST /workers/{workerId}/runs/{runId}/events`     | `201`         | Report a stage starting or completing, with its output and token usage                                                                                               |
-| `POST /workers/{workerId}/runs/{runId}/completion` | `200`         | Complete the run as `succeeded` or `failed`, with an optional message and result; the run lands in `succeeded`, `failed` or `awaiting_approval` (see the gate below) |
-| `POST /workers/{workerId}/runs/{runId}/heartbeat`  | `200`         | Renew the lease while work continues                                                                                                                                 |
+| Method & path | Success | Purpose |
+|---|---|---|
+| `POST /workers/{workerId}/claims?waitSeconds=N` | `200` / `204` | Claim the next queued run, with a lease; waits up to `N` s for work |
+| `POST /workers/{workerId}/runs/{runId}/events` | `201` | Report a stage starting or completing, with its output and token usage |
+| `POST /workers/{workerId}/runs/{runId}/completion` | `200` | Complete the run as `succeeded` or `failed`, with an optional message and result; the run lands in `succeeded`, `failed` or `awaiting_approval` (see the gate below) |
+| `POST /workers/{workerId}/runs/{runId}/heartbeat` | `200` | Renew the lease while work continues |
 
 `waitSeconds` is `0` to `30` (`400` outside that range) and defaults to `0`, a short poll. A claim
 that finds no run waits for one: it returns `200` with the run as soon as one is queued, or `204`
@@ -702,9 +708,9 @@ agent-runner/
 
 Built in milestones, each triggered by the previous one breaking.
 
-1. Control plane + worker + atomic claim — _done_
-2. Heartbeats, lease expiry, requeue — _done_
-3. Push-based claiming (long-poll, `LISTEN/NOTIFY`, backpressure) — _current_
+1. Control plane + worker + atomic claim — *done*
+2. Heartbeats, lease expiry, requeue — *done*
+3. Push-based claiming (long-poll, `LISTEN/NOTIFY`, backpressure) — *current*
 4. Dashboard with live updates
 5. Real LLM calls in the worker
 6. Evaluation gates and human approval

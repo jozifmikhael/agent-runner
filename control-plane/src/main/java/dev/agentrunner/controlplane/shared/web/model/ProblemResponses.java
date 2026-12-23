@@ -71,6 +71,22 @@ public final class ProblemResponses {
 
     @Target({ ElementType.METHOD, ElementType.ANNOTATION_TYPE })
     @Retention(RetentionPolicy.RUNTIME)
+    @ApiResponse(responseCode = "404", description = "template-not-found",
+            content = @Content(mediaType = PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemResponse.class)))
+    public @interface TemplateNotFound {
+    }
+
+    @Target({ ElementType.METHOD, ElementType.ANNOTATION_TYPE })
+    @Retention(RetentionPolicy.RUNTIME)
+    @ApiResponse(responseCode = "409", description = "template-name-taken or template-limit-reached",
+            content = @Content(mediaType = PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemResponse.class)))
+    public @interface TemplateConflict {
+    }
+
+    @Target({ ElementType.METHOD, ElementType.ANNOTATION_TYPE })
+    @Retention(RetentionPolicy.RUNTIME)
     @ApiResponse(responseCode = "422", description = "idempotency-key-reused",
             content = @Content(mediaType = PROBLEM_JSON,
                     schema = @Schema(implementation = ProblemResponse.class)))
