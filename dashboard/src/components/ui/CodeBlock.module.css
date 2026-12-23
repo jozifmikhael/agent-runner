@@ -19,6 +19,12 @@
   overflow-wrap: anywhere;
 }
 
+.hidden {
+  margin: 0;
+  color: var(--warn);
+  font-size: 0.85rem;
+}
+
 .caption {
   color: var(--muted);
   font-size: 0.85rem;
