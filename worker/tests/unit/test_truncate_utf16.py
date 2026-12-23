@@ -23,5 +23,11 @@ def test_truncate_utf16_removes_nul() -> None:
     assert truncate_utf16("a\x00b", MAX_OUTPUT_LENGTH) == "ab"
 
 
+def test_truncate_utf16_replaces_a_lone_surrogate_with_a_question_mark() -> None:
+    assert truncate_utf16("a\ud800b" + GRINNING_FACE, MAX_OUTPUT_LENGTH) == (
+        "a?b" + GRINNING_FACE
+    )
+
+
 def test_truncate_utf16_leaves_short_text_alone() -> None:
     assert truncate_utf16("hello", MAX_OUTPUT_LENGTH) == "hello"

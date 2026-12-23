@@ -9,9 +9,11 @@ import {
 import {
   appendPage,
   isNewerOrSame,
+  loadedThrough,
   mergeEvents,
   mergeSnapshot,
   upsertRun,
+  type LoadedThrough,
   type StatusFilter,
 } from './merge';
 
@@ -34,6 +36,7 @@ export interface DetailState {
 export interface ApprovalsState {
   runs: readonly Run[];
   nextCursor: string | null;
+  loadedThrough: LoadedThrough;
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
@@ -47,6 +50,7 @@ export interface State {
   filter: StatusFilter;
   runs: readonly Run[];
   nextCursor: string | null;
+  loadedThrough: LoadedThrough;
   list: Load;
   loadingMore: boolean;
   moreError: string | null;
@@ -63,6 +67,7 @@ export const initialState: State = {
   filter: null,
   runs: [],
   nextCursor: null,
+  loadedThrough: null,
   list: { kind: 'loading' },
   loadingMore: false,
   moreError: null,
@@ -71,6 +76,7 @@ export const initialState: State = {
   approvals: {
     runs: [],
     nextCursor: null,
+    loadedThrough: null,
     list: { kind: 'loading' },
     loadingMore: false,
     moreError: null,
@@ -133,6 +139,7 @@ export function reducer(state: State, action: Action): State {
         filter: action.filter,
         runs: [],
         nextCursor: null,
+        loadedThrough: null,
         list: { kind: 'loading' },
         loadingMore: false,
         moreError: null,
@@ -143,7 +150,8 @@ export function reducer(state: State, action: Action): State {
       return { ...state, listArrivals: new Map(), moreArrivals: null };
     case 'listLoading':
       return { ...state, list: { kind: 'loading' } };
-    case 'listLoaded':
+    case 'listLoaded': {
+      const end = loadedThrough(action.runs, action.nextCursor);
       return {
         ...state,
         runs: mergeSnapshot(
@@ -151,14 +159,16 @@ export function reducer(state: State, action: Action): State {
           action.runs,
           state.filter,
           state.listArrivals ?? NO_ARRIVALS,
-          action.nextCursor !== null,
+          end,
         ),
         nextCursor: action.nextCursor,
+        loadedThrough: end,
         list: { kind: 'ready' },
         loadingMore: false,
         moreError: null,
         listArrivals: null,
       };
+    }
     case 'listFailed':
       // Keep what is on screen when only a background refresh failed.
       return state.list.kind === 'ready'
@@ -175,7 +185,8 @@ export function reducer(state: State, action: Action): State {
         moreError: null,
         moreArrivals: new Map(),
       };
-    case 'moreLoaded':
+    case 'moreLoaded': {
+      const end = loadedThrough(action.runs, action.nextCursor);
       return {
         ...state,
         runs: appendPage(
@@ -183,11 +194,14 @@ export function reducer(state: State, action: Action): State {
           action.runs,
           state.filter,
           state.moreArrivals ?? NO_ARRIVALS,
+          end,
         ),
         nextCursor: action.nextCursor,
+        loadedThrough: end,
         loadingMore: false,
         moreArrivals: null,
       };
+    }
     case 'moreFailed':
       return {
         ...state,
@@ -204,7 +218,8 @@ export function reducer(state: State, action: Action): State {
           moreArrivals: null,
         },
       };
-    case 'approvalsLoaded':
+    case 'approvalsLoaded': {
+      const end = loadedThrough(action.runs, action.nextCursor);
       return {
         ...state,
         approvals: {
@@ -213,9 +228,10 @@ export function reducer(state: State, action: Action): State {
             action.runs,
             AWAITING_APPROVAL,
             state.approvals.arrivals ?? NO_ARRIVALS,
-            action.nextCursor !== null,
+            end,
           ),
           nextCursor: action.nextCursor,
+          loadedThrough: end,
           list: { kind: 'ready' },
           loadingMore: false,
           moreError: null,
@@ -223,6 +239,7 @@ export function reducer(state: State, action: Action): State {
           moreArrivals: state.approvals.moreArrivals,
         },
       };
+    }
     case 'approvalsFailed':
       // As with the runs list: a failed background refresh leaves the queue showing.
       return state.approvals.list.kind === 'ready'
@@ -245,7 +262,8 @@ export function reducer(state: State, action: Action): State {
           moreArrivals: new Map(),
         },
       };
-    case 'approvalsMoreLoaded':
+    case 'approvalsMoreLoaded': {
+      const end = loadedThrough(action.runs, action.nextCursor);
       return {
         ...state,
         approvals: {
@@ -255,12 +273,15 @@ export function reducer(state: State, action: Action): State {
             action.runs,
             AWAITING_APPROVAL,
             state.approvals.moreArrivals ?? NO_ARRIVALS,
+            end,
           ),
           nextCursor: action.nextCursor,
+          loadedThrough: end,
           loadingMore: false,
           moreArrivals: null,
         },
       };
+    }
     case 'approvalsMoreFailed':
       return {
         ...state,
@@ -280,7 +301,7 @@ export function reducer(state: State, action: Action): State {
             state.approvals.runs,
             action.run,
             AWAITING_APPROVAL,
-            state.approvals.nextCursor !== null,
+            state.approvals.loadedThrough,
           ),
           arrivals: withArrival(state.approvals.arrivals, action.run),
           moreArrivals: withArrival(state.approvals.moreArrivals, action.run),
@@ -289,7 +310,7 @@ export function reducer(state: State, action: Action): State {
           state.runs,
           action.run,
           state.filter,
-          state.nextCursor !== null,
+          state.loadedThrough,
         ),
         listArrivals: withArrival(state.listArrivals, action.run),
         moreArrivals: withArrival(state.moreArrivals, action.run),

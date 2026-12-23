@@ -60,6 +60,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTemplates"];
+        put?: never;
+        post: operations["createTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/templates/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/workers": {
         parameters: {
             query?: never;
@@ -255,7 +287,7 @@ export interface components {
              * @description Stable identifier of the error; branch on this, never on detail
              * @enum {string}
              */
-            type?: "urn:agent-runner:problem:run-not-found" | "urn:agent-runner:problem:run-not-held" | "urn:agent-runner:problem:run-not-awaiting-approval" | "urn:agent-runner:problem:run-not-cancellable" | "urn:agent-runner:problem:run-not-finished" | "urn:agent-runner:problem:validation-failed" | "urn:agent-runner:problem:idempotency-key-reused" | "urn:agent-runner:problem:queue-full" | "urn:agent-runner:problem:rate-limited" | "urn:agent-runner:problem:payload-too-large" | "urn:agent-runner:problem:length-required" | "urn:agent-runner:problem:unauthenticated" | "urn:agent-runner:problem:forbidden" | "urn:agent-runner:problem:internal-error";
+            type?: "urn:agent-runner:problem:run-not-found" | "urn:agent-runner:problem:run-not-held" | "urn:agent-runner:problem:run-not-awaiting-approval" | "urn:agent-runner:problem:run-not-cancellable" | "urn:agent-runner:problem:run-not-finished" | "urn:agent-runner:problem:template-not-found" | "urn:agent-runner:problem:template-name-taken" | "urn:agent-runner:problem:template-limit-reached" | "urn:agent-runner:problem:validation-failed" | "urn:agent-runner:problem:idempotency-key-reused" | "urn:agent-runner:problem:queue-full" | "urn:agent-runner:problem:rate-limited" | "urn:agent-runner:problem:payload-too-large" | "urn:agent-runner:problem:length-required" | "urn:agent-runner:problem:unauthenticated" | "urn:agent-runner:problem:forbidden" | "urn:agent-runner:problem:internal-error";
         };
         RunCompletionRequest: {
             /** Format: int32 */
@@ -487,6 +519,27 @@ export interface components {
             submitted?: number;
             /** Format: int64 */
             succeeded?: number;
+        };
+        TemplateListResponse: {
+            templates?: components["schemas"]["TemplateResponse"][];
+        };
+        TemplateRequest: {
+            name: string;
+            /** @enum {string} */
+            priority?: "low" | "normal" | "high";
+            tags?: string[];
+            task: string;
+        };
+        TemplateResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            /** @enum {string} */
+            priority?: "low" | "normal" | "high";
+            tags?: string[];
+            task?: string;
         };
         WorkerListResponse: {
             /** Format: date-time */
@@ -794,6 +847,214 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description length-required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description payload-too-large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    listTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every template, sorted by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateListResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description length-required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description payload-too-large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    createTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Template created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateResponse"];
+                };
+            };
+            /** @description validation-failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description template-name-taken or template-limit-reached */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description length-required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description payload-too-large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    deleteTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Template deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation-failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description template-not-found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

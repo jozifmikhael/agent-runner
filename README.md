@@ -498,6 +498,9 @@ write the key to disk) and never in CI (a CI log is public).
 | `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 | `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
 | `POST /runs/{runId}/retry` | `201` + `Location` | Queue a new run with a finished run's task, priority and tags |
+| `GET /runs/templates` | `200` | List every task template, sorted by name |
+| `POST /runs/templates` | `201` + `Location` | Save a template: a unique `name` (up to 64 characters) with a `task`, `priority` and `tags`; at most 200 are kept |
+| `DELETE /runs/templates/{templateId}` | `204` | Delete a template |
 
 `POST /runs` and `POST /runs/{runId}/retry` answer `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
@@ -509,7 +512,8 @@ the queue is full, except in the narrow window where the original submission has
 `high`, default `normal`) and `tags` (up to 10, each 1-32 lowercase letters, digits or hyphens
 starting with a letter or digit, no duplicates, default `[]`). Workers claim the highest priority
 first, then the oldest, so a `low` run waits for as long as any `normal` or `high` run is queued.
-Tags are returned in the order sent. A `task` containing the NUL character gets `400`.
+Tags are returned in the order sent. A `task` containing the NUL character or an unpaired surrogate
+gets `400`.
 
 `POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
 underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
@@ -608,6 +612,9 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
 | `urn:agent-runner:problem:run-not-finished` | `409` | A retry was sent for a run that is not succeeded, failed or cancelled |
+| `urn:agent-runner:problem:template-not-found` | `404` | No template has that id |
+| `urn:agent-runner:problem:template-name-taken` | `409` | Another template has that name |
+| `urn:agent-runner:problem:template-limit-reached` | `409` | 200 templates are saved; delete one first |
 | `urn:agent-runner:problem:run-not-cancellable` | `409` | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`, or a retry of another run) |
 | `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
@@ -635,8 +642,8 @@ cd control-plane
 
 #### Browser access (CORS)
 
-Browsers may call `/api/v1/runs/**` (`GET` and `POST`) only from the origins listed in
-`agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
+Browsers may call `/api/v1/runs/**` (`GET` and `POST`, and `DELETE` under
+`/api/v1/runs/templates/**`) only from the origins listed in `agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
 explicit (`http://localhost:5173`); a wildcard is rejected at startup. Worker paths are never open
 to browsers.
 
@@ -662,14 +669,14 @@ Only `stage_completed` may carry `output` (a string) and `usage`
 64 characters, all five required, counts `>= 0`). `output` and the completion's `result` are each
 limited to 100,000 UTF-16 code units (a Java `String.length()`, not bytes). Completion also takes
 an optional `message` (up to 256 characters), stored on the `completed` event. The NUL character
-is rejected in `output`, `result` and `message`. A `stage_completed` retried after a timeout is
-stored twice; there is no deduplication yet.
+and unpaired surrogates are rejected in `output`, `result` and `message`. A `stage_completed`
+retried after a timeout is stored twice; there is no deduplication yet.
 
 A `succeeded` completion must carry `evaluation`: `{"passed": boolean, "score": number,
 "reasons": [string]}`. `score` is `0` to `1` and is rounded half-even to 3 decimals before it is
 gated and stored; `reasons` holds at most 10 strings of at most 500 UTF-16 code units each (empty
-is fine, NUL is rejected); `passed` and `score` are required. A `failed` completion must not carry
-one. Either mistake is a `400`.
+is fine, NUL and unpaired surrogates are rejected); `passed` and `score` are required. A `failed`
+completion must not carry one. Either mistake is a `400`.
 
 A run returns `evaluation` (`{"passed", "score", "reasons"}`, or `null` until a `succeeded`
 completion carries one) on `GET /runs/{id}` only, never in the list or the stream. `reasons` is

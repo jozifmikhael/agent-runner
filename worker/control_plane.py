@@ -90,13 +90,22 @@ def _raise_if_refused(response: requests.Response, worker_id: str) -> None:
         raise ControlPlaneAuthError(worker_id, response.status_code)
 
 
+def storable_text(text: str) -> str:
+    """Text the control plane accepts and UTF-8 can encode.
+
+    A model reply can hold NUL, which is removed, or a lone surrogate, which becomes
+    `?`. The control plane rejects both with 400.
+    """
+    return text.replace("\x00", "").encode("utf-8", errors="replace").decode("utf-8")
+
+
 def truncate_utf16(text: str, limit: int) -> str:
     """Cut `text` to `limit` UTF-16 code units, never splitting a surrogate pair.
 
     The control plane rejects a longer value with 400, so a long model answer is cut
-    here. NUL is removed too, because Postgres text cannot store it.
+    here, after `storable_text`.
     """
-    text = text.replace("\x00", "")
+    text = storable_text(text)
     units = 0
     for index, char in enumerate(text):
         width = SURROGATE_PAIR_UNITS if ord(char) > LAST_BMP_CODE_POINT else 1
