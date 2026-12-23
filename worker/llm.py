@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, Protocol
 
 import anthropic
 
-from control_plane import truncate_utf16
+from control_plane import storable_text, truncate_utf16
 
 MODEL_MAX_RETRIES = 2
 MODEL_TIMEOUT_SECONDS = 600
@@ -415,7 +415,7 @@ def _parse_result(stdout: str, returncode: int, *, wants_json: bool) -> ModelRep
             else None
         )
     usage, model = _usage_and_model(result.get("modelUsage"))
-    return ModelReply(text, stop_reason, model, usage)
+    return ModelReply(storable_text(text), stop_reason, model, usage)
 
 
 def _error_of(result: dict[str, Any]) -> Exception:
@@ -535,10 +535,13 @@ def _translate(error: Exception) -> Exception:
 
 
 def _text_of(response: Any) -> str:
-    return "".join(
-        block.text
-        for block in response.content
-        if getattr(block, "type", None) == "text"
+    # The next stage's prompt repeats this text, and the SDK cannot encode a surrogate.
+    return storable_text(
+        "".join(
+            block.text
+            for block in response.content
+            if getattr(block, "type", None) == "text"
+        )
     )
 
 

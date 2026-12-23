@@ -11,7 +11,8 @@ class PostgresTextValidatorTest {
     private final PostgresTextValidator validator = new PostgresTextValidator();
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "plain", "\uD83D\uDE00", "a\uD83D\uDE00b", "\uFFFD" })
+    @ValueSource(strings = { "", "plain", "\uD83D\uDE00", "a\uD83D\uDE00b", "\uD7FF",
+            "\uE000", "\uFFFD" })
     void acceptsTextPostgresStoresExactly(final String value) {
         assertThat(validator.isValid(value, null)).isTrue();
     }
@@ -22,8 +23,8 @@ class PostgresTextValidatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "a\u0000b", "a\uD800b", "\uD800", "\uDE00", "\uDE00\uD83D",
-            "\uD83D\uD83D\uDE00" })
+    @ValueSource(strings = { "a\u0000b", "a\uD800b", "\uD800", "\uDE00", "\uDFFF",
+            "\uDE00\uD83D", "\uD83D\uD83D\uDE00" })
     void refusesTextPostgresCannotStoreExactly(final String value) {
         assertThat(validator.isValid(value, null)).isFalse();
     }

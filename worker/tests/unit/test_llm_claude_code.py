@@ -124,6 +124,12 @@ def test_a_lone_surrogate_in_the_prompt_is_sent_as_a_question_mark(
     assert records(tmp_path)[0]["stdin"] == "<task>\na?b\n</task>"
 
 
+def test_a_lone_surrogate_and_nul_in_a_reply_are_cleaned(tmp_path: Path) -> None:
+    reply = _reply(fake_model(tmp_path, result(result="a\ud800b\x00c")))
+
+    assert reply.text == "a?bc"
+
+
 def test_each_call_runs_in_a_fresh_empty_temp_dir_that_is_removed(
     tmp_path: Path,
 ) -> None:
