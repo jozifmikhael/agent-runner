@@ -487,3 +487,25 @@ test('navReachesRunsAndApprovalsByKeyboard', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
   await expect(runs).toHaveAttribute('aria-current', 'page');
 });
+
+test('resultWithCodeBlockShowsCopyButton', async ({ page, request }) => {
+  const task = `e2e-${crypto.randomUUID()}`;
+  await postRun(request, task);
+  const run = await claimRunWithTask(request, task);
+  const markup =
+    '<img src=x onerror=alert(1)> ![x](https://example.invalid/x.png)';
+  await postWorker(request, run, 'completion', {
+    status: SUCCEEDED,
+    result: `${markup}\n\`\`\`python\nprint('hi')\n\`\`\`\n`,
+    evaluation: PASSING_EVALUATION,
+  });
+
+  await page.goto(`/runs/${run.id}`);
+
+  const result = page.getByRole('group', { name: 'Result' });
+  await expect(result.getByText(markup)).toBeVisible();
+  const block = result.getByRole('figure', { name: 'python' });
+  await expect(block.locator('pre')).toHaveText("print('hi')");
+  await expect(block.getByRole('button', { name: 'Copy' })).toBeVisible();
+  await expect(page.locator('img')).toHaveCount(0);
+});
