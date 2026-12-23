@@ -210,6 +210,30 @@ describe('reducer', () => {
       },
     );
 
+    it('showsARunThatEntersAfterTheLastLoadedRowLeft', () => {
+      const next = apply(
+        { type: 'filterChanged', filter: 'awaiting_approval' },
+        { type: 'listLoaded', runs: [NEWEST, OLDER], nextCursor: 'cursor-1' },
+        {
+          type: 'runReceived',
+          run: { ...OLDER, status: 'succeeded', updatedAt: T9 },
+        },
+        { type: 'runReceived', run: NEWER },
+        { type: 'runReceived', run: OLDEST },
+      );
+
+      expect(next.runs).toEqual([NEWEST, NEWER]);
+    });
+
+    it('aFullyLoadedListTakesARunPastItsLastRow', () => {
+      const next = apply(
+        { type: 'listLoaded', runs: [NEWEST], nextCursor: null },
+        { type: 'runReceived', run: OLDER },
+      );
+
+      expect(next.runs).toEqual([NEWEST, OLDER]);
+    });
+
     it('moreFailedClearsMoreArrivals', () => {
       const started = apply({ type: 'moreStarted' });
       expect(started.moreArrivals).toEqual(new Map());
@@ -325,6 +349,33 @@ describe('reducer', () => {
         expect(next.approvals.runs).toEqual(expected);
       },
     );
+
+    it('approvalsShowARunHeldAfterTheLastLoadedRowLeft', () => {
+      const next = apply(
+        {
+          type: 'approvalsLoaded',
+          runs: [NEWEST, OLDER],
+          nextCursor: 'cursor-1',
+        },
+        {
+          type: 'runReceived',
+          run: { ...OLDER, status: 'succeeded', updatedAt: T9 },
+        },
+        { type: 'runReceived', run: NEWER },
+        { type: 'runReceived', run: OLDEST },
+      );
+
+      expect(next.approvals.runs).toEqual([NEWEST, NEWER]);
+    });
+
+    it('fullyLoadedApprovalsTakeARunPastTheirLastRow', () => {
+      const next = apply(
+        { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: null },
+        { type: 'runReceived', run: OLDER },
+      );
+
+      expect(next.approvals.runs).toEqual([NEWEST, OLDER]);
+    });
 
     it('approvalsMoreFailedClearsMoreArrivals', () => {
       const next = apply(

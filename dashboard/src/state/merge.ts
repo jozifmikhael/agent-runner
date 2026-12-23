@@ -21,12 +21,26 @@ function matchesFilter(run: Run, filter: StatusFilter): boolean {
   return filter === null || run.status === filter;
 }
 
-/** Applies a run the stream (or a submit) delivered to the loaded page of the list. */
+/**
+ * Where the loaded rows end: the last row of the last page, as the server sent it, or null
+ * when no page follows. The next page starts after this row even if it has since left the
+ * list, so the last row still showing cannot stand in for it.
+ */
+export type LoadedThrough = Run | null;
+
+export function loadedThrough(
+  page: readonly Run[],
+  nextCursor: string | null,
+): LoadedThrough {
+  return nextCursor === null ? null : (page.at(-1) ?? null);
+}
+
+/** Applies a run the stream (or a submit) delivered to the loaded rows of the list. */
 export function upsertRun(
   runs: readonly Run[],
   incoming: Run,
   filter: StatusFilter,
-  hasMorePages: boolean,
+  end: LoadedThrough,
 ): readonly Run[] {
   const index = runs.findIndex((run) => run.id === incoming.id);
   const inFilter = matchesFilter(incoming, filter);
@@ -39,9 +53,8 @@ export function upsertRun(
   }
 
   if (!inFilter) return runs;
-  const last = runs.at(-1);
-  // Beyond the last loaded row it belongs to a page not loaded yet.
-  if (hasMorePages && last && compareRuns(incoming, last) > 0) return runs;
+  // Past the end it belongs to a page not loaded yet.
+  if (end && compareRuns(incoming, end) > 0) return runs;
   const position = runs.findIndex((run) => compareRuns(incoming, run) < 0);
   if (position < 0) return [...runs, incoming];
   return [...runs.slice(0, position), incoming, ...runs.slice(position)];
@@ -62,19 +75,19 @@ export function mergeEvents(
  * Appends a page, skipping runs the stream already inserted. The page was read before the
  * changes the stream delivered while the request was in flight, so those are applied again
  * on top of it: a newer copy replaces its row or removes it from the filter, and a run that
- * entered the filter past the last loaded row, which was skipped then, gets its place now.
+ * entered the filter past the end, which was skipped then, gets its place now.
  */
 export function appendPage(
   runs: readonly Run[],
   page: readonly Run[],
   filter: StatusFilter,
   arrivals: ReadonlyMap<string, Run>,
-  hasMorePages: boolean,
+  end: LoadedThrough,
 ): readonly Run[] {
   const known = new Set(runs.map((run) => run.id));
   const fresh = page.filter((run) => !known.has(run.id));
   return [...arrivals.values()].reduce<readonly Run[]>(
-    (rows, run) => upsertRun(rows, run, filter, hasMorePages),
+    (rows, run) => upsertRun(rows, run, filter, end),
     [...runs, ...fresh],
   );
 }
@@ -94,14 +107,15 @@ function newestKnown(
  * list (the same rule as the detail refetch). The snapshot is otherwise authoritative
  * for membership, except for a run delivered after the request was sent: its commit
  * can follow the snapshot's read, so it is kept (placed like any streamed run) and
- * every other stored row the snapshot does not contain is dropped.
+ * every other stored row the snapshot does not contain is dropped. Such a run need not be
+ * stored: it was skipped if it was past the end of the rows the snapshot replaces.
  */
 export function mergeSnapshot(
   stored: readonly Run[],
   snapshot: readonly Run[],
   filter: StatusFilter,
   arrived: ReadonlyMap<string, Run>,
-  hasMorePages: boolean,
+  end: LoadedThrough,
 ): readonly Run[] {
   const byId = new Map(stored.map((run) => [run.id, run]));
   const merged = snapshot.flatMap((run) => {
@@ -110,10 +124,11 @@ export function mergeSnapshot(
     return matchesFilter(known, filter) ? [known] : [];
   });
   const inSnapshot = new Set(snapshot.map((run) => run.id));
-  return stored
-    .filter((run) => arrived.has(run.id) && !inSnapshot.has(run.id))
+  return [...arrived.values()]
+    .filter((run) => !inSnapshot.has(run.id))
     .reduce<readonly Run[]>(
-      (runs, run) => upsertRun(runs, run, filter, hasMorePages),
+      (runs, run) =>
+        upsertRun(runs, newestKnown(byId.get(run.id), run) ?? run, filter, end),
       merged,
     );
 }
