@@ -498,6 +498,9 @@ write the key to disk) and never in CI (a CI log is public).
 | `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 | `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
 | `POST /runs/{runId}/retry` | `201` + `Location` | Queue a new run with a finished run's task, priority and tags |
+| `GET /runs/templates` | `200` | List every task template, sorted by name |
+| `POST /runs/templates` | `201` + `Location` | Save a template: a unique `name` (up to 64 characters) with a `task`, `priority` and `tags`; at most 200 are kept |
+| `DELETE /runs/templates/{templateId}` | `204` | Delete a template |
 
 `POST /runs` and `POST /runs/{runId}/retry` answer `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
