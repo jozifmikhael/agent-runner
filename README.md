@@ -131,7 +131,8 @@ claimed run is not completed: its lease lapses and the run is requeued.
 ## Dashboard
 
 `dashboard/` is a Vite + React + TypeScript app that lists runs, shows a run's event timeline,
-lets you submit a task, and updates live from `GET /runs/stream`. It needs Node 22 and a control
+lets you submit a task, and updates live from `GET /runs/stream`. Its Overview page (`/overview`)
+shows `GET /runs/stats`, refreshed every 10 s while the tab is visible. It needs Node 22 and a control
 plane on `http://127.0.0.1:8080` (the dev and preview servers proxy `/api` there).
 
 ```sh

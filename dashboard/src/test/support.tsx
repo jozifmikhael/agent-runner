@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import { App } from '../App';
 import { createClient } from '../api/client';
-import type { Run, RunEvent } from '../api/types';
+import type { Run, RunEvent, RunStats, StatsBucket } from '../api/types';
 import { RunsProvider, type StreamSource } from '../state/RunsProvider';
 
 export const READY_STATE_OPEN = 1;
@@ -59,6 +59,44 @@ export function makeEvent(overrides: Partial<RunEvent> = {}): RunEvent {
     kind: 'stage_started',
     stage: 'plan',
     createdAt: '2026-01-01T00:00:01Z',
+    ...overrides,
+  };
+}
+
+const HOUR_MS = 3_600_000;
+const FIRST_HOUR = Date.parse('2026-01-01T00:00:00Z');
+
+/** Stats for a window of `hours` with nothing in it. */
+export function makeStats(
+  overrides: Partial<RunStats> = {},
+  hours = 24,
+): RunStats {
+  const none = {
+    submitted: 0,
+    succeeded: 0,
+    failed: 0,
+    cancelled: 0,
+    held: 0,
+  };
+  const buckets: StatsBucket[] = Array.from({ length: hours }, (_, index) => ({
+    hourStart: new Date(FIRST_HOUR + index * HOUR_MS).toISOString(),
+    ...none,
+  }));
+  return {
+    generatedAt: '2026-01-02T00:00:00Z',
+    hours,
+    queue: { queued: 0, running: 0, awaitingApproval: 0 },
+    buckets,
+    totals: none,
+    stages: [],
+    tokens: {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 0,
+      runsWithUsage: 0,
+      avgTokensPerRun: 0,
+    },
     ...overrides,
   };
 }
