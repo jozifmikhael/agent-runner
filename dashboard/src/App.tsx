@@ -15,6 +15,7 @@ export function App() {
           agent-runner
         </Link>
         <nav aria-label="Main" className={styles.nav}>
+          <NavLink to="/overview">Overview</NavLink>
           <NavLink to="/" end>
             Runs
           </NavLink>
