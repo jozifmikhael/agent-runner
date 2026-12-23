@@ -9,11 +9,13 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { useSearchParams } from 'react-router';
 import type { Client } from '../api/client';
 import { isRun, isRunEvent } from '../api/client';
 import { ApiError, RUN_NOT_FOUND, describeError } from '../api/errors';
 import { AWAITING_APPROVAL, type Run } from '../api/types';
-import type { StatusFilter } from './merge';
+import { parseFilter } from './filters';
+import type { RunFilter } from './merge';
 import { initialState, reducer, type State } from './reducer';
 
 export const STREAM_RETRY_INITIAL_MS = 1000;
@@ -36,7 +38,7 @@ export const browserStream: StreamFactory = () => new EventSource(STREAM_URL);
 interface RunsContextValue {
   state: State;
   client: Client;
-  setFilter(filter: StatusFilter): void;
+  setFilter(filter: RunFilter): void;
   reloadList(): void;
   loadMore(): void;
   reloadApprovals(): void;
@@ -85,9 +87,15 @@ export function RunsProvider({
   createStream: StreamFactory;
   children: ReactNode;
 }) {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [params] = useSearchParams();
+  // Read once, so a page opened on a filtered URL never asks for the unfiltered list.
+  const [state, dispatch] = useReducer(reducer, params, (url) => ({
+    ...initialState,
+    filter: parseFilter(url),
+  }));
   const stateRef = useRef(state);
   const listRequest = useRef(0);
+  const listAbort = useRef<AbortController | null>(null);
   const approvalsRequest = useRef(0);
   const moreRequest = useRef(0);
   const detailRequest = useRef(0);
@@ -100,12 +108,14 @@ export function RunsProvider({
   });
 
   const loadList = useCallback(
-    async (filter: StatusFilter) => {
+    async (filter: RunFilter) => {
       const request = ++listRequest.current;
+      listAbort.current?.abort();
+      const { signal } = (listAbort.current = new AbortController());
       // A run delivered after this point may be missing from the snapshot.
       dispatch({ type: 'listRequested' });
       try {
-        const page = await client.listRuns({ status: filter });
+        const page = await client.listRuns({ ...filter, signal });
         if (request !== listRequest.current) return;
         dispatch({
           type: 'listLoaded',
@@ -224,7 +234,7 @@ export function RunsProvider({
     void loadApprovals();
   }, [loadApprovals]);
 
-  const setFilter = useCallback((filter: StatusFilter) => {
+  const setFilter = useCallback((filter: RunFilter) => {
     dispatch({ type: 'filterChanged', filter });
   }, []);
 
@@ -240,7 +250,7 @@ export function RunsProvider({
     dispatch({ type: 'moreStarted', request, cursor: nextCursor });
     try {
       const page = await client.listRuns({
-        status: filter,
+        ...filter,
         cursor: nextCursor,
       });
       dispatch({

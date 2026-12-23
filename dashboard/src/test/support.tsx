@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import { App } from '../App';
@@ -46,6 +47,8 @@ export function makeRun(overrides: Partial<Run> = {}): Run {
     task: 'write a haiku',
     status: 'queued',
     attempt: 0,
+    priority: 'normal',
+    tags: [],
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -130,6 +133,7 @@ export function renderApp(
   fetchMock: ReturnType<typeof vi.fn<typeof fetch>>,
   route = '/',
   onCreateStream: () => void = () => {},
+  extra: ReactNode = null,
 ) {
   const streams: FakeStream[] = [];
   const createStream = () => {
@@ -145,6 +149,7 @@ export function renderApp(
         createStream={createStream}
       >
         <App />
+        {extra}
       </RunsProvider>
     </MemoryRouter>,
   );

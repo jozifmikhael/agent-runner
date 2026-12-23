@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { json, makeRun, makeStats, page, problem } from '../test/support';
-import { createClient } from './client';
+import { createClient, type Client } from './client';
 import {
   ApiError,
   QUEUE_FULL,
@@ -305,6 +305,41 @@ describe('run statistics', () => {
     ['stageName', { ...valid, stages: [{ ...STAGE, stage: 7 }] }],
   ])('refusesMalformedStats (%s)', async (_name, body) => {
     expect(await failureOf(statsFor(body))).toBeInstanceOf(
+      UnexpectedResponseError,
+    );
+  });
+});
+
+describe('client list filters', () => {
+  const urlFor = async (options: Parameters<Client['listRuns']>[0]) => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(page([])));
+    await createClient(fetchMock).listRuns(options);
+    return String(fetchMock.mock.calls[0]?.[0]);
+  };
+
+  it('sendsTheTagAndSearchEncoded', async () => {
+    expect(await urlFor({ status: null, tag: 'ui', q: 'a&limit=1 #' })).toBe(
+      '/api/v1/runs?limit=20&tag=ui&q=a%26limit%3D1+%23',
+    );
+  });
+
+  it('omitsAnEmptyTagAndSearch', async () => {
+    expect(await urlFor({ status: null, tag: '', q: '' })).toBe(
+      '/api/v1/runs?limit=20',
+    );
+  });
+
+  it.each([
+    ['no tags', { tags: undefined }],
+    ['tags as a string', { tags: 'ui' }],
+    ['a tag that is not a string', { tags: [1] }],
+    ['no priority', { priority: undefined }],
+  ])('rejectsARunWith %s', async (_case, override) => {
+    const client = clientReturning(
+      json({ items: [{ ...makeRun(), ...override }] }),
+    );
+
+    expect(await failureOf(client.listRuns(LIST))).toBeInstanceOf(
       UnexpectedResponseError,
     );
   });

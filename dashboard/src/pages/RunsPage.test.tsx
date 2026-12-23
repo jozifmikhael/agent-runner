@@ -5,8 +5,10 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { useLocation } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QUEUE_FULL } from '../api/errors';
+import { SEARCH_DEBOUNCE_MS } from '../components/TextFilter';
 import { json, makeRun, page, problem, renderApp } from '../test/support';
 
 const A = makeRun({
@@ -267,5 +269,279 @@ describe('runs list', () => {
     );
 
     expect(await screen.findByText('Request failed (HTTP 503)')).toBeTruthy();
+  });
+});
+
+const TAGGED = makeRun({
+  id: '00000000-0000-4000-8000-00000000000d',
+  task: 'task tagged',
+  priority: 'high',
+  tags: ['ui', 'docs'],
+});
+
+/** Every list request but the approvals queue's, as its query parameters. */
+const listQueries = (mock: ReturnType<typeof fetchReturning>) =>
+  listRequests(mock).map(([url]) =>
+    Object.fromEntries(new URL(String(url), 'http://x').searchParams),
+  );
+
+const fetchRuns = (items = [TAGGED]) =>
+  vi.fn<typeof fetch>(async (input) =>
+    json(String(input).includes(APPROVALS_QUERY) ? page([]) : page(items)),
+  );
+
+const field = (label: string) =>
+  screen.getByLabelText(label) as HTMLInputElement;
+const enter = (label: string, value: string) =>
+  fireEvent.change(field(label), { target: { value } });
+const elapse = (ms: number) =>
+  act(async () => {
+    vi.advanceTimersByTime(ms);
+  });
+
+/** The query string of the page's current URL. */
+function renderAt(mock: ReturnType<typeof fetchReturning>, route = '/') {
+  const search = { current: '' };
+  function Spy() {
+    search.current = useLocation().search;
+    return null;
+  }
+  const view = renderApp(mock, route, undefined, <Spy />);
+  return { ...view, search };
+}
+
+describe('filters', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('showsThePriorityAndTagsOfEachRun', async () => {
+    renderApp(fetchRuns());
+
+    const [row] = await rows();
+
+    const cells = within(row!).getAllByRole('cell');
+    expect(cells[2]!.textContent).toBe('high');
+    expect(
+      within(cells[3]!)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['ui', 'docs']);
+  });
+
+  it('filtersRoundTripThroughUrl', async () => {
+    const mock = fetchRuns();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { search } = renderAt(mock, '/?status=queued&tag=ui&q=task');
+    await rows();
+
+    expect(listQueries(mock)).toEqual([
+      { limit: '20', status: 'queued', tag: 'ui', q: 'task' },
+    ]);
+    expect(field('Status').value).toBe('queued');
+    expect(field('Tag').value).toBe('ui');
+    expect(field('Search').value).toBe('task');
+
+    enter('Search', 'a & b=c');
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(search.current).toBe('?status=queued&tag=ui&q=a+%26+b%3Dc');
+    expect(listQueries(mock).at(-1)).toEqual({
+      limit: '20',
+      status: 'queued',
+      tag: 'ui',
+      q: 'a & b=c',
+    });
+
+    enter('Search', '');
+    enter('Tag', '');
+    await elapse(SEARCH_DEBOUNCE_MS);
+    fireEvent.change(field('Status'), { target: { value: '' } });
+
+    await waitFor(() => expect(search.current).toBe(''));
+    expect(listQueries(mock).at(-1)).toEqual({ limit: '20' });
+  });
+
+  it.each([
+    ['an underscore', 'tag=a_b'],
+    ['an uppercase letter', 'tag=Ui'],
+    ['33 characters', `tag=${'a'.repeat(33)}`],
+    ['an empty value', 'tag='],
+  ])('invalidTagParamIsDropped (%s)', async (_case, query) => {
+    const mock = fetchRuns();
+    const { search } = renderAt(mock, `/?${query}&status=queued`);
+    await rows();
+
+    await waitFor(() => expect(search.current).toBe('?status=queued'));
+    expect(listQueries(mock)).toEqual([{ limit: '20', status: 'queued' }]);
+  });
+
+  it.each([
+    ['101 characters', `q=${'a'.repeat(101)}`],
+    ['a NUL', 'q=a%00b'],
+    ['an empty value', 'q='],
+  ])('invalidSearchParamIsDropped (%s)', async (_case, query) => {
+    const mock = fetchRuns();
+    const { search } = renderAt(mock, `/?${query}&tag=ui`);
+    await rows();
+
+    await waitFor(() => expect(search.current).toBe('?tag=ui'));
+    expect(listQueries(mock)).toEqual([{ limit: '20', tag: 'ui' }]);
+  });
+
+  it('aSearchOf100CharactersIsKept', async () => {
+    const mock = fetchRuns();
+    renderApp(mock, `/?q=${'a'.repeat(100)}`);
+    await rows();
+
+    expect(listQueries(mock)).toEqual([{ limit: '20', q: 'a'.repeat(100) }]);
+    expect(field('Search').maxLength).toBe(100);
+  });
+
+  it('unknownStatusParamIsDropped', async () => {
+    const mock = fetchRuns();
+    const { search } = renderAt(mock, '/?status=done');
+    await rows();
+
+    await waitFor(() => expect(search.current).toBe(''));
+    expect(listQueries(mock)).toEqual([{ limit: '20' }]);
+  });
+
+  it('searchDebouncesAndAbortsEarlierRequest', async () => {
+    const signals: AbortSignal[] = [];
+    const mock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes(APPROVALS_QUERY)) return json(page([]));
+      if (!url.includes('q=')) return json(page([TAGGED]));
+      signals.push(init!.signal!);
+      return new Promise<Response>(() => {});
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderApp(mock);
+    await rows();
+
+    enter('Search', 't');
+    await elapse(SEARCH_DEBOUNCE_MS - 1);
+    enter('Search', 'ta');
+    await elapse(SEARCH_DEBOUNCE_MS - 1);
+    expect(listRequests(mock)).toHaveLength(1);
+    await elapse(1);
+    expect(listQueries(mock).at(-1)).toEqual({ limit: '20', q: 'ta' });
+    expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+
+    enter('Search', 'tas');
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(listRequests(mock)).toHaveLength(3);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+  });
+
+  it('aTagAndASearchTypedTogetherBothApply', async () => {
+    const mock = fetchRuns();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { search } = renderAt(mock);
+    await rows();
+
+    enter('Search', 'task');
+    enter('Tag', 'ui');
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(search.current).toBe('?tag=ui&q=task');
+  });
+
+  it('aPendingSearchKeepsAFilterChosenWhileItWaited', async () => {
+    const mock = fetchRuns();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { search } = renderAt(mock);
+    await rows();
+
+    enter('Search', 'task');
+    fireEvent.change(field('Status'), { target: { value: 'queued' } });
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(search.current).toBe('?status=queued&q=task');
+  });
+
+  it('aPendingSearchIsDroppedWhenThePageIsLeft', async () => {
+    const mock = fetchRuns();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { search } = renderAt(mock);
+    await rows();
+
+    enter('Search', 'task');
+    fireEvent.click(screen.getByRole('link', { name: /^Needs approval/ }));
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(search.current).toBe('');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Needs approval',
+    );
+  });
+
+  it('aURLChangeFromOutsideReplacesTheTypedSearch', async () => {
+    const mock = fetchRuns();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { search } = renderAt(mock, '/?q=old');
+    await rows();
+
+    enter('Search', 'pending');
+    fireEvent.click(screen.getByRole('link', { name: 'Runs' }));
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(search.current).toBe('');
+    expect(field('Search').value).toBe('');
+  });
+
+  it('anInvalidTypedTagIsMarkedAndNotRequested', async () => {
+    const mock = fetchRuns();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { search } = renderAt(mock, '/?tag=ui');
+    await rows();
+
+    enter('Tag', 'a_b');
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(field('Tag').getAttribute('aria-invalid')).toBe('true');
+    expect(search.current).toBe('?tag=ui');
+    expect(listRequests(mock)).toHaveLength(1);
+
+    enter('Tag', ' Docs ');
+    await elapse(SEARCH_DEBOUNCE_MS);
+
+    expect(field('Tag').getAttribute('aria-invalid')).toBe('false');
+    expect(search.current).toBe('?tag=docs');
+  });
+
+  it('tagButtonSetsTagFilter', async () => {
+    const mock = fetchRuns();
+    const { search } = renderAt(mock, '/?status=queued');
+    await rows();
+
+    fireEvent.click(screen.getByRole('button', { name: 'docs' }));
+
+    await waitFor(() => expect(search.current).toBe('?status=queued&tag=docs'));
+    expect(field('Tag').value).toBe('docs');
+    await waitFor(() =>
+      expect(listQueries(mock).at(-1)).toEqual({
+        limit: '20',
+        status: 'queued',
+        tag: 'docs',
+      }),
+    );
+  });
+
+  it('loadMoreKeepsTheTagAndSearch', async () => {
+    const mock = fetchReturning(page([TAGGED], 'cursor-1'), page([]));
+    renderApp(mock, '/?tag=ui&q=task');
+    await rows();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await waitFor(() =>
+      expect(listQueries(mock)[1]).toEqual({
+        limit: '20',
+        tag: 'ui',
+        q: 'task',
+        cursor: 'cursor-1',
+      }),
+    );
   });
 });

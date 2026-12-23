@@ -1,6 +1,21 @@
 import type { Run, RunEvent, RunStatus } from '../api/types';
 
-export type StatusFilter = RunStatus | null;
+/** What the runs list shows; a null part does not filter. */
+export interface RunFilter {
+  status: RunStatus | null;
+  tag: string | null;
+  q: string | null;
+}
+
+export const NO_FILTER: RunFilter = { status: null, tag: null, q: null };
+
+export function statusFilter(status: RunStatus): RunFilter {
+  return { ...NO_FILTER, status };
+}
+
+export function sameFilter(a: RunFilter, b: RunFilter): boolean {
+  return a.status === b.status && a.tag === b.tag && a.q === b.q;
+}
 
 function time(iso: string): number {
   return Date.parse(iso);
@@ -17,8 +32,18 @@ export function isNewerOrSame(incoming: Run, stored: Run): boolean {
   return time(incoming.updatedAt) >= time(stored.updatedAt);
 }
 
-function matchesFilter(run: Run, filter: StatusFilter): boolean {
-  return filter === null || run.status === filter;
+// The server's ILIKE lowercases each character on its own: toLowerCase alone would turn İ
+// into two characters and a word-final Σ into ς, and drop a run the server matches.
+function foldCase(text: string): string {
+  return text.replaceAll('İ', 'i').replaceAll('Σ', 'σ').toLowerCase();
+}
+
+function matchesFilter(run: Run, { status, tag, q }: RunFilter): boolean {
+  return (
+    (status === null || run.status === status) &&
+    (tag === null || run.tags.includes(tag)) &&
+    (q === null || foldCase(run.task).includes(foldCase(q)))
+  );
 }
 
 /**
@@ -39,7 +64,7 @@ export function loadedThrough(
 export function upsertRun(
   runs: readonly Run[],
   incoming: Run,
-  filter: StatusFilter,
+  filter: RunFilter,
   end: LoadedThrough,
 ): readonly Run[] {
   const index = runs.findIndex((run) => run.id === incoming.id);
@@ -80,7 +105,7 @@ export function mergeEvents(
 export function appendPage(
   runs: readonly Run[],
   page: readonly Run[],
-  filter: StatusFilter,
+  filter: RunFilter,
   arrivals: ReadonlyMap<string, Run>,
   end: LoadedThrough,
 ): readonly Run[] {
@@ -113,7 +138,7 @@ function newestKnown(
 export function mergeSnapshot(
   stored: readonly Run[],
   snapshot: readonly Run[],
-  filter: StatusFilter,
+  filter: RunFilter,
   arrived: ReadonlyMap<string, Run>,
   end: LoadedThrough,
 ): readonly Run[] {

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Run } from '../api/types';
 import { makeEvent, makeRun } from '../test/support';
-import { appendPage, mergeEvents, mergeSnapshot, upsertRun } from './merge';
+import {
+  appendPage,
+  mergeEvents,
+  mergeSnapshot,
+  NO_FILTER,
+  statusFilter,
+  upsertRun,
+} from './merge';
 
 const OLDER = makeRun({ id: 'a', createdAt: '2026-01-01T00:00:00Z' });
 const NEWER = makeRun({ id: 'b', createdAt: '2026-01-02T00:00:00Z' });
@@ -9,7 +16,7 @@ const NEWEST = makeRun({ id: 'c', createdAt: '2026-01-03T00:00:00Z' });
 
 describe('upsertRun', () => {
   it('insertsAnUnknownRunInCreatedAtDescendingOrder', () => {
-    const result = upsertRun([NEWEST, OLDER], NEWER, null, null);
+    const result = upsertRun([NEWEST, OLDER], NEWER, NO_FILTER, null);
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
   });
@@ -18,35 +25,40 @@ describe('upsertRun', () => {
     const low = makeRun({ id: 'a', createdAt: OLDER.createdAt });
     const high = makeRun({ id: 'z', createdAt: OLDER.createdAt });
 
-    const result = upsertRun([low], high, null, null);
+    const result = upsertRun([low], high, NO_FILTER, null);
 
     expect(result.map((run) => run.id)).toEqual(['z', 'a']);
   });
 
   it('ignoresAnUnknownRunBeyondTheLastLoadedRowWhenMorePagesExist', () => {
-    const result = upsertRun([NEWEST, NEWER], OLDER, null, NEWER);
+    const result = upsertRun([NEWEST, NEWER], OLDER, NO_FILTER, NEWER);
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b']);
   });
 
   it('appendsAnUnknownRunBeyondTheLastRowWhenNoMorePagesRemain', () => {
-    const result = upsertRun([NEWEST, NEWER], OLDER, null, null);
+    const result = upsertRun([NEWEST, NEWER], OLDER, NO_FILTER, null);
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
   });
 
   it('insertsARunBeforeTheEndWhoseRowHasLeft', () => {
-    expect(upsertRun([NEWEST], NEWER, null, OLDER)).toEqual([NEWEST, NEWER]);
+    expect(upsertRun([NEWEST], NEWER, NO_FILTER, OLDER)).toEqual([
+      NEWEST,
+      NEWER,
+    ]);
   });
 
   it('ignoresARunBeyondTheEndWhenNoRowIsLeft', () => {
-    expect(upsertRun([], OLDER, null, NEWER)).toEqual([]);
+    expect(upsertRun([], OLDER, NO_FILTER, NEWER)).toEqual([]);
   });
 
   it('ignoresAnUnknownRunOutsideTheFilter', () => {
     const running = makeRun({ id: 'x', status: 'running' });
 
-    expect(upsertRun([OLDER], running, 'queued', null)).toEqual([OLDER]);
+    expect(upsertRun([OLDER], running, statusFilter('queued'), null)).toEqual([
+      OLDER,
+    ]);
   });
 
   it('doesNotOverwriteANewerRunWithAnOlderOne', () => {
@@ -61,14 +73,14 @@ describe('upsertRun', () => {
       updatedAt: '2026-01-01T00:00:01Z',
     });
 
-    expect(upsertRun([stored], stale, null, null)).toEqual([stored]);
+    expect(upsertRun([stored], stale, NO_FILTER, null)).toEqual([stored]);
   });
 
   it('replacesWhenUpdatedAtIsEqual', () => {
     const stored = makeRun({ id: 'a', status: 'queued' });
     const same = makeRun({ id: 'a', status: 'running' });
 
-    expect(upsertRun([stored], same, null, null)).toEqual([same]);
+    expect(upsertRun([stored], same, NO_FILTER, null)).toEqual([same]);
   });
 
   it('removesARunWhoseNewStatusLeavesTheFilter', () => {
@@ -79,7 +91,9 @@ describe('upsertRun', () => {
       updatedAt: '2026-01-01T00:00:09Z',
     });
 
-    expect(upsertRun([stored], moved, 'queued', null)).toEqual([]);
+    expect(upsertRun([stored], moved, statusFilter('queued'), null)).toEqual(
+      [],
+    );
   });
 
   it('keepsARunWhoseStaleUpdateWouldHaveLeftTheFilter', () => {
@@ -94,7 +108,9 @@ describe('upsertRun', () => {
       updatedAt: '2026-01-01T00:00:01Z',
     });
 
-    expect(upsertRun([stored], stale, 'queued', null)).toEqual([stored]);
+    expect(upsertRun([stored], stale, statusFilter('queued'), null)).toEqual([
+      stored,
+    ]);
   });
 });
 
@@ -123,7 +139,7 @@ describe('appendPage', () => {
   const T9 = '2026-01-01T00:00:09Z';
 
   it('appendPageSkipsRowsAlreadyListed', () => {
-    const result = appendPage([NEWER], [NEWER, OLDER], null, NONE, null);
+    const result = appendPage([NEWER], [NEWER, OLDER], NO_FILTER, NONE, null);
 
     expect(result.map((run) => run.id)).toEqual(['b', 'a']);
   });
@@ -135,7 +151,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [NEWER],
       [queued],
-      'queued',
+      statusFilter('queued'),
       new Map([[claimed.id, claimed]]),
       null,
     );
@@ -150,7 +166,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [NEWER],
       [page],
-      'queued',
+      statusFilter('queued'),
       new Map([[older.id, older]]),
       null,
     );
@@ -165,7 +181,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [NEWER],
       [page],
-      null,
+      NO_FILTER,
       new Map([[newer.id, newer]]),
       null,
     );
@@ -177,7 +193,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [NEWEST],
       [OLDER],
-      null,
+      NO_FILTER,
       new Map([[NEWER.id, NEWER]]),
       OLDER,
     );
@@ -194,7 +210,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [first],
       [last],
-      'queued',
+      statusFilter('queued'),
       new Map<string, Run>([
         [claimed.id, claimed],
         [requeued.id, requeued],
@@ -209,7 +225,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [NEWEST],
       [NEWER],
-      null,
+      NO_FILTER,
       new Map([[OLDER.id, OLDER]]),
       NEWER,
     );
@@ -221,7 +237,7 @@ describe('appendPage', () => {
     const result = appendPage(
       [NEWEST],
       [NEWER],
-      null,
+      NO_FILTER,
       new Map([[OLDER.id, OLDER]]),
       null,
     );
@@ -240,27 +256,35 @@ describe('mergeSnapshot', () => {
   const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
   it('keepsAStoredRunThatIsNewerThanTheSnapshotCopy', () => {
-    expect(mergeSnapshot([fresh], [stale], null, NO_ARRIVALS, null)).toEqual([
-      fresh,
-    ]);
+    expect(
+      mergeSnapshot([fresh], [stale], NO_FILTER, NO_ARRIVALS, null),
+    ).toEqual([fresh]);
   });
 
   it('takesTheSnapshotCopyWhenItIsNewerOrSame', () => {
-    expect(mergeSnapshot([stale], [fresh], null, NO_ARRIVALS, null)).toEqual([
-      fresh,
-    ]);
-    expect(mergeSnapshot([fresh], [fresh], null, NO_ARRIVALS, null)).toEqual([
-      fresh,
-    ]);
+    expect(
+      mergeSnapshot([stale], [fresh], NO_FILTER, NO_ARRIVALS, null),
+    ).toEqual([fresh]);
+    expect(
+      mergeSnapshot([fresh], [fresh], NO_FILTER, NO_ARRIVALS, null),
+    ).toEqual([fresh]);
   });
 
   it('dropsAStoredRunTheSnapshotDoesNotContain', () => {
-    expect(mergeSnapshot([fresh], [], null, NO_ARRIVALS, null)).toEqual([]);
+    expect(mergeSnapshot([fresh], [], NO_FILTER, NO_ARRIVALS, null)).toEqual(
+      [],
+    );
   });
 
   it('dropsANewerStoredRunThatLeftTheFilter', () => {
     expect(
-      mergeSnapshot([fresh], [stale], 'queued', NO_ARRIVALS, null),
+      mergeSnapshot(
+        [fresh],
+        [stale],
+        statusFilter('queued'),
+        NO_ARRIVALS,
+        null,
+      ),
     ).toEqual([]);
   });
 
@@ -268,7 +292,7 @@ describe('mergeSnapshot', () => {
     const result = mergeSnapshot(
       [NEWEST],
       [NEWER, OLDER],
-      null,
+      NO_FILTER,
       new Map([['c', NEWEST]]),
       null,
     );
@@ -280,7 +304,7 @@ describe('mergeSnapshot', () => {
     const result = mergeSnapshot(
       [NEWEST],
       [NEWEST, OLDER],
-      null,
+      NO_FILTER,
       new Map([['b', NEWER]]),
       OLDER,
     );
@@ -290,7 +314,7 @@ describe('mergeSnapshot', () => {
 
   it('keepsTheStoredCopyOfAnArrivedRunWhenItIsNewer', () => {
     expect(
-      mergeSnapshot([fresh], [], null, new Map([['a', stale]]), null),
+      mergeSnapshot([fresh], [], NO_FILTER, new Map([['a', stale]]), null),
     ).toEqual([fresh]);
   });
 
@@ -298,7 +322,7 @@ describe('mergeSnapshot', () => {
     const result = mergeSnapshot(
       [NEWER],
       [NEWEST, OLDER],
-      null,
+      NO_FILTER,
       new Map([['b', NEWER]]),
       null,
     );
@@ -316,7 +340,7 @@ describe('mergeSnapshot', () => {
     const result = mergeSnapshot(
       [running],
       [NEWER],
-      'queued',
+      statusFilter('queued'),
       new Map([['x', running]]),
       null,
     );
@@ -328,7 +352,7 @@ describe('mergeSnapshot', () => {
     const result = mergeSnapshot(
       [OLDER],
       [NEWEST, NEWER],
-      null,
+      NO_FILTER,
       new Map([['a', OLDER]]),
       NEWER,
     );
@@ -340,7 +364,7 @@ describe('mergeSnapshot', () => {
     const result = mergeSnapshot(
       [OLDER],
       [NEWEST, NEWER],
-      null,
+      NO_FILTER,
       new Map([['a', OLDER]]),
       null,
     );
@@ -362,7 +386,7 @@ describe('mergeSnapshot', () => {
       const result = mergeSnapshot(
         [],
         [snapshotRow],
-        'awaiting_approval',
+        statusFilter('awaiting_approval'),
         new Map([['h', arrived]]),
         null,
       );
@@ -377,7 +401,7 @@ describe('mergeSnapshot', () => {
       const result = mergeSnapshot(
         [],
         [snapshotRow],
-        'queued',
+        statusFilter('queued'),
         new Map([['q', arrived]]),
         null,
       );
@@ -392,7 +416,7 @@ describe('mergeSnapshot', () => {
       const result = mergeSnapshot(
         [],
         [snapshotRow],
-        'queued',
+        statusFilter('queued'),
         new Map([['q', arrived]]),
         null,
       );
@@ -407,7 +431,7 @@ describe('mergeSnapshot', () => {
       const result = mergeSnapshot(
         [storedCopy],
         [{ ...Q, updatedAt: t0 }],
-        'queued',
+        statusFilter('queued'),
         new Map([['q', arrived]]),
         null,
       );
@@ -422,12 +446,44 @@ describe('mergeSnapshot', () => {
       const result = mergeSnapshot(
         [storedCopy],
         [{ ...Q, updatedAt: t0 }],
-        'queued',
+        statusFilter('queued'),
         new Map([['q', arrived]]),
         null,
       );
 
       expect(result).toEqual([]);
     });
+  });
+});
+
+describe('the tag and search filters', () => {
+  const tagged = makeRun({ tags: ['docs', 'ui'], task: 'Write the README' });
+  const byTag = (tag: string) => ({ ...NO_FILTER, tag });
+  const bySearch = (q: string) => ({ ...NO_FILTER, q });
+
+  it('upsertSkipsRunWithoutFilterTag', () => {
+    expect(upsertRun([], tagged, byTag('api'), null)).toEqual([]);
+    expect(upsertRun([], tagged, byTag('ui'), null)).toEqual([tagged]);
+  });
+
+  it('upsertSkipsRunNotMatchingSearch', () => {
+    expect(upsertRun([], tagged, bySearch('changelog'), null)).toEqual([]);
+    expect(upsertRun([], tagged, bySearch('the READ'), null)).toEqual([tagged]);
+  });
+
+  it('searchMatchIsCaseInsensitive', () => {
+    expect(upsertRun([], tagged, bySearch('write THE readme'), null)).toEqual([
+      tagged,
+    ]);
+  });
+
+  it.each([
+    ['a dotted capital I in the task', 'İstanbul', 'istanbul'],
+    ['a dotted capital I in the search', 'istanbul', 'İSTANBUL'],
+    ['a capital sigma ending a word', 'ΟΔΟΣ', 'οδοσ'],
+  ])('searchFoldsCaseAsTheServerDoes (%s)', (_case, task, q) => {
+    const run = makeRun({ task });
+
+    expect(upsertRun([], run, bySearch(q), null)).toEqual([run]);
   });
 });

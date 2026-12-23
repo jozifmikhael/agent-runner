@@ -327,4 +327,180 @@ describe('submit form', () => {
     await act(async () => release(json(makeRun(), 201)));
     expect(textarea.disabled).toBe(false);
   });
+
+  const tagsInput = () => screen.getByLabelText('Tags') as HTMLInputElement;
+  const enterTags = (text: string) =>
+    fireEvent.change(tagsInput(), { target: { value: text } });
+  const choosePriority = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Priority'), { target: { value } });
+  const bodyOf = (call: Parameters<typeof fetch> | undefined) =>
+    JSON.parse(String(call?.[1]?.body));
+  const submitButton = () =>
+    screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement;
+  const submitForm = () =>
+    fireEvent.submit(screen.getByLabelText('Task').closest('form')!);
+
+  it('sendsPriorityAndNormalisedTags', async () => {
+    const { mock } = setup();
+    type('do it');
+    choosePriority('high');
+    enterTags(' UI,, docs  e2e-1, ');
+
+    submit();
+
+    await waitFor(() => expect(posts(mock)).toHaveLength(1));
+    expect(bodyOf(posts(mock)[0])).toEqual({
+      task: 'do it',
+      priority: 'high',
+      tags: ['ui', 'docs', 'e2e-1'],
+    });
+  });
+
+  it('sendsNormalPriorityAndNoTagsByDefault', async () => {
+    const { mock } = setup();
+    type('do it');
+
+    submit();
+
+    await waitFor(() => expect(posts(mock)).toHaveLength(1));
+    expect(bodyOf(posts(mock)[0])).toEqual({
+      task: 'do it',
+      priority: 'normal',
+      tags: [],
+    });
+  });
+
+  it('elevenTagsBlockSubmit', async () => {
+    const { mock } = setup();
+    type('do it');
+    enterTags('a b c d e f g h i j');
+    expect(submitButton().disabled).toBe(false);
+
+    enterTags('a b c d e f g h i j k');
+
+    expect(screen.getByText('At most 10 tags')).toBeTruthy();
+    expect(submitButton().disabled).toBe(true);
+    await act(async () => void submitForm());
+    expect(posts(mock)).toHaveLength(0);
+  });
+
+  it.each([
+    ['an underscore', 'a_b'],
+    ['a leading hyphen', '-a'],
+    ['33 characters', 'a'.repeat(33)],
+  ])('invalidTagBlocksSubmit (%s)', async (_case, tag) => {
+    const { mock } = setup();
+    type('do it');
+
+    enterTags(`ok ${tag}`);
+
+    expect(
+      screen.getByText(
+        `Invalid tag "${tag}": use 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit`,
+      ),
+    ).toBeTruthy();
+    expect(tagsInput().getAttribute('aria-invalid')).toBe('true');
+    expect(submitButton().disabled).toBe(true);
+    await act(async () => void submitForm());
+    expect(posts(mock)).toHaveLength(0);
+  });
+
+  it('duplicateTagBlocksSubmit', async () => {
+    const { mock } = setup();
+    type('do it');
+
+    enterTags('ui UI');
+
+    expect(screen.getByText('Duplicate tag "ui"')).toBeTruthy();
+    expect(submitButton().disabled).toBe(true);
+    await act(async () => void submitForm());
+    expect(posts(mock)).toHaveLength(0);
+  });
+
+  it.each(['tags', 'tags[0]'])(
+    'serverTagErrorShowsOnTagsInput (%s)',
+    async (field) => {
+      const { mock } = setup();
+      mock.mockImplementation(async (_input, init) =>
+        init?.method === 'POST'
+          ? problem(VALIDATION_FAILED, 400, {
+              errors: [{ field, message: 'invalid tag' }],
+            })
+          : json(page([])),
+      );
+      type('x');
+      enterTags('ui');
+
+      submit();
+
+      expect((await screen.findByText('invalid tag')).closest('ul')?.id).toBe(
+        'tags-errors',
+      );
+      expect(tagsInput().getAttribute('aria-describedby')).toBe('tags-errors');
+      expect(
+        screen.getByLabelText('Task').getAttribute('aria-describedby'),
+      ).toBeNull();
+    },
+  );
+
+  it('editingTagsClearsOnlyTheServerTagError', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST'
+        ? problem(VALIDATION_FAILED, 400, {
+            errors: [
+              { field: 'task', message: 'is too long' },
+              { field: 'tags', message: 'invalid tag' },
+            ],
+          })
+        : json(page([])),
+    );
+    type('x');
+    enterTags('ui');
+    submit();
+    await screen.findByText('invalid tag');
+
+    enterTags('docs');
+
+    expect(screen.queryByText('invalid tag')).toBeNull();
+    expect(screen.getByText('is too long')).toBeTruthy();
+  });
+
+  it.each([
+    ['priority', () => choosePriority('low')],
+    ['tags', () => enterTags('other')],
+  ])('sendsANewKeyAfterThe%sChanges', async (_part, change) => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST' ? problem(QUEUE_FULL, 503) : json(page([])),
+    );
+    type('same');
+    submit();
+    await screen.findByRole('alert');
+
+    change();
+    submit();
+
+    await waitFor(() => expect(posts(mock)).toHaveLength(2));
+    expect(keyOf(posts(mock)[1])).not.toBe(keyOf(posts(mock)[0]));
+  });
+
+  it('resetsPriorityAndTagsAfterSuccess', async () => {
+    setup();
+    type('do it');
+    choosePriority('high');
+    enterTags('ui');
+
+    submit();
+
+    await waitFor(() =>
+      expect((screen.getByLabelText('Task') as HTMLTextAreaElement).value).toBe(
+        '',
+      ),
+    );
+    expect(tagsInput().value).toBe('');
+    expect((screen.getByLabelText('Priority') as HTMLSelectElement).value).toBe(
+      'normal',
+    );
+  });
 });

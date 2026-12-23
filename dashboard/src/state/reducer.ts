@@ -12,9 +12,12 @@ import {
   loadedThrough,
   mergeEvents,
   mergeSnapshot,
+  NO_FILTER,
+  sameFilter,
+  statusFilter,
   upsertRun,
   type LoadedThrough,
-  type StatusFilter,
+  type RunFilter,
 } from './merge';
 
 export type Load =
@@ -48,7 +51,7 @@ export interface ApprovalsState {
 }
 
 export interface State {
-  filter: StatusFilter;
+  filter: RunFilter;
   runs: readonly Run[];
   nextCursor: string | null;
   loadedThrough: LoadedThrough;
@@ -66,7 +69,7 @@ export interface State {
 }
 
 export const initialState: State = {
-  filter: null,
+  filter: NO_FILTER,
   runs: [],
   nextCursor: null,
   loadedThrough: null,
@@ -96,7 +99,7 @@ interface NextPage {
 }
 
 export type Action =
-  | { type: 'filterChanged'; filter: StatusFilter }
+  | { type: 'filterChanged'; filter: RunFilter }
   | { type: 'listRequested' }
   | { type: 'listLoading' }
   | { type: 'listLoaded'; runs: readonly Run[]; nextCursor: string | null }
@@ -118,6 +121,7 @@ export type Action =
   | { type: 'detailFailed'; id: string; load: DetailLoad }
   | { type: 'connection'; connected: boolean };
 
+const APPROVALS_FILTER = statusFilter(AWAITING_APPROVAL);
 const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
 function withArrival(
@@ -138,6 +142,7 @@ function withRun(detail: DetailState, run: Run): DetailState {
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'filterChanged':
+      if (sameFilter(action.filter, state.filter)) return state;
       return {
         ...state,
         filter: action.filter,
@@ -246,7 +251,7 @@ export function reducer(state: State, action: Action): State {
           runs: mergeSnapshot(
             state.approvals.runs,
             action.runs,
-            AWAITING_APPROVAL,
+            APPROVALS_FILTER,
             state.approvals.arrivals ?? NO_ARRIVALS,
             end,
           ),
@@ -294,7 +299,7 @@ export function reducer(state: State, action: Action): State {
           runs: appendPage(
             state.approvals.runs,
             action.runs,
-            AWAITING_APPROVAL,
+            APPROVALS_FILTER,
             state.approvals.moreArrivals ?? NO_ARRIVALS,
             end,
           ),
@@ -324,7 +329,7 @@ export function reducer(state: State, action: Action): State {
           runs: upsertRun(
             state.approvals.runs,
             action.run,
-            AWAITING_APPROVAL,
+            APPROVALS_FILTER,
             state.approvals.loadedThrough,
           ),
           arrivals: withArrival(state.approvals.arrivals, action.run),
