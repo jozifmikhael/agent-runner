@@ -22,7 +22,7 @@ export interface ListOptions {
 
 export interface Client {
   listRuns(options: ListOptions): Promise<RunPage>;
-  getRun(id: string): Promise<RunDetail>;
+  getRun(id: string, signal?: AbortSignal): Promise<RunDetail>;
   createRun(
     task: string,
     idempotencyKey: string,
@@ -221,9 +221,10 @@ export function createClient(
       return parseBody(response, toRunPage);
     },
 
-    async getRun(id) {
+    async getRun(id, signal) {
       const response = await send(
         `${BASE_PATH}/runs/${encodeURIComponent(id)}`,
+        { signal },
       );
       return parseBody(response, toRunDetail);
     },

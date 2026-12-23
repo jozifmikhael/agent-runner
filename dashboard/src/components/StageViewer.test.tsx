@@ -1,8 +1,9 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_NOT_FOUND } from '../api/errors';
 import type { RunEvent } from '../api/types';
 import { MAX_DIFF_LINES } from '../diff';
+import { STREAM_RELOAD_TIMEOUT_MS } from '../state/RunsProvider';
 import {
   json,
   makeEvent,
@@ -60,6 +61,15 @@ function setup(run: Responder, source?: Responder) {
   const gets = (id: string) =>
     mock.mock.calls.filter(([url]) => String(url).endsWith(id)).length;
   return { ...view, gets };
+}
+
+/** A fetch that only ends when its request is aborted. */
+function hung(signal: AbortSignal | null | undefined) {
+  return new Promise<Response>((_resolve, reject) => {
+    signal?.addEventListener('abort', () =>
+      reject(new DOMException('aborted', 'AbortError')),
+    );
+  });
 }
 
 function held() {
@@ -420,6 +430,54 @@ function liveSetup() {
 }
 
 describe('stage viewer live updates', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('aReloadThatNeverAnswersLetsTheQueuedOneRun', async () => {
+    let hanging = false;
+    let detail = detailOf([completed(1, 'plan', 1, 'the plan')]);
+    const mock = vi.fn<typeof fetch>();
+    mock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/runs?')) return json(page([]));
+      return hanging ? hung(init?.signal) : json(detail);
+    });
+    const { streams } = renderApp(mock, ROUTE);
+    await stage('Plan');
+    hanging = true;
+    vi.useFakeTimers();
+    act(() =>
+      streams[0]!.emit('run-event', completed(2, 'implement', 1, undefined)),
+    );
+    const finished = {
+      status: 'succeeded',
+      result: 'the result',
+      updatedAt: '2026-07-24T10:00:00Z',
+    } as const;
+    act(() => streams[0]!.emit('run', { ...RUN, ...finished, result: null }));
+    expect(screen.queryByText('the result')).toBeNull();
+    hanging = false;
+    detail = detailOf([completed(1, 'plan', 1, 'the plan')], finished);
+
+    await act(() => vi.advanceTimersByTimeAsync(STREAM_RELOAD_TIMEOUT_MS));
+
+    expect(screen.getByText('the result')).toBeTruthy();
+  });
+
+  it('comparingWithAStageStillLoadingSaysSo', async () => {
+    const { current, emit } = liveSetup();
+    current.events.push(completed(2, 'implement', 1, 'old'));
+    await stage('Implement');
+    current.hold = held().response;
+    emit(3, { attempt: 2 });
+
+    choose('Compare with', 'Attempt 1');
+
+    const region = await stage('Implement');
+    expect(within(region).getByText('Loading output…')).toBeTruthy();
+    expect(
+      within(region).queryByText('Nothing to compare for this stage.'),
+    ).toBeNull();
+  });
+
   it('streamedStageCompletedTriggersOneReload', async () => {
     const { current, emit, gets } = liveSetup();
     await stage('Plan');

@@ -18,6 +18,8 @@ import { initialState, reducer, type State } from './reducer';
 
 export const STREAM_RETRY_INITIAL_MS = 1000;
 export const STREAM_RETRY_MAX_MS = 30_000;
+/** Other reloads wait behind this one, so it must not hang. */
+export const STREAM_RELOAD_TIMEOUT_MS = 10_000;
 export const STREAM_URL = '/api/v1/runs/stream';
 // EventSource.CLOSED from the HTML standard; jsdom has no EventSource to read it from.
 const READY_STATE_CLOSED = 2;
@@ -141,10 +143,10 @@ export function RunsProvider({
   }, [client]);
 
   const loadDetail = useCallback(
-    async (id: string) => {
+    async (id: string, signal?: AbortSignal) => {
       const request = ++detailRequest.current;
       try {
-        const detail = await client.getRun(id);
+        const detail = await client.getRun(id, signal);
         if (request !== detailRequest.current) return;
         dispatch({ type: 'detailLoaded', ...detail });
       } catch (error) {
@@ -175,7 +177,13 @@ export function RunsProvider({
       streamReload.current = reload;
       do {
         reload.again = false;
-        await loadDetail(id);
+        const controller = new AbortController();
+        const timer = setTimeout(
+          () => controller.abort(),
+          STREAM_RELOAD_TIMEOUT_MS,
+        );
+        await loadDetail(id, controller.signal);
+        clearTimeout(timer);
       } while (reload.again && streamReload.current === reload);
       if (streamReload.current === reload) streamReload.current = null;
     },

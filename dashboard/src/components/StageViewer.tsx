@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { describeError } from '../api/errors';
 import type { RunEvent } from '../api/types';
 import { diffLines } from '../diff';
@@ -152,7 +152,10 @@ function StageColumn({
           {against === undefined ? (
             <Output output={result.output} />
           ) : (
-            <Comparison before={against?.output} after={result.output} />
+            <Comparison
+              before={against ? against.output : null}
+              after={result.output}
+            />
           )}
         </>
       )}
@@ -194,6 +197,9 @@ function Comparison({
   if (typeof before === 'string' && typeof after === 'string') {
     return <Diff before={before} after={after} />;
   }
+  if (before === undefined || after === undefined) {
+    return <Output output={undefined} />;
+  }
   return (
     <>
       <p>Nothing to compare for this stage.</p>
@@ -202,7 +208,14 @@ function Comparison({
   );
 }
 
-function Diff({ before, after }: { before: string; after: string }) {
+// Memoized: every stream event renders the page, and a diff can have thousands of lines.
+const Diff = memo(function Diff({
+  before,
+  after,
+}: {
+  before: string;
+  after: string;
+}) {
   const lines = useMemo(() => diffLines(before, after), [before, after]);
   if (lines === null) {
     return (
@@ -236,4 +249,4 @@ function Diff({ before, after }: { before: string; after: string }) {
       })}
     </div>
   );
-}
+});
