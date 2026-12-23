@@ -61,7 +61,10 @@ export function ApprovalsPage() {
         <Notice tone="error">{approvals.moreError}</Notice>
       )}
       {approvals.list.kind === 'ready' && approvals.nextCursor !== null && (
-        <Button onClick={loadMoreApprovals} disabled={approvals.loadingMore}>
+        <Button
+          onClick={loadMoreApprovals}
+          disabled={approvals.moreRequest !== null}
+        >
           Load more
         </Button>
       )}

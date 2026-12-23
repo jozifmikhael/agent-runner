@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -88,13 +89,15 @@ export function RunsProvider({
   const stateRef = useRef(state);
   const listRequest = useRef(0);
   const approvalsRequest = useRef(0);
+  const moreRequest = useRef(0);
   const detailRequest = useRef(0);
   const refetchAll = useRef<() => void>(() => {});
   const refetchDetail = useRef<(id: string) => void>(() => {});
   /** The reload a stream event asked for that is in flight, for the open run. */
   const streamReload = useRef<{ again: boolean } | null>(null);
 
-  useEffect(() => {
+  // Before paint: a click on what is on screen must not read the state before it.
+  useLayoutEffect(() => {
     stateRef.current = state;
   });
 
@@ -258,48 +261,52 @@ export function RunsProvider({
   }, [loadList]);
 
   const loadMore = useCallback(async () => {
-    const { nextCursor, filter, loadingMore } = stateRef.current;
-    if (nextCursor === null || loadingMore) return;
-    const request = listRequest.current;
-    dispatch({ type: 'moreStarted' });
+    const { nextCursor, filter, moreRequest: running } = stateRef.current;
+    if (nextCursor === null || running !== null) return;
+    const request = ++moreRequest.current;
+    dispatch({ type: 'moreStarted', request, cursor: nextCursor });
     try {
       const page = await client.listRuns({
         status: filter,
         cursor: nextCursor,
       });
-      // A refetch or filter change since the click makes this page stale.
-      if (request !== listRequest.current) return;
       dispatch({
         type: 'moreLoaded',
+        request,
         runs: page.items,
         nextCursor: page.nextCursor,
       });
     } catch (error) {
-      if (request !== listRequest.current) return;
-      dispatch({ type: 'moreFailed', message: describeError(error) });
+      dispatch({
+        type: 'moreFailed',
+        request,
+        message: describeError(error),
+      });
     }
   }, [client]);
 
   const loadMoreApprovals = useCallback(async () => {
-    const { nextCursor, loadingMore } = stateRef.current.approvals;
-    if (nextCursor === null || loadingMore) return;
-    const request = approvalsRequest.current;
-    dispatch({ type: 'approvalsMoreStarted' });
+    const { nextCursor, moreRequest: running } = stateRef.current.approvals;
+    if (nextCursor === null || running !== null) return;
+    const request = ++moreRequest.current;
+    dispatch({ type: 'approvalsMoreStarted', request, cursor: nextCursor });
     try {
       const page = await client.listRuns({
         status: AWAITING_APPROVAL,
         cursor: nextCursor,
       });
-      // A refetch since the click makes this page stale.
-      if (request !== approvalsRequest.current) return;
       dispatch({
         type: 'approvalsMoreLoaded',
+        request,
         runs: page.items,
         nextCursor: page.nextCursor,
       });
     } catch (error) {
-      if (request !== approvalsRequest.current) return;
-      dispatch({ type: 'approvalsMoreFailed', message: describeError(error) });
+      dispatch({
+        type: 'approvalsMoreFailed',
+        request,
+        message: describeError(error),
+      });
     }
   }, [client]);
 

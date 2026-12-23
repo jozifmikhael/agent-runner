@@ -184,9 +184,14 @@ describe('reducer', () => {
       const next = apply(
         { type: 'filterChanged', filter: 'queued' },
         { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
-        { type: 'moreStarted' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
         { type: 'runReceived', run: claimed },
-        { type: 'moreLoaded', runs: [queued], nextCursor: null },
+        {
+          type: 'moreLoaded',
+          request: 1,
+          runs: [queued],
+          nextCursor: null,
+        },
       );
 
       expect(next.runs).toEqual([]);
@@ -200,10 +205,10 @@ describe('reducer', () => {
       ({ nextCursor, expected }) => {
         const next = apply(
           { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
-          { type: 'moreStarted' },
+          { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
           { type: 'runReceived', run: NEWER },
           { type: 'runReceived', run: OLDEST },
-          { type: 'moreLoaded', runs: [OLDER], nextCursor },
+          { type: 'moreLoaded', request: 1, runs: [OLDER], nextCursor },
         );
 
         expect(next.runs).toEqual(expected);
@@ -234,18 +239,122 @@ describe('reducer', () => {
       expect(next.runs).toEqual([NEWEST, OLDER]);
     });
 
+    describe('a refetch that lands during a Load more', () => {
+      const started = apply(
+        { type: 'listLoaded', runs: [NEWEST, NEWER], nextCursor: 'cursor-1' },
+        { type: 'listRequested' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-0' },
+      );
+
+      it('dropsAPageRequestedBeforeTheEndMoved', () => {
+        const next = reducer(started, {
+          type: 'moreLoaded',
+          request: 1,
+          runs: [OLDEST],
+          nextCursor: null,
+        });
+
+        expect(next.runs).toEqual([NEWEST]);
+        expect(next.nextCursor).toBe('cursor-0');
+      });
+
+      it('endsTheLoadMoreItReplaced', () => {
+        expect(started.moreRequest).toBeNull();
+        expect(started.moreArrivals).toBeNull();
+      });
+
+      it('keepsTheNextLoadMoreRunningWhenTheOldOneFails', () => {
+        const next = [
+          { type: 'moreStarted', request: 2, cursor: 'cursor-0' } as const,
+          { type: 'moreFailed', request: 1, message: 'down' } as const,
+        ].reduce<State>(reducer, started);
+
+        expect(next.moreRequest).toBe(2);
+        expect(next.moreError).toBeNull();
+      });
+
+      it('ignoresAnAbandonedPageWhenTheListEndsAtItsCursorAgain', () => {
+        const next = (
+          [
+            { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+            { type: 'moreStarted', request: 2, cursor: 'cursor-1' },
+            {
+              type: 'moreLoaded',
+              request: 1,
+              runs: [OLDEST],
+              nextCursor: null,
+            },
+          ] satisfies Action[]
+        ).reduce<State>(reducer, started);
+
+        expect(next.runs).toEqual([NEWEST]);
+        expect(next.moreRequest).toBe(2);
+      });
+
+      it('doesNotStartFromACursorTheListHasLeft', () => {
+        const next = reducer(started, {
+          type: 'moreStarted',
+          request: 2,
+          cursor: 'cursor-1',
+        });
+
+        expect(next).toBe(started);
+      });
+
+      it('keepsALoadMoreWhoseCursorStillEndsTheList', () => {
+        const next = apply(
+          { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+          { type: 'listRequested' },
+          { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+          { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+        );
+
+        expect(next.moreRequest).toBe(1);
+      });
+    });
+
+    it('aFailedRefetchLeavesLoadMoreUsable', () => {
+      const next = apply(
+        { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'listRequested' },
+        { type: 'listFailed', message: 'down' },
+      );
+
+      expect(next.moreRequest).toBeNull();
+    });
+
     it('moreFailedClearsMoreArrivals', () => {
-      const started = apply({ type: 'moreStarted' });
+      const started = apply(
+        { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+      );
       expect(started.moreArrivals).toEqual(new Map());
 
-      const next = reducer(started, { type: 'moreFailed', message: 'down' });
+      const next = reducer(started, {
+        type: 'moreFailed',
+        request: 1,
+        message: 'down',
+      });
 
       expect(next.moreArrivals).toBeNull();
     });
 
+    it('filterChangedEndsTheLoadMoreOfTheOldFilter', () => {
+      const next = apply(
+        { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'filterChanged', filter: 'queued' },
+      );
+
+      expect(next.moreRequest).toBeNull();
+    });
+
     it('filterChangedClearsMoreArrivals', () => {
       const next = apply(
-        { type: 'moreStarted' },
+        { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
         { type: 'filterChanged', filter: 'queued' },
       );
 
@@ -253,15 +362,20 @@ describe('reducer', () => {
     });
 
     it('listRequestedClearsMoreArrivals', () => {
-      const next = apply({ type: 'moreStarted' }, { type: 'listRequested' });
+      const next = apply(
+        { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'listRequested' },
+      );
 
       expect(next.moreArrivals).toBeNull();
     });
 
     it('moreLoadedClearsMoreArrivals', () => {
       const next = apply(
-        { type: 'moreStarted' },
-        { type: 'moreLoaded', runs: [], nextCursor: null },
+        { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'moreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'moreLoaded', request: 1, runs: [], nextCursor: null },
       );
 
       expect(next.moreArrivals).toBeNull();
@@ -321,12 +435,17 @@ describe('reducer', () => {
     it('approvalsMoreLoadedDropsARunDecidedWhileInFlight', () => {
       const next = apply(
         { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
-        { type: 'approvalsMoreStarted' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
         {
           type: 'runReceived',
           run: { ...held, status: 'succeeded', updatedAt: T9 },
         },
-        { type: 'approvalsMoreLoaded', runs: [held], nextCursor: null },
+        {
+          type: 'approvalsMoreLoaded',
+          request: 1,
+          runs: [held],
+          nextCursor: null,
+        },
       );
 
       expect(next.approvals.runs).toEqual([]);
@@ -340,10 +459,15 @@ describe('reducer', () => {
       ({ nextCursor, expected }) => {
         const next = apply(
           { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
-          { type: 'approvalsMoreStarted' },
+          { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
           { type: 'runReceived', run: NEWER },
           { type: 'runReceived', run: OLDEST },
-          { type: 'approvalsMoreLoaded', runs: [OLDER], nextCursor },
+          {
+            type: 'approvalsMoreLoaded',
+            request: 1,
+            runs: [OLDER],
+            nextCursor,
+          },
         );
 
         expect(next.approvals.runs).toEqual(expected);
@@ -377,10 +501,109 @@ describe('reducer', () => {
       expect(next.approvals.runs).toEqual([NEWEST, OLDER]);
     });
 
+    describe('a refetch that lands during a Load more', () => {
+      const started = apply(
+        {
+          type: 'approvalsLoaded',
+          runs: [NEWEST, NEWER],
+          nextCursor: 'cursor-1',
+        },
+        { type: 'approvalsRequested' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-0' },
+      );
+
+      it('approvalsDropsAPageRequestedBeforeTheEndMoved', () => {
+        const next = reducer(started, {
+          type: 'approvalsMoreLoaded',
+          request: 1,
+          runs: [OLDEST],
+          nextCursor: null,
+        });
+
+        expect(next.approvals.runs).toEqual([NEWEST]);
+        expect(next.approvals.nextCursor).toBe('cursor-0');
+      });
+
+      it('approvalsEndsTheLoadMoreItReplaced', () => {
+        expect(started.approvals.moreRequest).toBeNull();
+        expect(started.approvals.moreArrivals).toBeNull();
+      });
+
+      it('approvalsKeepsTheNextLoadMoreRunningWhenTheOldOneFails', () => {
+        const next = [
+          {
+            type: 'approvalsMoreStarted',
+            request: 2,
+            cursor: 'cursor-0',
+          } as const,
+          {
+            type: 'approvalsMoreFailed',
+            request: 1,
+            message: 'down',
+          } as const,
+        ].reduce<State>(reducer, started);
+
+        expect(next.approvals.moreRequest).toBe(2);
+        expect(next.approvals.moreError).toBeNull();
+      });
+
+      it('approvalsIgnoresAnAbandonedPageWhenTheListEndsAtItsCursorAgain', () => {
+        const next = (
+          [
+            { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+            { type: 'approvalsMoreStarted', request: 2, cursor: 'cursor-1' },
+            {
+              type: 'approvalsMoreLoaded',
+              request: 1,
+              runs: [OLDEST],
+              nextCursor: null,
+            },
+          ] satisfies Action[]
+        ).reduce<State>(reducer, started);
+
+        expect(next.approvals.runs).toEqual([NEWEST]);
+        expect(next.approvals.moreRequest).toBe(2);
+      });
+
+      it('approvalsDoesNotStartFromACursorTheListHasLeft', () => {
+        const next = reducer(started, {
+          type: 'approvalsMoreStarted',
+          request: 2,
+          cursor: 'cursor-1',
+        });
+
+        expect(next).toBe(started);
+      });
+
+      it('approvalsKeepsALoadMoreWhoseCursorStillEndsTheList', () => {
+        const next = apply(
+          { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+          { type: 'approvalsRequested' },
+          { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
+          { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+        );
+
+        expect(next.approvals.moreRequest).toBe(1);
+      });
+    });
+
+    it('approvalsAFailedRefetchLeavesLoadMoreUsable', () => {
+      const next = apply(
+        { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'approvalsRequested' },
+        { type: 'approvalsFailed', message: 'down' },
+      );
+
+      expect(next.approvals.moreRequest).toBeNull();
+    });
+
     it('approvalsMoreFailedClearsMoreArrivals', () => {
       const next = apply(
-        { type: 'approvalsMoreStarted' },
-        { type: 'approvalsMoreFailed', message: 'down' },
+        { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
+        { type: 'approvalsMoreFailed', request: 1, message: 'down' },
       );
 
       expect(next.approvals.moreArrivals).toBeNull();
@@ -388,7 +611,8 @@ describe('reducer', () => {
 
     it('approvalsRequestedClearsMoreArrivals', () => {
       const next = apply(
-        { type: 'approvalsMoreStarted' },
+        { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
         { type: 'approvalsRequested' },
       );
 
@@ -399,13 +623,18 @@ describe('reducer', () => {
       const next = apply(
         { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
         { type: 'approvalsRequested' },
-        { type: 'approvalsMoreStarted' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
         {
           type: 'runReceived',
           run: { ...held, status: 'succeeded', updatedAt: T9 },
         },
         { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
-        { type: 'approvalsMoreLoaded', runs: [held], nextCursor: null },
+        {
+          type: 'approvalsMoreLoaded',
+          request: 1,
+          runs: [held],
+          nextCursor: null,
+        },
       );
 
       expect(next.approvals.runs).toEqual([]);
@@ -413,8 +642,14 @@ describe('reducer', () => {
 
     it('approvalsMoreLoadedClearsMoreArrivals', () => {
       const next = apply(
-        { type: 'approvalsMoreStarted' },
-        { type: 'approvalsMoreLoaded', runs: [], nextCursor: null },
+        { type: 'approvalsLoaded', runs: [], nextCursor: 'cursor-1' },
+        { type: 'approvalsMoreStarted', request: 1, cursor: 'cursor-1' },
+        {
+          type: 'approvalsMoreLoaded',
+          request: 1,
+          runs: [],
+          nextCursor: null,
+        },
       );
 
       expect(next.approvals.moreArrivals).toBeNull();
