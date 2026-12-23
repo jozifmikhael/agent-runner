@@ -20,6 +20,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run statistics
+         * @description Covers the current hour and the hours before it, in UTC. A stage is timed only when its start was recorded in the same attempt.
+         */
+        get: operations["getStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/stream": {
         parameters: {
             query?: never;
@@ -367,6 +387,17 @@ export interface components {
             updatedAt?: string;
             workerId?: string;
         };
+        RunStatsResponse: {
+            buckets?: components["schemas"]["StatsBucketResponse"][];
+            /** Format: date-time */
+            generatedAt?: string;
+            /** Format: int32 */
+            hours?: number;
+            queue?: components["schemas"]["StatsQueueResponse"];
+            stages?: components["schemas"]["StageTimingResponse"][];
+            tokens?: components["schemas"]["StatsTokensResponse"];
+            totals?: components["schemas"]["StatsTotalsResponse"];
+        };
         RunUsageResponse: {
             /** Format: int64 */
             cacheCreationInputTokens?: number;
@@ -376,6 +407,16 @@ export interface components {
             inputTokens?: number;
             /** Format: int64 */
             outputTokens?: number;
+        };
+        StageTimingResponse: {
+            /** Format: int64 */
+            avgMillis?: number;
+            /** Format: int64 */
+            count?: number;
+            /** Format: int64 */
+            p95Millis?: number;
+            /** @enum {string} */
+            stage?: "plan" | "implement" | "verify";
         };
         StageUsageRequest: {
             /** Format: int32 */
@@ -398,6 +439,54 @@ export interface components {
             model?: string;
             /** Format: int32 */
             outputTokens?: number;
+        };
+        StatsBucketResponse: {
+            /** Format: int64 */
+            cancelled?: number;
+            /** Format: int64 */
+            failed?: number;
+            /** Format: int64 */
+            held?: number;
+            /** Format: date-time */
+            hourStart?: string;
+            /** Format: int64 */
+            submitted?: number;
+            /** Format: int64 */
+            succeeded?: number;
+        };
+        StatsQueueResponse: {
+            /** Format: int64 */
+            awaitingApproval?: number;
+            /** Format: int64 */
+            queued?: number;
+            /** Format: int64 */
+            running?: number;
+        };
+        StatsTokensResponse: {
+            /** Format: int64 */
+            avgTokensPerRun?: number;
+            /** Format: int64 */
+            cacheCreationInputTokens?: number;
+            /** Format: int64 */
+            cacheReadInputTokens?: number;
+            /** Format: int64 */
+            inputTokens?: number;
+            /** Format: int64 */
+            outputTokens?: number;
+            /** Format: int64 */
+            runsWithUsage?: number;
+        };
+        StatsTotalsResponse: {
+            /** Format: int64 */
+            cancelled?: number;
+            /** Format: int64 */
+            failed?: number;
+            /** Format: int64 */
+            held?: number;
+            /** Format: int64 */
+            submitted?: number;
+            /** Format: int64 */
+            succeeded?: number;
         };
         WorkerListResponse: {
             /** Format: date-time */
@@ -600,6 +689,73 @@ export interface operations {
             };
             /** @description queue-full; honour Retry-After */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+        };
+    };
+    getStats: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queue, hourly counts, stage times and tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStatsResponse"];
+                };
+            };
+            /** @description validation-failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description length-required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemResponse"];
+                };
+            };
+            /** @description payload-too-large */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
