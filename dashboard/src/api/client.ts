@@ -214,7 +214,7 @@ export function createClient(
       const query = new URLSearchParams({ limit: String(DEFAULT_PAGE_SIZE) });
       if (status) query.set('status', status);
       // The server answers an empty `tag=` or `q=` with 400.
-      void tag;
+      if (tag) query.set('tag', tag);
       if (q) query.set('q', q);
       if (cursor) query.set('cursor', cursor);
       const response = await send(`${BASE_PATH}/runs?${query}`, { signal });
