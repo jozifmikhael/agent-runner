@@ -36,7 +36,7 @@ describe('code block', () => {
 
     const copy = screen.getByRole('button', {
       name: 'Copy',
-      description: /^Contains hidden characters/,
+      description: 'Contains hidden characters. The copy keeps them.',
     });
     fireEvent.click(copy);
 

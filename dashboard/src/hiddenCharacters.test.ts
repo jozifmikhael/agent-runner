@@ -17,6 +17,7 @@ describe('hasHiddenCharacters', () => {
     ['escape', '\u001b'],
     ['C1 control', '\u009b'],
     ['lone CR', '\r'],
+    ['emoji form selector after a letter', '\ufe0f'],
   ])('findsAHiddenCharacter (%s)', (_name, character) => {
     expect(hasHiddenCharacters(`echo a${character}b`)).toBe(true);
   });
@@ -26,6 +27,7 @@ describe('hasHiddenCharacters', () => {
     ['tab and line ends', 'a\tb\nc\r\nd\r\n'],
     ['accents and other scripts', 'é ß 漢字 עברית'],
     ['emoji with a colour form', '⚠\ufe0f 😀'],
+    ['keycap', '1\ufe0f\u20e3'],
   ])('ignoresVisibleText (%s)', (_name, text) => {
     expect(hasHiddenCharacters(text)).toBe(false);
   });
