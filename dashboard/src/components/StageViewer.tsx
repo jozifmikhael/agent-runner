@@ -192,7 +192,7 @@ function Comparison({
   after: StageResult['output'];
 }) {
   if (typeof before === 'string' && typeof after === 'string') {
-    return <Diff before={after} after={before} />;
+    return <Diff before={before} after={after} />;
   }
   return (
     <>
