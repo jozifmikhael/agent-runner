@@ -53,6 +53,22 @@ export interface Decision {
   comment: string | null;
 }
 
+export type StatsQueue = Required<Schemas['StatsQueueResponse']>;
+export type StatsBucket = Required<Schemas['StatsBucketResponse']>;
+export type StatsTotals = Required<Schemas['StatsTotalsResponse']>;
+export type StatsTokens = Required<Schemas['StatsTokensResponse']>;
+export type StageTiming = Required<Schemas['StageTimingResponse']>;
+export type RunStats = Omit<
+  Required<Schemas['RunStatsResponse']>,
+  'queue' | 'buckets' | 'totals' | 'stages' | 'tokens'
+> & {
+  queue: StatsQueue;
+  buckets: StatsBucket[];
+  totals: StatsTotals;
+  stages: StageTiming[];
+  tokens: StatsTokens;
+};
+
 export interface RunDetail {
   run: Run;
   events: RunEvent[];

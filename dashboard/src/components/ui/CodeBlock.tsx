@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { hasHiddenCharacters } from '../../hiddenCharacters';
 import { Button } from './Button';
 import { Notice } from './Notice';
 import styles from './CodeBlock.module.css';
@@ -10,7 +11,9 @@ interface CodeBlockProps {
 
 export function CodeBlock({ text, label }: CodeBlockProps) {
   const captionId = useId();
+  const hiddenId = useId();
   const [copyFailed, setCopyFailed] = useState(false);
+  const hasHidden = useMemo(() => hasHiddenCharacters(text), [text]);
 
   const copy = async () => {
     try {
@@ -24,9 +27,18 @@ export function CodeBlock({ text, label }: CodeBlockProps) {
 
   return (
     <figure aria-labelledby={captionId} className={styles.block}>
-      <Button variant="secondary" onClick={() => void copy()}>
+      <Button
+        variant="secondary"
+        aria-describedby={hasHidden ? hiddenId : undefined}
+        onClick={() => void copy()}
+      >
         Copy
       </Button>
+      {hasHidden && (
+        <p id={hiddenId} className={styles.hidden}>
+          Contains hidden characters. The copy keeps them.
+        </p>
+      )}
       {copyFailed && <Notice tone="error">Copy failed</Notice>}
       <figcaption id={captionId} className={styles.caption}>
         {label}

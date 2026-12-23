@@ -20,6 +20,14 @@ describe('app shell', () => {
     ).toBe('/');
   });
 
+  it('navListsOverviewFirst', () => {
+    renderApp(fetchEmpty());
+
+    const [first] = within(nav()).getAllByRole('link');
+    expect(first!.textContent).toBe('Overview');
+    expect(first!.getAttribute('href')).toBe('/overview');
+  });
+
   it.each([
     '/',
     '/approvals',

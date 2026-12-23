@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { json, makeRun, page, problem } from '../test/support';
+import { json, makeRun, makeStats, page, problem } from '../test/support';
 import { createClient, type Client } from './client';
 import {
   ApiError,
@@ -251,6 +251,60 @@ describe('client run detail', () => {
     );
 
     expect(await failureOf(client.getRun(RUN_ID))).toBeInstanceOf(
+      UnexpectedResponseError,
+    );
+  });
+});
+
+describe('run statistics', () => {
+  const STAGE = { stage: 'plan', count: 1, avgMillis: 2, p95Millis: 3 };
+  const valid = makeStats({ stages: [{ ...STAGE, stage: 'plan' }] });
+  const [bucket, ...rest] = valid.buckets;
+  const statsFor = (body: unknown) =>
+    clientReturning(
+      new Response(
+        // A literal too large for a double, which JSON.stringify cannot write.
+        JSON.stringify(body).replace('"HUGE"', '1e999'),
+      ),
+    ).getStats(24, new AbortController().signal);
+
+  it('requestsTheWindowAndReturnsTheStats', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json(valid));
+
+    const stats = await createClient(fetchMock).getStats(
+      24,
+      new AbortController().signal,
+    );
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/runs/stats?hours=24');
+    expect(stats).toEqual(valid);
+  });
+
+  it.each<[string, unknown]>([
+    ['notAnObject', null],
+    ['bucketsNotAnArray', { ...valid, buckets: { length: 24 } }],
+    ['generatedAt', { ...valid, generatedAt: 'yesterday' }],
+    ['queueMissing', { ...valid, queue: undefined }],
+    ['queueNegative', { ...valid, queue: { ...valid.queue, queued: -1 } }],
+    ['totalsString', { ...valid, totals: { ...valid.totals, failed: '1' } }],
+    [
+      'tokensHuge',
+      { ...valid, tokens: { ...valid.tokens, inputTokens: 'HUGE' } },
+    ],
+    ['bucketCount', { ...valid, buckets: rest }],
+    [
+      'bucketNegative',
+      { ...valid, buckets: [{ ...bucket, held: -1 }, ...rest] },
+    ],
+    [
+      'bucketHourStart',
+      { ...valid, buckets: [{ ...bucket, hourStart: 'noon' }, ...rest] },
+    ],
+    ['stagesMissing', { ...valid, stages: undefined }],
+    ['stageNegative', { ...valid, stages: [{ ...STAGE, p95Millis: -1 }] }],
+    ['stageName', { ...valid, stages: [{ ...STAGE, stage: 7 }] }],
+  ])('refusesMalformedStats (%s)', async (_name, body) => {
+    expect(await failureOf(statsFor(body))).toBeInstanceOf(
       UnexpectedResponseError,
     );
   });

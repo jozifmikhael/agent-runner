@@ -474,8 +474,8 @@ test('navReachesRunsAndApprovalsByKeyboard', async ({ page }) => {
   const approvals = nav.getByRole('link', { name: /^Needs approval/ });
   const runs = nav.getByRole('link', { name: 'Runs' });
 
-  // Brand link, then Runs, then Approvals.
-  for (let tabs = 0; tabs < 3; tabs++) await page.keyboard.press('Tab');
+  // Brand link, then Overview, Runs, then Approvals.
+  for (let tabs = 0; tabs < 4; tabs++) await page.keyboard.press('Tab');
   await expect(approvals).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/approvals$/);
