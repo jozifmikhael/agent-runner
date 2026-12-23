@@ -25,7 +25,7 @@ export function ResultView({ text }: { text: string }) {
         <CodeBlock text={text} label={RAW_LABEL} />
       ) : (
         segments.map((segment, index) =>
-          segment.kind === 'code' && segment.language === '' ? (
+          segment.kind === 'code' ? (
             <CodeBlock
               key={index}
               text={segment.text}
