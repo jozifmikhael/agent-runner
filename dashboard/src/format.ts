@@ -20,10 +20,35 @@ export function formatTime(iso: string | undefined | null): string {
   return iso ? new Date(iso).toLocaleString() : '—';
 }
 
+const HOUR_LABEL: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZoneName: 'short',
+};
+
+/** A moment in the reader's time zone, with the zone named. */
+export function formatZonedTime(time: string | number): string {
+  return new Date(time).toLocaleString(undefined, HOUR_LABEL);
+}
+
+export function formatDuration(millis: number): string {
+  if (millis < SECOND_MS) return `${Math.round(millis)} ms`;
+  const seconds = millis / SECOND_MS;
+  if (seconds < MINUTE_S) return `${Number(seconds.toFixed(1))} s`;
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / MINUTE_S)}m ${whole % MINUTE_S}s`;
+}
+
 const PERCENT = 100;
 const SCORE_DECIMALS = 1;
 
 /** A 0..1 score as a percentage with at most one decimal: 0.425 is "42.5%", 0.8 is "80%". */
 export function formatScore(score: number): string {
   return `${Number((score * PERCENT).toFixed(SCORE_DECIMALS))}%`;
+}
+
+export function formatRate(part: number, whole: number): string {
+  return whole === 0 ? '—' : formatScore(part / whole);
 }
