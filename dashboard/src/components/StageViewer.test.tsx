@@ -488,6 +488,7 @@ describe('stage viewer live updates', () => {
     emit(2, { runId: SOURCE_ID });
     emit(3, { kind: 'stage_started' });
 
+    expect(gets(SOURCE_ID)).toBe(0);
     expect(gets(RUN.id)).toBe(1);
   });
 
