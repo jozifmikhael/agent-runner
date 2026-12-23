@@ -111,6 +111,23 @@ def test_claim_error_that_may_pass_is_an_empty_poll(
     assert no_sleep == [worker.CLAIM_ERROR_BACKOFF_SECONDS]
 
 
+@responses.activate
+def test_a_claim_answered_with_null_waits_before_the_next(
+    session: requests.Session,
+    base_url: str,
+    worker_id: str,
+    no_sleep: list[float],
+    tracer: Tracer,
+) -> None:
+    responses.add(responses.POST, _claims_url(base_url, worker_id), body="null")
+
+    worker.poll_once(
+        session, base_url, worker_id, _model(), api_key=API_KEY, tracer=tracer
+    )
+
+    assert no_sleep == [worker.POLL_INTERVAL_SECONDS]
+
+
 @pytest.mark.parametrize("status", [400, 404])
 @responses.activate
 def test_claim_error_that_will_repeat_propagates(

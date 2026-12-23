@@ -166,7 +166,9 @@ def claim_run(session: requests.Session, base_url: str, worker_id: str) -> Claim
         return ClaimResult(None, _retry_delay(response, time.monotonic() - started))
     _raise_if_refused(response, worker_id)
     response.raise_for_status()
-    return ClaimResult(response.json(), 0)
+    run = response.json()
+    # A `null` body is a fast empty answer, so without a delay the loop would spin.
+    return ClaimResult(run, POLL_INTERVAL_SECONDS if run is None else 0)
 
 
 def _retry_delay(response: requests.Response, waited_seconds: float) -> float:
