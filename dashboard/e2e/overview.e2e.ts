@@ -5,53 +5,25 @@ import {
   type Page,
 } from '@playwright/test';
 import {
-  CLIENT_KEY,
-  CONTROL_PLANE_URL,
-  E2E_WORKER_ID,
-  E2E_WORKER_KEY,
-} from './control-plane';
+  PASSING_EVALUATION,
+  SUCCEEDED,
+  claimRunWithTask,
+  postRun,
+  postWorker,
+} from './support';
 
-const WORKER_URL = `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}`;
-const WORKER_AUTH = { Authorization: `Bearer ${E2E_WORKER_KEY}` };
-const MAX_CLAIMS_PER_RUN = 50;
 // STATS_REFRESH_MS in src/pages/OverviewPage.tsx, plus time for the answer to render.
 const ONE_REFRESH_MS = 10_000 + 5_000;
-const COMPLETION = {
-  status: 'succeeded',
-  evaluation: { passed: true, score: 1, reasons: ['e2e'] },
-};
 
 async function submitAndFinishRun(request: APIRequestContext): Promise<void> {
   const task = `e2e-${crypto.randomUUID()}`;
-  const url = `${CONTROL_PLANE_URL}/api/v1/runs`;
-  const submitted = await request.post(url, {
-    headers: { Authorization: `Bearer ${CLIENT_KEY}` },
-    data: { task },
+  await postRun(request, task);
+  const run = await claimRunWithTask(request, task);
+  await postWorker(request, run, 'completion', {
+    status: SUCCEEDED,
+    evaluation: PASSING_EVALUATION,
   });
-  console.log(`POST ${url} -> ${submitted.status()}`);
-  expect(submitted.status()).toBe(201);
-  for (let claims = 0; claims < MAX_CLAIMS_PER_RUN; claims++) {
-    const claim = await request.post(`${WORKER_URL}/claims?waitSeconds=0`, {
-      headers: WORKER_AUTH,
-    });
-    expect(claim.status(), 'queue empty before the run was claimed').toBe(200);
-    const run = (await claim.json()) as {
-      id: string;
-      task: string;
-      attempt: number;
-    };
-    // Runs left by others are finished too, so they cannot block this one.
-    const completion = `${WORKER_URL}/runs/${run.id}/completion`;
-    const completed = await request.post(completion, {
-      headers: WORKER_AUTH,
-      data: { attempt: run.attempt, ...COMPLETION },
-    });
-    expect(completed.ok(), `completion: ${completed.status()}`).toBe(true);
-    if (run.task !== task) continue;
-    console.log(`POST ${completion} -> ${completed.status()}`);
-    return;
-  }
-  throw new Error(`run not claimed within ${MAX_CLAIMS_PER_RUN} claims`);
+  console.log(`run ${run.id} submitted and completed`);
 }
 
 /** The window's total of one column of the chart's data table. */

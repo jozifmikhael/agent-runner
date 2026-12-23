@@ -375,7 +375,8 @@ export function reducer(state: State, action: Action): State {
         detail: {
           ...detail,
           load: { kind: 'ready' },
-          events: mergeEvents(detail.events, action.events),
+          // The response's copy of an event wins: only it carries the output.
+          events: mergeEvents(action.events, detail.events),
           result: action.result,
           evaluation: action.evaluation,
           decision: action.decision,

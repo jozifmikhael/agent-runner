@@ -12,8 +12,10 @@ export type Run = Schemas['RunResponse'] &
     >
   >;
 
-export type RunEvent = Schemas['RunEventResponse'] &
-  Required<
+// A detail response carries each output (null when there is none); a stream event leaves it out.
+export type RunEvent = Omit<Schemas['RunEventDetailResponse'], 'output'> & {
+  output?: string | null;
+} & Required<
     Pick<Schemas['RunEventResponse'], 'id' | 'runId' | 'kind' | 'createdAt'>
   >;
 

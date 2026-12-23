@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApprovalPanel } from '../components/ApprovalPanel';
 import { ResultView } from '../components/ResultView';
+import { StageViewer } from '../components/StageViewer';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -9,10 +10,8 @@ import { Notice } from '../components/ui/Notice';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { formatScore, formatTime } from '../format';
 import { useRuns } from '../state/RunsProvider';
+import { UUID_PATTERN } from '../uuid';
 import styles from './pages.module.css';
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function RunDetailPage() {
   const { id = '' } = useParams();
@@ -149,6 +148,7 @@ export function RunDetailPage() {
             />
           </Card>
         )}
+        <StageViewer events={detail.events} retryOf={run.retryOf} />
         <Card>
           <h2>Timeline</h2>
           {detail.events.length === 0 && (

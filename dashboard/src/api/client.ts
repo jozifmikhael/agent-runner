@@ -23,7 +23,7 @@ export interface ListOptions {
 
 export interface Client {
   listRuns(options: ListOptions): Promise<RunPage>;
-  getRun(id: string): Promise<RunDetail>;
+  getRun(id: string, signal?: AbortSignal): Promise<RunDetail>;
   getStats(hours: number, signal: AbortSignal): Promise<RunStats>;
   createRun(
     task: string,
@@ -181,6 +181,14 @@ function optional<T>(
   return converted === null ? { ok: false } : { ok: true, value: converted };
 }
 
+/** Gives every event of a detail response an `output`, so it differs from a stream event. */
+function toDetailEvent(event: RunEvent): RunEvent {
+  return {
+    ...event,
+    output: typeof event.output === 'string' ? event.output : null,
+  };
+}
+
 function toRunDetail(body: unknown): RunDetail | null {
   if (!isRecord(body)) return null;
   const events = body.events;
@@ -198,7 +206,7 @@ function toRunDetail(body: unknown): RunDetail | null {
   if (!result.ok || !evaluation.ok || !decision.ok) return null;
   return {
     run: body,
-    events,
+    events: events.map(toDetailEvent),
     result: result.value,
     evaluation: evaluation.value,
     decision: decision.value,
@@ -265,9 +273,10 @@ export function createClient(
       return parseBody(response, toRunPage);
     },
 
-    async getRun(id) {
+    async getRun(id, signal) {
       const response = await send(
         `${BASE_PATH}/runs/${encodeURIComponent(id)}`,
+        { signal },
       );
       return parseBody(response, toRunDetail);
     },

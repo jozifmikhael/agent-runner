@@ -6,27 +6,19 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { CONTROL_PLANE_URL } from './control-plane';
 import {
-  CLIENT_KEY,
-  CONTROL_PLANE_URL,
-  E2E_WORKER_ID,
-  E2E_WORKER_KEY,
-} from './control-plane';
+  CLIENT_AUTH,
+  PASSING_EVALUATION,
+  SUCCEEDED,
+  claimRunWithTask,
+  postRun,
+  postWorker,
+  type ClaimedRun,
+} from './support';
 
-const WORKER_AUTH = { Authorization: `Bearer ${E2E_WORKER_KEY}` };
-
-// Mirrors `claimed_run` in worker/tests/contract/conftest.py.
-const MAX_CLAIMS_PER_RUN = 50;
-const SUCCEEDED = 'succeeded';
-const PASSING_EVALUATION = { passed: true, score: 1, reasons: ['e2e'] };
 const HELD_EVALUATION = { passed: false, score: 0.2, reasons: ['e2e: held'] };
 const STAGES = ['plan', 'implement', 'verify'] as const;
-
-interface ClaimedRun {
-  id: string;
-  task: string;
-  attempt: number;
-}
 
 async function submitTask(page: Page): Promise<{ task: string; row: Locator }> {
   const task = `e2e-${crypto.randomUUID()}`;
@@ -44,30 +36,6 @@ async function submitTask(page: Page): Promise<{ task: string; row: Locator }> {
   return { task, row };
 }
 
-async function postWorker(
-  request: APIRequestContext,
-  run: ClaimedRun,
-  path: 'events' | 'completion',
-  body: Record<string, unknown>,
-): Promise<void> {
-  const response = await request.post(
-    `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}/runs/${run.id}/${path}`,
-    { headers: WORKER_AUTH, data: { attempt: run.attempt, ...body } },
-  );
-  expect(response.ok(), `${path} rejected: ${response.status()}`).toBe(true);
-}
-
-async function postRun(
-  request: APIRequestContext,
-  task: string,
-): Promise<void> {
-  const response = await request.post(`${CONTROL_PLANE_URL}/api/v1/runs`, {
-    headers: { Authorization: `Bearer ${CLIENT_KEY}` },
-    data: { task },
-  });
-  expect(response.status(), `submit rejected: ${response.status()}`).toBe(201);
-}
-
 async function createHeldRun(
   request: APIRequestContext,
   task: string,
@@ -80,29 +48,6 @@ async function createHeldRun(
     evaluation: HELD_EVALUATION,
   });
   return run;
-}
-
-async function claimRunWithTask(
-  request: APIRequestContext,
-  task: string,
-): Promise<ClaimedRun> {
-  for (let claims = 0; claims < MAX_CLAIMS_PER_RUN; claims++) {
-    const response = await request.post(
-      `${CONTROL_PLANE_URL}/api/v1/workers/${E2E_WORKER_ID}/claims?waitSeconds=0`,
-      { headers: WORKER_AUTH },
-    );
-    expect(response.status(), 'queue empty before the run was claimed').toBe(
-      200,
-    );
-    const run = (await response.json()) as ClaimedRun;
-    if (run.task === task) return run;
-    // Left by other tests or earlier suite runs: finish it so it cannot block ours.
-    await postWorker(request, run, 'completion', {
-      status: SUCCEEDED,
-      evaluation: PASSING_EVALUATION,
-    });
-  }
-  throw new Error(`run not claimed within ${MAX_CLAIMS_PER_RUN} claims`);
 }
 
 test('submittedTaskAppearsQueuedWithoutReload', async ({ page }) => {
@@ -251,7 +196,7 @@ test('heldRunAppearsInNeedsApprovalAndLeavesWhenDecided', async ({
   const decision = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/runs/${run.id}/decision`,
     {
-      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+      headers: CLIENT_AUTH,
       data: { decision: 'approved', reviewer: 'e2e-reviewer' },
     },
   );
@@ -375,7 +320,7 @@ test('decidedRunStaysOutOfTheQueueAfterAReconnectRefetch', async ({
   const decision = await request.post(
     `${CONTROL_PLANE_URL}/api/v1/runs/${held.id}/decision`,
     {
-      headers: { Authorization: `Bearer ${CLIENT_KEY}` },
+      headers: CLIENT_AUTH,
       data: { decision: 'approved', reviewer: 'e2e-reviewer' },
     },
   );

@@ -18,6 +18,8 @@ import { initialState, reducer, type State } from './reducer';
 
 export const STREAM_RETRY_INITIAL_MS = 1000;
 export const STREAM_RETRY_MAX_MS = 30_000;
+/** Other reloads wait behind this one, so it must not hang. */
+export const STREAM_RELOAD_TIMEOUT_MS = 10_000;
 export const STREAM_URL = '/api/v1/runs/stream';
 // EventSource.CLOSED from the HTML standard; jsdom has no EventSource to read it from.
 const READY_STATE_CLOSED = 2;
@@ -93,6 +95,8 @@ export function RunsProvider({
   const detailRequest = useRef(0);
   const refetchAll = useRef<() => void>(() => {});
   const refetchDetail = useRef<(id: string) => void>(() => {});
+  /** The reload a stream event asked for that is in flight, for the open run. */
+  const streamReload = useRef<{ again: boolean } | null>(null);
 
   // Before paint: a click on what is on screen must not read the state before it.
   useLayoutEffect(() => {
@@ -139,10 +143,10 @@ export function RunsProvider({
   }, [client]);
 
   const loadDetail = useCallback(
-    async (id: string) => {
+    async (id: string, signal?: AbortSignal) => {
       const request = ++detailRequest.current;
       try {
-        const detail = await client.getRun(id);
+        const detail = await client.getRun(id, signal);
         if (request !== detailRequest.current) return;
         dispatch({ type: 'detailLoaded', ...detail });
       } catch (error) {
@@ -161,6 +165,31 @@ export function RunsProvider({
     [client],
   );
 
+  // One at a time: a response already on its way may predate the stream event that asks,
+  // so one more reload follows it.
+  const reloadFromStream = useCallback(
+    async (id: string) => {
+      if (streamReload.current) {
+        streamReload.current.again = true;
+        return;
+      }
+      const reload = { again: false };
+      streamReload.current = reload;
+      do {
+        reload.again = false;
+        const controller = new AbortController();
+        const timer = setTimeout(
+          () => controller.abort(),
+          STREAM_RELOAD_TIMEOUT_MS,
+        );
+        await loadDetail(id, controller.signal);
+        clearTimeout(timer);
+      } while (reload.again && streamReload.current === reload);
+      if (streamReload.current === reload) streamReload.current = null;
+    },
+    [loadDetail],
+  );
+
   useEffect(() => {
     refetchAll.current = () => {
       const { filter, detail } = stateRef.current;
@@ -168,8 +197,8 @@ export function RunsProvider({
       void loadApprovals();
       if (detail) void loadDetail(detail.id);
     };
-    refetchDetail.current = (id) => void loadDetail(id);
-  }, [loadList, loadApprovals, loadDetail]);
+    refetchDetail.current = (id) => void reloadFromStream(id);
+  }, [loadList, loadApprovals, loadDetail, reloadFromStream]);
 
   // Declared before the fetch effect below: the stream opens before the first fetch.
   useEffect(() => {
@@ -205,7 +234,13 @@ export function RunsProvider({
       });
       current.addEventListener('run-event', (event) => {
         const parsed = parseMessage('run-event', event, isRunEvent);
-        if (parsed) dispatch({ type: 'eventReceived', event: parsed });
+        if (!parsed) return;
+        dispatch({ type: 'eventReceived', event: parsed });
+        // The stream leaves the output out, so the detail has to be read for it.
+        const open = stateRef.current.detail;
+        if (parsed.kind === 'stage_completed' && open?.id === parsed.runId) {
+          refetchDetail.current(parsed.runId);
+        }
       });
     };
 
@@ -293,6 +328,7 @@ export function RunsProvider({
 
   const closeRun = useCallback(() => {
     detailRequest.current++;
+    streamReload.current = null;
     dispatch({ type: 'detailClosed' });
   }, []);
 
