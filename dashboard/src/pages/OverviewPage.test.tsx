@@ -194,6 +194,18 @@ describe('overview', () => {
     expect(figure('Queued')).toBe('7');
   });
 
+  it('aNewWindowDoesNotShowTheOldNumbers', async () => {
+    await open(statsFetch(answer(BUSY), hang).fetchMock);
+    expect(figure('Queued')).toBe('3');
+
+    fireEvent.change(screen.getByLabelText('Window'), {
+      target: { value: '168' },
+    });
+    await advance(0);
+
+    expect(screen.queryByText('Queued', { selector: 'dt' })).toBeNull();
+  });
+
   it('refreshesEveryTenSeconds', async () => {
     const later = makeStats({
       queue: { queued: 4, running: 0, awaitingApproval: 0 },
@@ -208,8 +220,10 @@ describe('overview', () => {
 
   it('failedRefreshKeepsDataAndShowsStale', async () => {
     vi.stubEnv('TZ', 'UTC');
-    vi.setSystemTime(new Date('2026-03-04T05:06:00Z'));
+    // The second answer, one refresh later, repeats the first and is the last one confirmed.
+    vi.setSystemTime(new Date('2026-03-04T05:05:50Z'));
     const { fetchMock } = statsFetch(
+      answer(BUSY),
       answer(BUSY),
       unreachable,
       unreachable,
@@ -217,7 +231,7 @@ describe('overview', () => {
     );
     await open(fetchMock);
 
-    await advance(2 * STATS_REFRESH_MS);
+    await advance(3 * STATS_REFRESH_MS);
 
     expect(screen.getByRole('alert').textContent).toBe(
       `Stale since ${zoned('2026-03-04T05:06:00Z', 'UTC')}Cannot reach the control plane`,
