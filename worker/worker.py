@@ -48,7 +48,7 @@ CLAIM_ERROR_BACKOFF_SECONDS = 10
 RUN_ERROR_BACKOFF_SECONDS = 60
 # Together the control plane's default 30s lease (`agent-runner.lease.duration`), long
 # enough for a restart; losing the lease ends the wait sooner.
-COMPLETION_RETRY_DELAYS_SECONDS = ()
+COMPLETION_RETRY_DELAYS_SECONDS = (1, 2, 4, 8, 15)
 EXIT_MODEL_CONFIG = 3
 EXIT_AUTH_CONFIG = 4
 EXIT_LOG_CONFIG = 5
