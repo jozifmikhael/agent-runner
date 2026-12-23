@@ -146,6 +146,31 @@ describe('needs-approval queue', () => {
     expect(queueRequests(mock)).toHaveLength(2);
   });
 
+  it('failedLoadMoreShowsTheErrorAndCanBeRetried', async () => {
+    const queue = [
+      () => json(page([HELD_B], 'cursor-1')),
+      () => {
+        throw new TypeError('failed');
+      },
+      () => json(page([HELD_A])),
+    ];
+    const mock = vi.fn<typeof fetch>(async (input) =>
+      String(input).includes(APPROVALS_QUERY)
+        ? queue.shift()!()
+        : json(page([])),
+    );
+    renderApp(mock, '/approvals');
+    await rows();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(
+      await screen.findByText('Cannot reach the control plane'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await waitFor(async () => expect(await rows()).toHaveLength(2));
+  });
+
   it('loadMoreAppendsTheNextPage', async () => {
     const mock = fetchWithQueue(page([HELD_B], 'cursor-1'), page([HELD_A]));
     renderApp(mock, '/approvals');

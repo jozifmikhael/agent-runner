@@ -153,6 +153,25 @@ describe('runs list', () => {
     ).toHaveLength(2);
   });
 
+  it('failedLoadMoreShowsTheErrorAndCanBeRetried', async () => {
+    renderApp(
+      fetchSequence(
+        json(page([B], 'cursor-1')),
+        new TypeError('failed'),
+        json(page([A])),
+      ),
+    );
+    await rows();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(
+      await screen.findByText('Cannot reach the control plane'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await waitFor(async () => expect(await rows()).toHaveLength(2));
+  });
+
   it('discardsAPageThatArrivesAfterTheFilterChanged', async () => {
     let releaseMore: (response: Response) => void = () => {};
     const mock = vi.fn<typeof fetch>().mockImplementation((input) => {

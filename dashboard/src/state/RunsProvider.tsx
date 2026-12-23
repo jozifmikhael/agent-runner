@@ -244,12 +244,17 @@ export function RunsProvider({
       if (request !== listRequest.current) return;
       dispatch({
         type: 'moreLoaded',
+        cursor: nextCursor,
         runs: page.items,
         nextCursor: page.nextCursor,
       });
     } catch (error) {
       if (request !== listRequest.current) return;
-      dispatch({ type: 'moreFailed', message: describeError(error) });
+      dispatch({
+        type: 'moreFailed',
+        cursor: nextCursor,
+        message: describeError(error),
+      });
     }
   }, [client]);
 
@@ -267,12 +272,17 @@ export function RunsProvider({
       if (request !== approvalsRequest.current) return;
       dispatch({
         type: 'approvalsMoreLoaded',
+        cursor: nextCursor,
         runs: page.items,
         nextCursor: page.nextCursor,
       });
     } catch (error) {
       if (request !== approvalsRequest.current) return;
-      dispatch({ type: 'approvalsMoreFailed', message: describeError(error) });
+      dispatch({
+        type: 'approvalsMoreFailed',
+        cursor: nextCursor,
+        message: describeError(error),
+      });
     }
   }, [client]);
 
