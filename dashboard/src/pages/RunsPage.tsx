@@ -89,7 +89,7 @@ export function RunsPage() {
       )}
       {state.moreError && <Notice tone="error">{state.moreError}</Notice>}
       {state.list.kind === 'ready' && state.nextCursor !== null && (
-        <Button onClick={loadMore} disabled={state.loadingMore}>
+        <Button onClick={loadMore} disabled={state.moreRequest !== null}>
           Load more
         </Button>
       )}
