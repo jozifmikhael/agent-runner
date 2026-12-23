@@ -16,7 +16,7 @@ import jakarta.validation.constraints.Size;
 // neither copied nor inspected here, so a null entry reaches validation as tags[<i>].
 public record RunRequest(
     @NotBlank(message = "Task cannot be blank")
-    @Size(max = 3000)
+    @Size(max = TextLimits.MAX_TASK_LENGTH)
     @PostgresText
     String task,
     RunPriority priority,

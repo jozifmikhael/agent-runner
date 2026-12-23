@@ -498,6 +498,9 @@ write the key to disk) and never in CI (a CI log is public).
 | `POST /runs/{runId}/decision` | `200` | Approve or reject a run held in `awaiting_approval` |
 | `POST /runs/{runId}/cancel` | `200` | Cancel a `queued` or `running` run |
 | `POST /runs/{runId}/retry` | `201` + `Location` | Queue a new run with a finished run's task, priority and tags |
+| `GET /runs/templates` | `200` | List every task template, sorted by name |
+| `POST /runs/templates` | `201` + `Location` | Save a template: a unique `name` (up to 64 characters) with a `task`, `priority` and `tags`; at most 200 are kept |
+| `DELETE /runs/templates/{templateId}` | `204` | Delete a template |
 
 `POST /runs` and `POST /runs/{runId}/retry` answer `503` Problem Details with `Retry-After` once `agent-runner.queue.max-depth`
 runs (default `1000`) are `queued`. The limit is approximate: concurrent submits can overshoot it by
@@ -609,6 +612,9 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
 | `urn:agent-runner:problem:run-not-finished` | `409` | A retry was sent for a run that is not succeeded, failed or cancelled |
+| `urn:agent-runner:problem:template-not-found` | `404` | No template has that id |
+| `urn:agent-runner:problem:template-name-taken` | `409` | Another template has that name |
+| `urn:agent-runner:problem:template-limit-reached` | `409` | 200 templates are saved; delete one first |
 | `urn:agent-runner:problem:run-not-cancellable` | `409` | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`, or a retry of another run) |
 | `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
@@ -636,8 +642,8 @@ cd control-plane
 
 #### Browser access (CORS)
 
-Browsers may call `/api/v1/runs/**` (`GET` and `POST`) only from the origins listed in
-`agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
+Browsers may call `/api/v1/runs/**` (`GET` and `POST`, and `DELETE` under
+`/api/v1/runs/templates/**`) only from the origins listed in `agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
 explicit (`http://localhost:5173`); a wildcard is rejected at startup. Worker paths are never open
 to browsers.
 

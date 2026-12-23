@@ -8,6 +8,7 @@ import anthropic
 import httpx2
 import pytest
 
+import agent
 import llm
 from llm import (
     AnthropicModel,
@@ -538,3 +539,38 @@ def test_build_model_ignores_fake_eval_for_claude_code(
     model = llm.build_model("claude-code", None, "garbage")
 
     assert isinstance(model, ClaudeCodeModel)
+
+
+def test_a_reply_with_a_lone_surrogate_can_be_sent_in_the_next_prompt() -> None:
+    sent: list[bytes] = []
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request.read())
+        body = {
+            "id": "msg_test",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-test",
+            "content": [{"type": "text", "text": "a\ud800b\x00c"}],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        }
+        return httpx2.Response(
+            200,
+            content=json.dumps(body).encode("ascii"),
+            headers={"content-type": "application/json"},
+        )
+
+    client = anthropic.Anthropic(
+        api_key="test-key-not-a-secret",
+        base_url="http://api.test",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(serve)),
+    )
+    model = AnthropicModel(client, "claude-test")
+
+    plan = agent.plan(model, "task")
+    agent.implement(model, "task", plan.text)
+
+    assert plan.text == "a?bc"
+    assert "<plan>\\na?bc\\n</plan>" in sent[1].decode("utf-8")
