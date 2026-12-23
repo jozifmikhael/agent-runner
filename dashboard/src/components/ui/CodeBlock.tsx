@@ -24,7 +24,7 @@ export function CodeBlock({ text, label }: CodeBlockProps) {
 
   return (
     <figure aria-labelledby={captionId} className={styles.block}>
-      <Button variant="secondary" hidden onClick={() => void copy()}>
+      <Button variant="secondary" onClick={() => void copy()}>
         Copy
       </Button>
       {copyFailed && <Notice tone="error">Copy failed</Notice>}
