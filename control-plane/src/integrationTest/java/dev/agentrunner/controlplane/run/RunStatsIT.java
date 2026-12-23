@@ -17,7 +17,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import dev.agentrunner.controlplane.run.entity.StatsBucket;
+import dev.agentrunner.controlplane.run.repository.RunStatsRepository;
 import dev.agentrunner.controlplane.support.PostgresContainerConfig;
 import dev.agentrunner.controlplane.support.TestApiKeys;
 import tools.jackson.databind.JsonNode;
@@ -46,6 +49,12 @@ class RunStatsIT {
     @Autowired
     private JdbcClient jdbcClient;
 
+    @Autowired
+    private RunStatsRepository runStatsRepository;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
     @BeforeEach
     void truncateTables() {
         jdbcClient.sql("TRUNCATE TABLE run_events, runs").update();
@@ -65,6 +74,28 @@ class RunStatsIT {
         assertThat(counts(bucket(stats, -2))).containsExactly(1L, 2L, 0L, 0L, 0L);
         assertThat(counts(bucket(stats, -1))).containsExactly(0L, 0L, 1L, 0L, 0L);
         assertThat(counts(stats.get("totals"))).containsExactly(3L, 2L, 1L, 0L, 0L);
+    }
+
+    // A half-hour zone, because whole-hour ones cannot tell a UTC hour from a local one.
+    @Test
+    void bucketsAreUtcHoursInAHalfHourSessionTimeZone() {
+        insertFinishedRun("SUCCEEDED", at(-3, 10), at(-2, 10));
+
+        var buckets = transactionTemplate.execute((status) -> {
+            jdbcClient.sql("SET LOCAL TIME ZONE 'Asia/Kolkata'").update();
+
+            return runStatsRepository.findBuckets(DEFAULT_HOURS);
+        });
+
+        assertThat(buckets).hasSize(DEFAULT_HOURS)
+                .allSatisfy((bucket) -> assertThat(bucket.hourStart())
+                        .isEqualTo(bucket.hourStart().truncatedTo(ChronoUnit.HOURS)));
+        assertThat(buckets).filteredOn((bucket) -> bucket.submitted() == 1)
+                .extracting(StatsBucket::hourStart)
+                .containsExactly(at(-3, 0));
+        assertThat(buckets).filteredOn((bucket) -> bucket.succeeded() == 1)
+                .extracting(StatsBucket::hourStart)
+                .containsExactly(at(-2, 0));
     }
 
     @Test
@@ -112,6 +143,8 @@ class RunStatsIT {
         insertUsage(first, "IMPLEMENT", at(-2, 2), 200, 20);
         insertUsage(second, "PLAN", at(-2, 3), 300, 30);
         insertUsage(second, "VERIFY", at(-DEFAULT_HOURS - 1, 0), 9000, 900);
+        var withoutUsage = insertFinishedRun("SUCCEEDED", at(-2, 0), at(-1, 0));
+        insertEvent(withoutUsage, "STAGE_COMPLETED", "PLAN", FIRST_ATTEMPT, at(-2, 4));
 
         var tokens = stats(DEFAULT_HOURS).get("tokens");
 
@@ -127,6 +160,7 @@ class RunStatsIT {
     void stageTimesReportAverageAndP95InStageOrder() {
         var runId = insertFinishedRun("SUCCEEDED", at(-2, 0), at(-1, 0));
         insertStage(runId, "IMPLEMENT", FIRST_ATTEMPT, at(-2, 30), 5);
+        insertStage(runId, "PLAN", FIRST_ATTEMPT, at(-DEFAULT_HOURS - 1, 0), 1000);
         for (var seconds = 1; seconds <= 21; seconds++) {
             insertStage(insertFinishedRun("SUCCEEDED", at(-2, 0), at(-1, 0)), "PLAN",
                     FIRST_ATTEMPT, at(-2, 10), seconds);
