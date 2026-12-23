@@ -28,6 +28,12 @@ const barsOf = (container: HTMLElement, series: string) =>
   );
 
 describe('bar chart', () => {
+  it('chartIsAnImageNamedByItsTitle', () => {
+    renderChart([1]);
+
+    expect(screen.getByRole('img', { name: 'Chart' })).toBeTruthy();
+  });
+
   it('negativeValueClampsToZero', () => {
     const { container } = renderChart([-5, 10, NaN, Infinity]);
 

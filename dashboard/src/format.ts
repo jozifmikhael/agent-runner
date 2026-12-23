@@ -36,7 +36,9 @@ export function formatZonedTime(time: string | number): string {
 export function formatDuration(millis: number): string {
   if (millis < SECOND_MS) return `${Math.round(millis)} ms`;
   const seconds = millis / SECOND_MS;
-  if (seconds < MINUTE_S) return `${Number(seconds.toFixed(1))} s`;
+  // Rounded before the comparison, so 59.96 s is "1m 0s" and never "60 s".
+  const rounded = Number(seconds.toFixed(1));
+  if (rounded < MINUTE_S) return `${rounded} s`;
   const whole = Math.round(seconds);
   return `${Math.floor(whole / MINUTE_S)}m ${whole % MINUTE_S}s`;
 }
@@ -49,6 +51,11 @@ export function formatScore(score: number): string {
   return `${Number((score * PERCENT).toFixed(SCORE_DECIMALS))}%`;
 }
 
+/** A rate that is not quite 0% or 100% says so: one failure in 5,000 runs is still a failure. */
 export function formatRate(part: number, whole: number): string {
-  return whole === 0 ? '—' : formatScore(part / whole);
+  if (whole === 0) return '—';
+  const text = formatScore(part / whole);
+  if (text === '0%' && part > 0) return '<0.1%';
+  if (text === '100%' && part < whole) return '>99.9%';
+  return text;
 }

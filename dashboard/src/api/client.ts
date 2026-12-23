@@ -239,7 +239,9 @@ async function parseBody<T>(
   let body: unknown;
   try {
     body = await response.json();
-  } catch {
+  } catch (error) {
+    // Anything else is the connection or a timeout ending the body early.
+    if (!(error instanceof SyntaxError)) throw error;
     throw new UnexpectedResponseError();
   }
   const converted = convert(body);
@@ -277,7 +279,9 @@ export function createClient(
       const response = await send(`${BASE_PATH}/runs/stats?${query}`, {
         signal,
       });
-      return parseBody(response, (body) => (isRunStats(body) ? body : null));
+      return parseBody(response, (body) =>
+        isRunStats(body) && body.hours === hours ? body : null,
+      );
     },
 
     async createRun(task, idempotencyKey, signal) {

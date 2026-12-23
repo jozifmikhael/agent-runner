@@ -280,6 +280,19 @@ describe('run statistics', () => {
     expect(stats).toEqual(valid);
   });
 
+  it('anAbortWhileReadingTheBodyIsNotAnUnexpectedResponse', async () => {
+    const aborted = new DOMException('aborted', 'AbortError');
+    const response = json(valid);
+    response.json = async () => {
+      throw aborted;
+    };
+    const client = createClient(async () => response);
+
+    expect(
+      await failureOf(client.getStats(24, new AbortController().signal)),
+    ).toBe(aborted);
+  });
+
   it.each<[string, unknown]>([
     ['notAnObject', null],
     ['bucketsNotAnArray', { ...valid, buckets: { length: 24 } }],
@@ -300,6 +313,7 @@ describe('run statistics', () => {
       'bucketHourStart',
       { ...valid, buckets: [{ ...bucket, hourStart: 'noon' }, ...rest] },
     ],
+    ['anotherWindow', { ...valid, hours: 23, buckets: rest }],
     ['stagesMissing', { ...valid, stages: undefined }],
     ['stageNegative', { ...valid, stages: [{ ...STAGE, p95Millis: -1 }] }],
     ['stageName', { ...valid, stages: [{ ...STAGE, stage: 7 }] }],
