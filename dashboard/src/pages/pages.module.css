@@ -5,18 +5,10 @@
   margin-bottom: var(--space-2);
 }
 
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: var(--space-3);
-}
-
-.table th,
-.table td {
-  padding: var(--space-2);
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: top;
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
 }
 
 .task {
@@ -45,10 +37,5 @@
 
 .events li {
   margin-bottom: var(--space-1);
-  overflow-wrap: anywhere;
-}
-
-.result {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
