@@ -174,7 +174,8 @@ export function SubmitForm() {
         aria-describedby={tagErrors.length > 0 ? 'tags-errors' : undefined}
         onChange={(event) => {
           setTagsText(event.target.value);
-          setFailure(null);
+          // The server's messages were about the old tags.
+          setFailure((last) => last && { ...last, tagMessages: [] });
           draftKey.current = null;
         }}
       />

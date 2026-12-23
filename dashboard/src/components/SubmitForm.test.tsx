@@ -443,6 +443,29 @@ describe('submit form', () => {
     },
   );
 
+  it('editingTagsClearsOnlyTheServerTagError', async () => {
+    const { mock } = setup();
+    mock.mockImplementation(async (_input, init) =>
+      init?.method === 'POST'
+        ? problem(VALIDATION_FAILED, 400, {
+            errors: [
+              { field: 'task', message: 'is too long' },
+              { field: 'tags', message: 'invalid tag' },
+            ],
+          })
+        : json(page([])),
+    );
+    type('x');
+    enterTags('ui');
+    submit();
+    await screen.findByText('invalid tag');
+
+    enterTags('docs');
+
+    expect(screen.queryByText('invalid tag')).toBeNull();
+    expect(screen.getByText('is too long')).toBeTruthy();
+  });
+
   it.each([
     ['priority', () => choosePriority('low')],
     ['tags', () => enterTags('other')],
