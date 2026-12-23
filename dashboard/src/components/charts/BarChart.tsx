@@ -135,7 +135,10 @@ export function BarChart({
           />
         )}
       </svg>
-      <div className={styles.axis} aria-hidden="true">
+      <div
+        className={`${styles.axis} ${stacked ? styles.ends : ''}`}
+        aria-hidden="true"
+      >
         {axisLabels.map((label, index) => (
           <span key={index}>{label}</span>
         ))}

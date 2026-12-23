@@ -281,6 +281,8 @@ describe('run statistics', () => {
   });
 
   it.each<[string, unknown]>([
+    ['notAnObject', null],
+    ['bucketsNotAnArray', { ...valid, buckets: { length: 24 } }],
     ['generatedAt', { ...valid, generatedAt: 'yesterday' }],
     ['queueMissing', { ...valid, queue: undefined }],
     ['queueNegative', { ...valid, queue: { ...valid.queue, queued: -1 } }],

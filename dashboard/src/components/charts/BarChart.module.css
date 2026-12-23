@@ -56,6 +56,11 @@
   margin-top: var(--space-1);
 }
 
+/* Hourly labels name the first, middle and last bar, so the outer two sit at the edges. */
+.ends {
+  justify-content: space-between;
+}
+
 .ok {
   fill: var(--ok);
   background: var(--ok);
