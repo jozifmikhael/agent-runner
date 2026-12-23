@@ -508,7 +508,8 @@ the queue is full, except in the narrow window where the original submission has
 `high`, default `normal`) and `tags` (up to 10, each 1-32 lowercase letters, digits or hyphens
 starting with a letter or digit, no duplicates, default `[]`). Workers claim the highest priority
 first, then the oldest, so a `low` run waits for as long as any `normal` or `high` run is queued.
-Tags are returned in the order sent. A `task` containing the NUL character gets `400`.
+Tags are returned in the order sent. A `task` containing the NUL character or an unpaired surrogate
+gets `400`.
 
 `POST /runs` accepts an optional `Idempotency-Key` header (1-128 characters of letters, digits,
 underscore, or hyphen) so a client can safely retry after a timeout without creating a second run:
@@ -661,14 +662,14 @@ Only `stage_completed` may carry `output` (a string) and `usage`
 64 characters, all five required, counts `>= 0`). `output` and the completion's `result` are each
 limited to 100,000 UTF-16 code units (a Java `String.length()`, not bytes). Completion also takes
 an optional `message` (up to 256 characters), stored on the `completed` event. The NUL character
-is rejected in `output`, `result` and `message`. A `stage_completed` retried after a timeout is
-stored twice; there is no deduplication yet.
+and unpaired surrogates are rejected in `output`, `result` and `message`. A `stage_completed`
+retried after a timeout is stored twice; there is no deduplication yet.
 
 A `succeeded` completion must carry `evaluation`: `{"passed": boolean, "score": number,
 "reasons": [string]}`. `score` is `0` to `1` and is rounded half-even to 3 decimals before it is
 gated and stored; `reasons` holds at most 10 strings of at most 500 UTF-16 code units each (empty
-is fine, NUL is rejected); `passed` and `score` are required. A `failed` completion must not carry
-one. Either mistake is a `400`.
+is fine, NUL and unpaired surrogates are rejected); `passed` and `score` are required. A `failed`
+completion must not carry one. Either mistake is a `400`.
 
 A run returns `evaluation` (`{"passed", "score", "reasons"}`, or `null` until a `succeeded`
 completion carries one) on `GET /runs/{id}` only, never in the list or the stream. `reasons` is
