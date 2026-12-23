@@ -8,6 +8,7 @@ import type {
   RunDetail,
   RunEvent,
   RunPage,
+  RunStats,
   RunStatus,
 } from './types';
 
@@ -23,6 +24,7 @@ export interface ListOptions {
 export interface Client {
   listRuns(options: ListOptions): Promise<RunPage>;
   getRun(id: string): Promise<RunDetail>;
+  getStats(hours: number, signal: AbortSignal): Promise<RunStats>;
   createRun(
     task: string,
     idempotencyKey: string,
@@ -47,6 +49,17 @@ const DECISION_VALUES: readonly string[] = [
 ] satisfies readonly DecisionValue[];
 const MIN_SCORE = 0;
 const MAX_SCORE = 1;
+const QUEUE_COUNTS = ['queued', 'running', 'awaitingApproval'];
+const RUN_COUNTS = ['submitted', 'succeeded', 'failed', 'cancelled', 'held'];
+const STAGE_COUNTS = ['count', 'avgMillis', 'p95Millis'];
+const TOKEN_COUNTS = [
+  'inputTokens',
+  'outputTokens',
+  'cacheReadInputTokens',
+  'cacheCreationInputTokens',
+  'runsWithUsage',
+  'avgTokensPerRun',
+];
 
 type Fetch = typeof fetch;
 
@@ -73,6 +86,45 @@ export function isRunEvent(value: unknown): value is RunEvent {
     typeof value.runId === 'string' &&
     typeof value.kind === 'string' &&
     typeof value.createdAt === 'string'
+  );
+}
+
+function hasCounts(
+  value: unknown,
+  names: readonly string[],
+): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    names.every((name) => {
+      const count = value[name];
+      // JSON has no NaN, but a huge literal such as 1e999 parses to Infinity.
+      return typeof count === 'number' && Number.isFinite(count) && count >= 0;
+    })
+  );
+}
+
+function isTimestamp(value: unknown): boolean {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
+}
+
+export function isRunStats(value: unknown): value is RunStats {
+  return (
+    isRecord(value) &&
+    isTimestamp(value.generatedAt) &&
+    hasCounts(value.queue, QUEUE_COUNTS) &&
+    hasCounts(value.totals, RUN_COUNTS) &&
+    hasCounts(value.tokens, TOKEN_COUNTS) &&
+    Array.isArray(value.buckets) &&
+    value.buckets.length === value.hours &&
+    value.buckets.every(
+      (bucket) =>
+        hasCounts(bucket, RUN_COUNTS) && isTimestamp(bucket.hourStart),
+    ) &&
+    Array.isArray(value.stages) &&
+    value.stages.every(
+      (stage) =>
+        hasCounts(stage, STAGE_COUNTS) && typeof stage.stage === 'string',
+    )
   );
 }
 
@@ -218,6 +270,14 @@ export function createClient(
         `${BASE_PATH}/runs/${encodeURIComponent(id)}`,
       );
       return parseBody(response, toRunDetail);
+    },
+
+    async getStats(hours, signal) {
+      const query = new URLSearchParams({ hours: String(hours) });
+      const response = await send(`${BASE_PATH}/runs/stats?${query}`, {
+        signal,
+      });
+      return parseBody(response, (body) => (isRunStats(body) ? body : null));
     },
 
     async createRun(task, idempotencyKey, signal) {
