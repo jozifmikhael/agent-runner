@@ -9,6 +9,7 @@ import {
 } from '../api/errors';
 import type { DecisionValue } from '../api/types';
 import { useRuns } from '../state/RunsProvider';
+import { Button } from './ui/Button';
 import styles from './SubmitForm.module.css';
 
 export const DECISION_TIMEOUT_MS = 10_000;
@@ -194,20 +195,20 @@ export function ApprovalPanel({
         </ul>
       )}
       <div>
-        <button
-          type="button"
+        <Button
+          variant="primary"
           disabled={!canDecide}
           onClick={() => void decide('approved')}
         >
           Approve
-        </button>{' '}
-        <button
-          type="button"
+        </Button>{' '}
+        <Button
+          variant="danger"
           disabled={!canDecide}
           onClick={() => void decide('rejected')}
         >
           Reject
-        </button>
+        </Button>
       </div>
     </form>
   );
