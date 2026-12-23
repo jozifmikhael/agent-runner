@@ -19,6 +19,10 @@ plugins {
 group = "dev.agentrunner"
 version = "0.0.1-SNAPSHOT"
 
+// CVE-2026-118028 (tomcat-embed-core 11.0.27, from the Boot 4.2.0 BOM); drop once the Boot version
+// above manages >= 11.0.29.
+extra["tomcat.version"] = "11.0.30"
+
 java {
 	toolchain {
 		languageVersion = JavaLanguageVersion.of(21)
