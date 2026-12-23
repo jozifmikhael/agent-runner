@@ -44,6 +44,19 @@ describe('result view', () => {
     expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(1);
   });
 
+  it('rawToggleSwitchesBackToTheBlocks', () => {
+    render(<ResultView text={FENCED} />);
+    const toggle = screen.getByRole('button', { name: 'Show raw' });
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('figure', { name: 'js' })).toBeTruthy();
+    expect(screen.queryByRole('figure', { name: 'Raw' })).toBeNull();
+  });
+
   it('fencedCodeHasCopyButton', () => {
     render(<ResultView text={FENCED} />);
 

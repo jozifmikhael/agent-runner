@@ -75,6 +75,14 @@ describe('result segments', () => {
     );
   });
 
+  it('capHoldsWhenABlockWithLeadingTextWouldCrossIt', () => {
+    const block = '```\nb\n```\na\n';
+
+    const segments = resultSegments(`a\n${block.repeat(1000)}`);
+
+    expect(segments).toHaveLength(MAX_SEGMENTS - 1);
+  });
+
   it('hostileFenceLinesAreParsedQuickly', () => {
     const text = `\`\`\`${' '.repeat(HOSTILE_LENGTH)}\`x\n${'`'.repeat(HOSTILE_LENGTH)}`;
     const started = performance.now();
