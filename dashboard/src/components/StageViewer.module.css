@@ -1,0 +1,84 @@
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 899px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.column {
+  min-width: 0;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.usage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 var(--space-2);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.usage dt {
+  color: var(--muted);
+}
+
+.usage dd {
+  margin: 0;
+}
+
+.diff {
+  max-height: 30rem;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.same,
+.added,
+.removed {
+  display: block;
+  min-height: 1lh;
+  padding-left: 2ch;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.same::before {
+  content: '  ';
+}
+
+.added {
+  color: var(--ok);
+  text-decoration: none;
+  background: var(--surface-raised);
+}
+
+.added::before {
+  content: '+ ';
+}
+
+.removed {
+  color: var(--danger);
+  text-decoration: none;
+  background: var(--surface-raised);
+}
+
+.removed::before {
+  content: '- ';
+}

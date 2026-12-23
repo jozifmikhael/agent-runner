@@ -129,6 +129,14 @@ function optional<T>(
   return converted === null ? { ok: false } : { ok: true, value: converted };
 }
 
+/** Gives every event of a detail response an `output`, so it differs from a stream event. */
+function toDetailEvent(event: RunEvent): RunEvent {
+  return {
+    ...event,
+    output: typeof event.output === 'string' ? event.output : null,
+  };
+}
+
 function toRunDetail(body: unknown): RunDetail | null {
   if (!isRecord(body)) return null;
   const events = body.events;
@@ -146,7 +154,7 @@ function toRunDetail(body: unknown): RunDetail | null {
   if (!result.ok || !evaluation.ok || !decision.ok) return null;
   return {
     run: body,
-    events,
+    events: events.map(toDetailEvent),
     result: result.value,
     evaluation: evaluation.value,
     decision: decision.value,
