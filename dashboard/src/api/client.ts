@@ -8,6 +8,7 @@ import type {
   RunDetail,
   RunEvent,
   RunPage,
+  RunRequest,
   RunStatus,
 } from './types';
 
@@ -16,6 +17,8 @@ export const DEFAULT_PAGE_SIZE = 20;
 
 export interface ListOptions {
   status: RunStatus | null;
+  tag?: string | null;
+  q?: string | null;
   cursor?: string;
   signal?: AbortSignal;
 }
@@ -24,7 +27,7 @@ export interface Client {
   listRuns(options: ListOptions): Promise<RunPage>;
   getRun(id: string): Promise<RunDetail>;
   createRun(
-    task: string,
+    run: RunRequest,
     idempotencyKey: string,
     signal: AbortSignal,
   ): Promise<Run>;
@@ -60,6 +63,8 @@ export function isRun(value: unknown): value is Run {
     typeof value.id === 'string' &&
     typeof value.task === 'string' &&
     typeof value.status === 'string' &&
+    typeof value.priority === 'string' &&
+    isStringArray(value.tags) &&
     typeof value.attempt === 'number' &&
     typeof value.createdAt === 'string' &&
     typeof value.updatedAt === 'string'
@@ -205,9 +210,12 @@ export function createClient(
   }
 
   return {
-    async listRuns({ status, cursor, signal }) {
+    async listRuns({ status, tag, q, cursor, signal }) {
       const query = new URLSearchParams({ limit: String(DEFAULT_PAGE_SIZE) });
       if (status) query.set('status', status);
+      // The server answers an empty `tag=` or `q=` with 400.
+      if (tag) query.set('tag', tag);
+      if (q) query.set('q', q);
       if (cursor) query.set('cursor', cursor);
       const response = await send(`${BASE_PATH}/runs?${query}`, { signal });
       return parseBody(response, toRunPage);
@@ -220,14 +228,14 @@ export function createClient(
       return parseBody(response, toRunDetail);
     },
 
-    async createRun(task, idempotencyKey, signal) {
+    async createRun(run, idempotencyKey, signal) {
       const response = await send(`${BASE_PATH}/runs`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Idempotency-Key': idempotencyKey,
         },
-        body: JSON.stringify({ task }),
+        body: JSON.stringify(run),
         signal,
       });
       return parseBody(response, (body) => (isRun(body) ? body : null));

@@ -8,7 +8,14 @@ export type Run = Schemas['RunResponse'] &
   Required<
     Pick<
       Schemas['RunResponse'],
-      'id' | 'task' | 'status' | 'attempt' | 'createdAt' | 'updatedAt'
+      | 'id'
+      | 'task'
+      | 'status'
+      | 'priority'
+      | 'tags'
+      | 'attempt'
+      | 'createdAt'
+      | 'updatedAt'
     >
   >;
 
@@ -18,6 +25,8 @@ export type RunEvent = Schemas['RunEventResponse'] &
   >;
 
 export type RunStatus = Run['status'];
+export type RunPriority = Run['priority'];
+export type RunRequest = Schemas['RunRequest'];
 
 export const AWAITING_APPROVAL: RunStatus = 'awaiting_approval';
 export type ProblemType = NonNullable<Schemas['ProblemResponse']['type']>;

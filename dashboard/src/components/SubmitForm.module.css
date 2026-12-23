@@ -9,7 +9,9 @@
   font-weight: 600;
 }
 
-.form textarea {
+.form textarea,
+.form select,
+.form input {
   font: inherit;
   padding: var(--space-2);
   border: 1px solid var(--border);

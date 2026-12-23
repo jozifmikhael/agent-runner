@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Run } from '../api/types';
 import { makeRun } from '../test/support';
+import { NO_FILTER, statusFilter } from './merge';
 import { initialState, reducer, type Action, type State } from './reducer';
 
 const A = makeRun({
@@ -65,7 +66,7 @@ describe('reducer', () => {
 
   it('listLeavesOutARunThatLeftTheFilterWhileItsRequestWasInFlight', () => {
     const next = apply(
-      { type: 'filterChanged', filter: 'queued' },
+      { type: 'filterChanged', filter: statusFilter('queued') },
       { type: 'listRequested' },
       { type: 'listLoaded', runs: [{ ...Q, updatedAt: T0 }], nextCursor: null },
       { type: 'listRequested' },
@@ -81,7 +82,7 @@ describe('reducer', () => {
 
   it('filterChangeLeavesOutARunThatLeftTheFilterInFlight', () => {
     const next = apply(
-      { type: 'filterChanged', filter: 'queued' },
+      { type: 'filterChanged', filter: statusFilter('queued') },
       { type: 'listRequested' },
       {
         type: 'runReceived',
@@ -157,7 +158,7 @@ describe('reducer', () => {
     const next = apply(
       { type: 'listRequested' },
       { type: 'runReceived', run: B },
-      { type: 'filterChanged', filter: 'queued' },
+      { type: 'filterChanged', filter: statusFilter('queued') },
     );
 
     expect(next.listArrivals).toBeNull();
@@ -182,7 +183,7 @@ describe('reducer', () => {
 
     it('moreLoadedDropsARunThatLeftTheFilterWhileInFlight', () => {
       const next = apply(
-        { type: 'filterChanged', filter: 'queued' },
+        { type: 'filterChanged', filter: statusFilter('queued') },
         { type: 'listLoaded', runs: [], nextCursor: 'cursor-1' },
         { type: 'moreStarted' },
         { type: 'runReceived', run: claimed },
@@ -217,7 +218,7 @@ describe('reducer', () => {
 
     it('showsARunThatEntersAfterTheLastLoadedRowLeft', () => {
       const next = apply(
-        { type: 'filterChanged', filter: 'awaiting_approval' },
+        { type: 'filterChanged', filter: statusFilter('awaiting_approval') },
         { type: 'listLoaded', runs: [NEWEST, OLDER], nextCursor: 'cursor-1' },
         {
           type: 'runReceived',
@@ -316,7 +317,7 @@ describe('reducer', () => {
     it('filterChangedClearsMoreArrivals', () => {
       const next = apply(
         { type: 'moreStarted' },
-        { type: 'filterChanged', filter: 'queued' },
+        { type: 'filterChanged', filter: statusFilter('queued') },
       );
 
       expect(next.moreArrivals).toBeNull();
@@ -657,5 +658,38 @@ describe('reducer', () => {
 
       expect(next.approvals.arrivals).toBeNull();
     });
+  });
+});
+
+describe('a change of filter', () => {
+  it.each([
+    ['status', { ...NO_FILTER, status: 'queued' as const }],
+    ['tag', { ...NO_FILTER, tag: 'ui' }],
+    ['q', { ...NO_FILTER, q: 'docs' }],
+  ])('dropsTheLoadedRowsWhen%sChanges', (_part, filter) => {
+    const loaded = apply(
+      { type: 'listLoaded', runs: [A], nextCursor: 'next' },
+      { type: 'moreStarted' },
+    );
+
+    const next = reducer(loaded, { type: 'filterChanged', filter });
+
+    expect(next.runs).toEqual([]);
+    expect(next.nextCursor).toBeNull();
+    expect(next.loadingMore).toBe(false);
+  });
+
+  it('keepsTheLoadedRowsWhenNoPartChanged', () => {
+    const loaded = apply(
+      { type: 'filterChanged', filter: { ...NO_FILTER, tag: 'ui' } },
+      { type: 'listLoaded', runs: [A], nextCursor: null },
+    );
+
+    const next = reducer(loaded, {
+      type: 'filterChanged',
+      filter: { ...NO_FILTER, tag: 'ui' },
+    });
+
+    expect(next).toBe(loaded);
   });
 });
