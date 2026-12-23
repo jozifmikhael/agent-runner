@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { RunStatus } from '../../api/types';
 import { RUN_STATUSES, StatusBadge } from './StatusBadge';
 
 describe('status badge', () => {
@@ -8,4 +9,13 @@ describe('status badge', () => {
 
     expect(screen.getByText(status)).toBeTruthy();
   });
+
+  it.each(['paused', 'constructor'])(
+    'statusBadgeShowsAnUnknownStatusAsText (%s)',
+    (status) => {
+      render(<StatusBadge status={status as RunStatus} />);
+
+      expect(screen.getByText(status)).toBeTruthy();
+    },
+  );
 });
