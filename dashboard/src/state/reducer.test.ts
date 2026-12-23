@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Run } from '../api/types';
 import { makeRun } from '../test/support';
 import { initialState, reducer, type Action, type State } from './reducer';
 
@@ -21,6 +22,14 @@ const Q = makeRun({
 const T0 = '2026-01-01T00:00:00Z';
 const T5 = '2026-01-01T00:00:05Z';
 const T9 = '2026-01-01T00:00:09Z';
+
+const [OLDEST, OLDER, NEWER, NEWEST] = [1, 2, 3, 4].map((day) =>
+  makeRun({
+    id: `00000000-0000-4000-8000-0000000000d${day}`,
+    createdAt: `2026-01-0${day}T00:00:00Z`,
+    status: 'awaiting_approval',
+  }),
+) as [Run, Run, Run, Run];
 
 function apply(...actions: Action[]): State {
   return actions.reduce(reducer, initialState);
@@ -183,6 +192,24 @@ describe('reducer', () => {
       expect(next.runs).toEqual([]);
     });
 
+    it.each([
+      { nextCursor: 'cursor-2', expected: [NEWEST, NEWER, OLDER] },
+      { nextCursor: null, expected: [NEWEST, NEWER, OLDER, OLDEST] },
+    ])(
+      'moreLoadedShowsARunThatEnteredTheListWhileInFlight($nextCursor)',
+      ({ nextCursor, expected }) => {
+        const next = apply(
+          { type: 'listLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+          { type: 'moreStarted' },
+          { type: 'runReceived', run: NEWER },
+          { type: 'runReceived', run: OLDEST },
+          { type: 'moreLoaded', runs: [OLDER], nextCursor },
+        );
+
+        expect(next.runs).toEqual(expected);
+      },
+    );
+
     it('moreFailedClearsMoreArrivals', () => {
       const started = apply({ type: 'moreStarted' });
       expect(started.moreArrivals).toEqual(new Map());
@@ -280,6 +307,24 @@ describe('reducer', () => {
 
       expect(next.approvals.runs).toEqual([]);
     });
+
+    it.each([
+      { nextCursor: 'cursor-2', expected: [NEWEST, NEWER, OLDER] },
+      { nextCursor: null, expected: [NEWEST, NEWER, OLDER, OLDEST] },
+    ])(
+      'approvalsMoreLoadedShowsARunHeldWhileInFlight($nextCursor)',
+      ({ nextCursor, expected }) => {
+        const next = apply(
+          { type: 'approvalsLoaded', runs: [NEWEST], nextCursor: 'cursor-1' },
+          { type: 'approvalsMoreStarted' },
+          { type: 'runReceived', run: NEWER },
+          { type: 'runReceived', run: OLDEST },
+          { type: 'approvalsMoreLoaded', runs: [OLDER], nextCursor },
+        );
+
+        expect(next.approvals.runs).toEqual(expected);
+      },
+    );
 
     it('approvalsMoreFailedClearsMoreArrivals', () => {
       const next = apply(

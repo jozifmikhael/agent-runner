@@ -115,7 +115,7 @@ describe('appendPage', () => {
   const T9 = '2026-01-01T00:00:09Z';
 
   it('appendPageSkipsRowsAlreadyListed', () => {
-    const result = appendPage([NEWER], [NEWER, OLDER], null, NONE);
+    const result = appendPage([NEWER], [NEWER, OLDER], null, NONE, false);
 
     expect(result.map((run) => run.id)).toEqual(['b', 'a']);
   });
@@ -129,6 +129,7 @@ describe('appendPage', () => {
       [queued],
       'queued',
       new Map([[claimed.id, claimed]]),
+      false,
     );
 
     expect(result).toEqual([NEWER]);
@@ -143,6 +144,7 @@ describe('appendPage', () => {
       [page],
       'queued',
       new Map([[older.id, older]]),
+      false,
     );
 
     expect(result).toEqual([NEWER, page]);
@@ -157,9 +159,46 @@ describe('appendPage', () => {
       [page],
       null,
       new Map([[newer.id, newer]]),
+      false,
     );
 
     expect(result).toEqual([NEWER, newer]);
+  });
+
+  it('appendPageInsertsAnArrivalThatEnteredTheFilterWithinThePage', () => {
+    const result = appendPage(
+      [NEWEST],
+      [OLDER],
+      null,
+      new Map([[NEWER.id, NEWER]]),
+      true,
+    );
+
+    expect(result).toEqual([NEWEST, NEWER, OLDER]);
+  });
+
+  it('appendPageLeavesAnArrivalBeyondThePageForALaterOne', () => {
+    const result = appendPage(
+      [NEWEST],
+      [NEWER],
+      null,
+      new Map([[OLDER.id, OLDER]]),
+      true,
+    );
+
+    expect(result).toEqual([NEWEST, NEWER]);
+  });
+
+  it('appendPageAddsAnArrivalPastTheLastPage', () => {
+    const result = appendPage(
+      [NEWEST],
+      [NEWER],
+      null,
+      new Map([[OLDER.id, OLDER]]),
+      false,
+    );
+
+    expect(result).toEqual([NEWEST, NEWER, OLDER]);
   });
 });
 
