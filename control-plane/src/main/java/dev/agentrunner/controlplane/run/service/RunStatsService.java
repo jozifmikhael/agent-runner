@@ -24,6 +24,7 @@ public class RunStatsService {
     // from the queue and from the buckets at once.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RunStats stats(final int hours) {
+        repository.disableJitForTransaction();
         var buckets = repository.findBuckets(hours);
         var stages = repository.findStageTimings(hours)
                 .stream()

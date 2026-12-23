@@ -25,6 +25,12 @@ public class RunStatsRepository {
         this.client = client;
     }
 
+    // Compiling the 7-day stage query takes longer than running it, on every dashboard poll. LOCAL,
+    // so the pooled connection gets its setting back when the transaction ends.
+    public void disableJitForTransaction() {
+        client.sql("SET LOCAL jit = off").update();
+    }
+
     // now() is the transaction start, so it matches the window of every query beside it.
     public Instant now() {
         return client.sql("SELECT now()")
@@ -122,6 +128,7 @@ public class RunStatsRepository {
                 .list();
     }
 
+    // A completion without usage is left out, so a run that reported none cannot lower the average.
     public TokenTotals sumTokens(final int hours) {
         var sql = """
                 SELECT coalesce(sum(input_tokens), 0)::bigint AS input_tokens,
