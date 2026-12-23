@@ -153,6 +153,34 @@ describe('runs list', () => {
     ).toHaveLength(2);
   });
 
+  it('ignoresAnOldPageWhenTheNewFilterEndsAtTheSameCursor', async () => {
+    const more: ((response: Response) => void)[] = [];
+    const mock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes(APPROVALS_QUERY)) return json(page([]));
+      if (!url.includes('cursor=')) return json(page([B], 'cursor-1'));
+      return new Promise<Response>((resolve) => more.push(resolve));
+    });
+    renderApp(mock);
+    await rows();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(more).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText('Status'), {
+      target: { value: 'queued' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(more).toHaveLength(2));
+
+    await act(async () =>
+      more[0]!(json(page([{ ...A, status: 'queued', task: 'old' }]))),
+    );
+    expect(screen.queryByText('old')).toBeNull();
+    await act(async () => more[1]!(json(page([{ ...A, status: 'queued' }]))));
+
+    expect(await rows()).toHaveLength(2);
+    expect(screen.queryByText('old')).toBeNull();
+  });
+
   it('failedLoadMoreShowsTheErrorAndCanBeRetried', async () => {
     renderApp(
       fetchSequence(

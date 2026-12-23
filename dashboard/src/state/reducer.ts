@@ -38,11 +38,12 @@ export interface ApprovalsState {
   nextCursor: string | null;
   loadedThrough: LoadedThrough;
   list: Load;
-  loadingMore: boolean;
+  /** The number of the Load more request in flight; null when none is. A result with any other number is ignored. */
+  moreRequest: number | null;
   moreError: string | null;
   /** Newest copy of each run delivered while the request is in flight; null when none is. */
   arrivals: ReadonlyMap<string, Run> | null;
-  /** The same for a Load more request in flight; null when none is. A new list request clears it, as does a list that no longer ends at its cursor: the Load more result is then dropped. */
+  /** The same for a Load more request in flight; null when none is. */
   moreArrivals: ReadonlyMap<string, Run> | null;
 }
 
@@ -52,11 +53,12 @@ export interface State {
   nextCursor: string | null;
   loadedThrough: LoadedThrough;
   list: Load;
-  loadingMore: boolean;
+  /** The number of the Load more request in flight; null when none is. A result with any other number is ignored. */
+  moreRequest: number | null;
   moreError: string | null;
   /** Newest copy of each run delivered while the request is in flight; null when none is. */
   listArrivals: ReadonlyMap<string, Run> | null;
-  /** The same for a Load more request in flight; null when none is. A new list request clears it, as does a list that no longer ends at its cursor: the Load more result is then dropped. */
+  /** The same for a Load more request in flight; null when none is. */
   moreArrivals: ReadonlyMap<string, Run> | null;
   approvals: ApprovalsState;
   detail: DetailState | null;
@@ -69,7 +71,7 @@ export const initialState: State = {
   nextCursor: null,
   loadedThrough: null,
   list: { kind: 'loading' },
-  loadingMore: false,
+  moreRequest: null,
   moreError: null,
   listArrivals: null,
   moreArrivals: null,
@@ -78,7 +80,7 @@ export const initialState: State = {
     nextCursor: null,
     loadedThrough: null,
     list: { kind: 'loading' },
-    loadingMore: false,
+    moreRequest: null,
     moreError: null,
     arrivals: null,
     moreArrivals: null,
@@ -88,8 +90,7 @@ export const initialState: State = {
 };
 
 interface NextPage {
-  /** The cursor the page was requested with. */
-  cursor: string;
+  request: number;
   runs: readonly Run[];
   nextCursor: string | null;
 }
@@ -100,15 +101,15 @@ export type Action =
   | { type: 'listLoading' }
   | { type: 'listLoaded'; runs: readonly Run[]; nextCursor: string | null }
   | { type: 'listFailed'; message: string }
-  | { type: 'moreStarted' }
+  | { type: 'moreStarted'; request: number; cursor: string }
   | ({ type: 'moreLoaded' } & NextPage)
-  | { type: 'moreFailed'; cursor: string; message: string }
+  | { type: 'moreFailed'; request: number; message: string }
   | { type: 'approvalsRequested' }
   | { type: 'approvalsLoaded'; runs: readonly Run[]; nextCursor: string | null }
   | { type: 'approvalsFailed'; message: string }
-  | { type: 'approvalsMoreStarted' }
+  | { type: 'approvalsMoreStarted'; request: number; cursor: string }
   | ({ type: 'approvalsMoreLoaded' } & NextPage)
-  | { type: 'approvalsMoreFailed'; cursor: string; message: string }
+  | { type: 'approvalsMoreFailed'; request: number; message: string }
   | { type: 'runReceived'; run: Run }
   | { type: 'eventReceived'; event: RunEvent }
   | { type: 'detailOpened'; id: string }
@@ -116,18 +117,6 @@ export type Action =
   | ({ type: 'detailLoaded' } & RunDetail)
   | { type: 'detailFailed'; id: string; load: DetailLoad }
   | { type: 'connection'; connected: boolean };
-
-/**
- * Whether a Load more request still continues the list. A refetch that was already in flight
- * when it was sent can land first and move the end of the list, and rows appended after that
- * would leave a gap.
- */
-function continuesList(
-  list: { loadingMore: boolean; nextCursor: string | null },
-  cursor: string | null,
-): boolean {
-  return list.loadingMore && list.nextCursor === cursor;
-}
 
 const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
@@ -156,7 +145,7 @@ export function reducer(state: State, action: Action): State {
         nextCursor: null,
         loadedThrough: null,
         list: { kind: 'loading' },
-        loadingMore: false,
+        moreRequest: null,
         moreError: null,
         listArrivals: null,
         moreArrivals: null,
@@ -164,8 +153,8 @@ export function reducer(state: State, action: Action): State {
     case 'listRequested':
       return {
         ...state,
-        // The result of a Load more sent before this is dropped, so nothing would end it.
-        loadingMore: false,
+        // A Load more sent before this can hold rows from before a stream gap.
+        moreRequest: null,
         listArrivals: new Map(),
         moreArrivals: null,
       };
@@ -173,7 +162,8 @@ export function reducer(state: State, action: Action): State {
       return { ...state, list: { kind: 'loading' } };
     case 'listLoaded': {
       const end = loadedThrough(action.runs, action.nextCursor);
-      const moreContinues = continuesList(state, action.nextCursor);
+      // Rows appended after the end of the list has moved would leave a gap.
+      const moreContinues = state.nextCursor === action.nextCursor;
       return {
         ...state,
         runs: mergeSnapshot(
@@ -186,7 +176,7 @@ export function reducer(state: State, action: Action): State {
         nextCursor: action.nextCursor,
         loadedThrough: end,
         list: { kind: 'ready' },
-        loadingMore: moreContinues,
+        moreRequest: moreContinues ? state.moreRequest : null,
         moreError: null,
         listArrivals: null,
         moreArrivals: moreContinues ? state.moreArrivals : null,
@@ -202,14 +192,16 @@ export function reducer(state: State, action: Action): State {
             listArrivals: null,
           };
     case 'moreStarted':
+      // Clicked before a refetch that moved the end of the list was on screen.
+      if (state.nextCursor !== action.cursor) return state;
       return {
         ...state,
-        loadingMore: true,
+        moreRequest: action.request,
         moreError: null,
         moreArrivals: new Map(),
       };
     case 'moreLoaded': {
-      if (!continuesList(state, action.cursor)) return state;
+      if (state.moreRequest !== action.request) return state;
       const end = loadedThrough(action.runs, action.nextCursor);
       return {
         ...state,
@@ -222,15 +214,15 @@ export function reducer(state: State, action: Action): State {
         ),
         nextCursor: action.nextCursor,
         loadedThrough: end,
-        loadingMore: false,
+        moreRequest: null,
         moreArrivals: null,
       };
     }
     case 'moreFailed':
-      if (!continuesList(state, action.cursor)) return state;
+      if (state.moreRequest !== action.request) return state;
       return {
         ...state,
-        loadingMore: false,
+        moreRequest: null,
         moreError: action.message,
         moreArrivals: null,
       };
@@ -239,14 +231,15 @@ export function reducer(state: State, action: Action): State {
         ...state,
         approvals: {
           ...state.approvals,
-          loadingMore: false,
+          moreRequest: null,
           arrivals: new Map(),
           moreArrivals: null,
         },
       };
     case 'approvalsLoaded': {
       const end = loadedThrough(action.runs, action.nextCursor);
-      const moreContinues = continuesList(state.approvals, action.nextCursor);
+      // Rows appended after the end of the list has moved would leave a gap.
+      const moreContinues = state.approvals.nextCursor === action.nextCursor;
       return {
         ...state,
         approvals: {
@@ -260,7 +253,7 @@ export function reducer(state: State, action: Action): State {
           nextCursor: action.nextCursor,
           loadedThrough: end,
           list: { kind: 'ready' },
-          loadingMore: moreContinues,
+          moreRequest: moreContinues ? state.approvals.moreRequest : null,
           moreError: null,
           arrivals: null,
           moreArrivals: moreContinues ? state.approvals.moreArrivals : null,
@@ -280,17 +273,19 @@ export function reducer(state: State, action: Action): State {
             },
           };
     case 'approvalsMoreStarted':
+      // Clicked before a refetch that moved the end of the list was on screen.
+      if (state.approvals.nextCursor !== action.cursor) return state;
       return {
         ...state,
         approvals: {
           ...state.approvals,
-          loadingMore: true,
+          moreRequest: action.request,
           moreError: null,
           moreArrivals: new Map(),
         },
       };
     case 'approvalsMoreLoaded': {
-      if (!continuesList(state.approvals, action.cursor)) return state;
+      if (state.approvals.moreRequest !== action.request) return state;
       const end = loadedThrough(action.runs, action.nextCursor);
       return {
         ...state,
@@ -305,18 +300,18 @@ export function reducer(state: State, action: Action): State {
           ),
           nextCursor: action.nextCursor,
           loadedThrough: end,
-          loadingMore: false,
+          moreRequest: null,
           moreArrivals: null,
         },
       };
     }
     case 'approvalsMoreFailed':
-      if (!continuesList(state.approvals, action.cursor)) return state;
+      if (state.approvals.moreRequest !== action.request) return state;
       return {
         ...state,
         approvals: {
           ...state.approvals,
-          loadingMore: false,
+          moreRequest: null,
           moreError: action.message,
           moreArrivals: null,
         },
