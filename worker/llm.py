@@ -6,7 +6,8 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
@@ -129,6 +130,7 @@ CLAUDE_ISOLATION_ARGS = (
 )
 
 # Class names only, never exception or CLI text, which can echo the task.
+ERROR_MODEL_RESPONSE = "ModelResponseError"
 ERROR_CLAUDE_NOT_RUNNABLE = "ClaudeCodeNotRunnableError"
 ERROR_CLAUDE_WORKDIR = "ClaudeCodeWorkdirError"
 ERROR_CLAUDE_TIMEOUT = "ClaudeCodeTimeoutError"
@@ -218,10 +220,8 @@ class AnthropicModel:
         self.name = f"{BACKEND_ANTHROPIC} model {model_id}"
 
     def check_available(self) -> None:
-        try:
+        with _model_errors():
             self._client.models.retrieve(self._model_id)
-        except (anthropic.APIError, anthropic.CredentialsError) as error:
-            raise _translate(error) from error
 
     def reply(
         self,
@@ -235,7 +235,7 @@ class AnthropicModel:
         output_config: dict[str, Any] = {"effort": effort}
         if json_schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": json_schema}
-        try:
+        with _model_errors():
             response = self._client.beta.messages.create(
                 model=self._model_id,
                 max_tokens=max_tokens,
@@ -251,13 +251,12 @@ class AnthropicModel:
                 messages=[{"role": "user", "content": user}],
                 output_config=output_config,
             )
-        except (anthropic.APIError, anthropic.CredentialsError) as error:
-            raise _translate(error) from error
+        # The SDK does not check a response's shape, so any field can be missing.
         return ModelReply(
             text=_text_of(response),
-            stop_reason=response.stop_reason,
-            model=_model_name(response.model),
-            usage=_usage_of(response.usage),
+            stop_reason=_stop_reason(getattr(response, "stop_reason", None)),
+            model=_model_name(getattr(response, "model", None)),
+            usage=_usage_of(getattr(response, "usage", None)),
         )
 
 
@@ -408,12 +407,7 @@ def _parse_result(stdout: str, returncode: int, *, wants_json: bool) -> ModelRep
         text = result.get("result")
         if not isinstance(text, str):
             raise ModelUnavailableError(ERROR_CLAUDE_OUTPUT)
-        stop = result.get("stop_reason")
-        stop_reason = (
-            stop
-            if isinstance(stop, str) and STOP_REASON_PATTERN.fullmatch(stop)
-            else None
-        )
+        stop_reason = _stop_reason(result.get("stop_reason"))
     usage, model = _usage_and_model(result.get("modelUsage"))
     return ModelReply(storable_text(text), stop_reason, model, usage)
 
@@ -433,6 +427,12 @@ def _error_of(result: dict[str, Any]) -> Exception:
     if result.get("subtype") == RESULT_STRUCTURED_OUTPUT_RETRIES:
         return ModelCallError(ERROR_CLAUDE_STRUCTURED_OUTPUT)
     return ModelCallError(ERROR_CLAUDE_RUN)
+
+
+def _stop_reason(value: object) -> str | None:
+    if isinstance(value, str) and STOP_REASON_PATTERN.fullmatch(value):
+        return value
+    return None
 
 
 def _token_count(value: object) -> int:
@@ -519,6 +519,22 @@ def _tagged(user: str, tag: str) -> str:
     return user[start + len(tag) + 2 : end].strip("\n")
 
 
+@contextmanager
+def _model_errors() -> Iterator[None]:
+    try:
+        yield
+    except (anthropic.APIError, anthropic.CredentialsError) as error:
+        raise _translate(error) from error
+    except (ValueError, RecursionError):
+        # A 200 whose body is not JSON. `from None`: JSONDecodeError.doc holds the body.
+        raise _response_error() from None
+
+
+def _response_error() -> ModelCallError:
+    # `overloaded`: a proxy answering every call with a page would fail the whole queue.
+    return ModelCallError(ERROR_MODEL_RESPONSE, overloaded=True)
+
+
 def _translate(error: Exception) -> Exception:
     if isinstance(error, FATAL_ERRORS):
         return ModelUnavailableError(type(error).__name__)
@@ -535,17 +551,23 @@ def _translate(error: Exception) -> Exception:
 
 
 def _text_of(response: Any) -> str:
+    content = getattr(response, "content", None)
+    if not isinstance(content, list):
+        raise _response_error()
+    texts = [
+        getattr(block, "text", None)
+        for block in content
+        if getattr(block, "type", None) == "text"
+    ]
+    if not all(isinstance(text, str) for text in texts):
+        raise _response_error()
     # The next stage's prompt repeats this text, and the SDK cannot encode a surrogate.
-    return storable_text(
-        "".join(
-            block.text
-            for block in response.content
-            if getattr(block, "type", None) == "text"
-        )
-    )
+    return storable_text("".join(texts))
 
 
-def _model_name(model: str) -> str:
+def _model_name(model: object) -> str:
+    if not isinstance(model, str):
+        return UNKNOWN_MODEL
     # The control plane counts UTF-16 units and rejects a blank name.
     cleaned = truncate_utf16(model, MAX_MODEL_LENGTH).strip()
     return cleaned or UNKNOWN_MODEL
@@ -556,19 +578,23 @@ def _usage_of(usage: Any) -> Usage:
 
     Top-level usage covers only the final attempt, but the declined one was billed too.
     """
-    iterations = usage.iterations or []
-    if any(item.type == "fallback_message" for item in iterations):
+    iterations = getattr(usage, "iterations", None)
+    billed = [
+        (item, getattr(item, "type", None))
+        for item in (iterations if isinstance(iterations, list) else [])
+    ]
+    if any(kind == "fallback_message" for _, kind in billed):
         attempts = [
-            item for item in iterations if item.type in ("message", "fallback_message")
+            item for item, kind in billed if kind in ("message", "fallback_message")
         ]
     else:
         attempts = [usage]
-    return Usage(
-        sum(item.input_tokens for item in attempts),
-        sum(item.output_tokens for item in attempts),
-        sum(item.cache_read_input_tokens or 0 for item in attempts),
-        sum(item.cache_creation_input_tokens or 0 for item in attempts),
-    )
+    return Usage(*(_total_tokens(attempts, field) for field in Usage._fields))
+
+
+def _total_tokens(attempts: list[Any], field: str) -> int:
+    total = sum(_token_count(getattr(item, field, None)) for item in attempts)
+    return min(total, MAX_TOKEN_COUNT)
 
 
 def build_model(

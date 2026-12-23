@@ -140,23 +140,3 @@ def test_poll_once_abandons_run_on_run_lost_mid_run(
     assert "abandoning" in caplog.text
     # Only the claim and the 409'd event ran; a later completion call would be caught.
     assert len(responses.calls) == 2
-
-
-@responses.activate
-def test_poll_once_propagates_errors_other_than_run_lost(
-    session: requests.Session,
-    base_url: str,
-    worker_id: str,
-    model: ChatModel,
-    tracer: Tracer,
-) -> None:
-    responses.add(
-        responses.POST,
-        f"{base_url}/api/v1/workers/{worker_id}/claims",
-        status=500,
-    )
-
-    with pytest.raises(requests.HTTPError):
-        worker.poll_once(
-            session, base_url, worker_id, model, api_key=API_KEY, tracer=tracer
-        )

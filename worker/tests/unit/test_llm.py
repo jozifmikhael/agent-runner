@@ -541,25 +541,30 @@ def test_build_model_ignores_fake_eval_for_claude_code(
     assert isinstance(model, ClaudeCodeModel)
 
 
-def test_a_reply_with_a_lone_surrogate_can_be_sent_in_the_next_prompt() -> None:
-    sent: list[bytes] = []
+MESSAGE = {
+    "id": "msg_test",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-test",
+    "content": [{"type": "text", "text": "hello"}],
+    "stop_reason": "end_turn",
+    "stop_sequence": None,
+    "usage": {"input_tokens": 1, "output_tokens": 2},
+}
+
+
+def _model_serving(
+    content: bytes,
+    content_type: str = "application/json",
+    sent: list[bytes] | None = None,
+) -> AnthropicModel:
+    """The real SDK, answered by a transport that never leaves the process."""
 
     def serve(request: httpx2.Request) -> httpx2.Response:
-        sent.append(request.read())
-        body = {
-            "id": "msg_test",
-            "type": "message",
-            "role": "assistant",
-            "model": "claude-test",
-            "content": [{"type": "text", "text": "a\ud800b\x00c"}],
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        }
+        if sent is not None:
+            sent.append(request.read())
         return httpx2.Response(
-            200,
-            content=json.dumps(body).encode("ascii"),
-            headers={"content-type": "application/json"},
+            200, content=content, headers={"content-type": content_type}
         )
 
     client = anthropic.Anthropic(
@@ -567,7 +572,116 @@ def test_a_reply_with_a_lone_surrogate_can_be_sent_in_the_next_prompt() -> None:
         base_url="http://api.test",
         http_client=httpx2.Client(transport=httpx2.MockTransport(serve)),
     )
-    model = AnthropicModel(client, "claude-test")
+    return AnthropicModel(client, "claude-test")
+
+
+def _message(**fields: Any) -> bytes:
+    return json.dumps(MESSAGE | fields).encode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [
+        (b'{"id":"m","content":[{"ty', "application/json"),
+        (b'{"id":"\xff"}', "application/json"),
+        (b"[" * 20_000 + b"]" * 20_000, "application/json"),
+        (b"<html></html>", "text/html"),
+        (b"[]", "application/json"),
+        (_message(content=None), "application/json"),
+        (_message(content=[{"type": "text", "text": None}]), "application/json"),
+    ],
+    ids=[
+        "cut-short",
+        "not-utf8",
+        "deeply-nested",
+        "html",
+        "array",
+        "null-content",
+        "null-text",
+    ],
+)
+def test_a_malformed_response_fails_the_run_and_backs_off(
+    content: bytes, content_type: str
+) -> None:
+    with pytest.raises(ModelCallError) as caught:
+        agent.plan(_model_serving(content, content_type), "task")
+
+    assert caught.value.error_class == "ModelResponseError"
+    assert caught.value.overloaded
+    assert caught.value.__cause__ is None
+
+
+def test_check_available_reports_a_malformed_response() -> None:
+    with pytest.raises(ModelCallError):
+        _model_serving(b'{"id":').check_available()
+
+
+@pytest.mark.parametrize("field", ["model", "usage", "stop_reason"])
+def test_a_reply_without_one_of_its_other_fields_is_kept(field: str) -> None:
+    plan = agent.plan(_model_serving(_message(**{field: None})), "task")
+
+    assert plan.text == "hello"
+    assert plan.model == ("unknown" if field == "model" else "claude-test")
+    assert plan.usage.output_tokens == (0 if field == "usage" else 2)
+    assert plan.stop_reason == (None if field == "stop_reason" else "end_turn")
+
+
+@pytest.mark.parametrize("count", [-1, 2_147_483_648, None, "7", True])
+def test_token_counts_the_control_plane_refuses_are_not_sent(count: object) -> None:
+    usage = {"input_tokens": count, "output_tokens": 2}
+
+    plan = agent.plan(_model_serving(_message(usage=usage)), "task")
+
+    assert plan.usage == llm.Usage(0, 2, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "iterations", [5, [None], ["x"], {"a": 1}, [{"type": "message"}]], ids=str
+)
+def test_malformed_iterations_fall_back_to_the_top_level_usage(
+    iterations: object,
+) -> None:
+    usage = {"input_tokens": 1, "output_tokens": 2, "iterations": iterations}
+
+    plan = agent.plan(_model_serving(_message(usage=usage)), "task")
+
+    assert plan.usage == llm.Usage(1, 2, 0, 0)
+
+
+def test_a_fallback_attempt_without_counts_is_zero() -> None:
+    usage = {
+        "input_tokens": 1,
+        "output_tokens": 2,
+        "iterations": [{"type": "fallback_message"}],
+    }
+
+    plan = agent.plan(_model_serving(_message(usage=usage)), "task")
+
+    assert plan.usage == llm.ZERO_USAGE
+
+
+def test_a_token_sum_stays_within_what_the_control_plane_accepts() -> None:
+    attempt = _usage(input_tokens=2_000_000_000)
+    iterations = [
+        SimpleNamespace(**(vars(attempt) | {"type": kind}))
+        for kind in ("message", "fallback_message")
+    ]
+    client = _RecordingClient(_response(usage=_usage(iterations=iterations)))
+
+    assert _call(client).usage.input_tokens == 2_147_483_647
+
+
+@pytest.mark.parametrize("stop_reason", ["", "End turn\n", "x" * 33, 5])
+def test_an_unreadable_stop_reason_is_dropped(stop_reason: object) -> None:
+    client = _RecordingClient(_response(stop_reason=stop_reason))
+
+    assert _call(client).stop_reason is None
+
+
+def test_a_reply_with_a_lone_surrogate_can_be_sent_in_the_next_prompt() -> None:
+    sent: list[bytes] = []
+    text = [{"type": "text", "text": "a\ud800b\x00c"}]
+    model = _model_serving(_message(content=text), sent=sent)
 
     plan = agent.plan(model, "task")
     agent.implement(model, "task", plan.text)
