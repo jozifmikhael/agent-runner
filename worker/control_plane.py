@@ -94,9 +94,10 @@ def truncate_utf16(text: str, limit: int) -> str:
     """Cut `text` to `limit` UTF-16 code units, never splitting a surrogate pair.
 
     The control plane rejects a longer value with 400, so a long model answer is cut
-    here. NUL is removed too, because Postgres text cannot store it.
+    here. It also rejects NUL, which is removed, and a lone surrogate, which becomes
+    `?`.
     """
-    text = text.replace("\x00", "")
+    text = text.replace("\x00", "").encode("utf-8", errors="replace").decode("utf-8")
     units = 0
     for index, char in enumerate(text):
         width = SURROGATE_PAIR_UNITS if ord(char) > LAST_BMP_CODE_POINT else 1
