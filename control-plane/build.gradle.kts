@@ -46,7 +46,7 @@ dependencies {
 	implementation("org.flywaydb:flyway-database-postgresql")
 	// implementation, not runtimeOnly: RunNotificationListener uses PGConnection.getNotifications.
 	implementation("org.postgresql:postgresql")
-	// Not in the Boot BOM. 3.2.x is the release line built against Spring Boot 4.2.
+	// Not in the Boot BOM. 3.3.x is the release line built against Spring Boot 4.2.
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 	// Tracing bridge, W3C propagation and OTLP export. The starter's OkHttp sender would bring
