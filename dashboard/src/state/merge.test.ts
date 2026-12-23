@@ -9,7 +9,7 @@ const NEWEST = makeRun({ id: 'c', createdAt: '2026-01-03T00:00:00Z' });
 
 describe('upsertRun', () => {
   it('insertsAnUnknownRunInCreatedAtDescendingOrder', () => {
-    const result = upsertRun([NEWEST, OLDER], NEWER, null, false);
+    const result = upsertRun([NEWEST, OLDER], NEWER, null, null);
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
   });
@@ -18,27 +18,35 @@ describe('upsertRun', () => {
     const low = makeRun({ id: 'a', createdAt: OLDER.createdAt });
     const high = makeRun({ id: 'z', createdAt: OLDER.createdAt });
 
-    const result = upsertRun([low], high, null, false);
+    const result = upsertRun([low], high, null, null);
 
     expect(result.map((run) => run.id)).toEqual(['z', 'a']);
   });
 
   it('ignoresAnUnknownRunBeyondTheLastLoadedRowWhenMorePagesExist', () => {
-    const result = upsertRun([NEWEST, NEWER], OLDER, null, true);
+    const result = upsertRun([NEWEST, NEWER], OLDER, null, NEWER);
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b']);
   });
 
   it('appendsAnUnknownRunBeyondTheLastRowWhenNoMorePagesRemain', () => {
-    const result = upsertRun([NEWEST, NEWER], OLDER, null, false);
+    const result = upsertRun([NEWEST, NEWER], OLDER, null, null);
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('insertsARunBeforeTheEndWhoseRowHasLeft', () => {
+    expect(upsertRun([NEWEST], NEWER, null, OLDER)).toEqual([NEWEST, NEWER]);
+  });
+
+  it('ignoresARunBeyondTheEndWhenNoRowIsLeft', () => {
+    expect(upsertRun([], OLDER, null, NEWER)).toEqual([]);
   });
 
   it('ignoresAnUnknownRunOutsideTheFilter', () => {
     const running = makeRun({ id: 'x', status: 'running' });
 
-    expect(upsertRun([OLDER], running, 'queued', false)).toEqual([OLDER]);
+    expect(upsertRun([OLDER], running, 'queued', null)).toEqual([OLDER]);
   });
 
   it('doesNotOverwriteANewerRunWithAnOlderOne', () => {
@@ -53,14 +61,14 @@ describe('upsertRun', () => {
       updatedAt: '2026-01-01T00:00:01Z',
     });
 
-    expect(upsertRun([stored], stale, null, false)).toEqual([stored]);
+    expect(upsertRun([stored], stale, null, null)).toEqual([stored]);
   });
 
   it('replacesWhenUpdatedAtIsEqual', () => {
     const stored = makeRun({ id: 'a', status: 'queued' });
     const same = makeRun({ id: 'a', status: 'running' });
 
-    expect(upsertRun([stored], same, null, false)).toEqual([same]);
+    expect(upsertRun([stored], same, null, null)).toEqual([same]);
   });
 
   it('removesARunWhoseNewStatusLeavesTheFilter', () => {
@@ -71,7 +79,7 @@ describe('upsertRun', () => {
       updatedAt: '2026-01-01T00:00:09Z',
     });
 
-    expect(upsertRun([stored], moved, 'queued', false)).toEqual([]);
+    expect(upsertRun([stored], moved, 'queued', null)).toEqual([]);
   });
 
   it('keepsARunWhoseStaleUpdateWouldHaveLeftTheFilter', () => {
@@ -86,7 +94,7 @@ describe('upsertRun', () => {
       updatedAt: '2026-01-01T00:00:01Z',
     });
 
-    expect(upsertRun([stored], stale, 'queued', false)).toEqual([stored]);
+    expect(upsertRun([stored], stale, 'queued', null)).toEqual([stored]);
   });
 });
 
@@ -115,7 +123,7 @@ describe('appendPage', () => {
   const T9 = '2026-01-01T00:00:09Z';
 
   it('appendPageSkipsRowsAlreadyListed', () => {
-    const result = appendPage([NEWER], [NEWER, OLDER], null, NONE);
+    const result = appendPage([NEWER], [NEWER, OLDER], null, NONE, null);
 
     expect(result.map((run) => run.id)).toEqual(['b', 'a']);
   });
@@ -129,6 +137,7 @@ describe('appendPage', () => {
       [queued],
       'queued',
       new Map([[claimed.id, claimed]]),
+      null,
     );
 
     expect(result).toEqual([NEWER]);
@@ -143,6 +152,7 @@ describe('appendPage', () => {
       [page],
       'queued',
       new Map([[older.id, older]]),
+      null,
     );
 
     expect(result).toEqual([NEWER, page]);
@@ -157,9 +167,66 @@ describe('appendPage', () => {
       [page],
       null,
       new Map([[newer.id, newer]]),
+      null,
     );
 
     expect(result).toEqual([NEWER, newer]);
+  });
+
+  it('appendPageInsertsAnArrivalThatEnteredTheFilterWithinThePage', () => {
+    const result = appendPage(
+      [NEWEST],
+      [OLDER],
+      null,
+      new Map([[NEWER.id, NEWER]]),
+      OLDER,
+    );
+
+    expect(result).toEqual([NEWEST, NEWER, OLDER]);
+  });
+
+  it('appendPageInsertsAnArrivalAfterThePagesLastRowLeftTheFilter', () => {
+    const last = { ...OLDER, status: 'queued' as const, updatedAt: T0 };
+    const claimed = { ...last, status: 'running' as const, updatedAt: T9 };
+    const requeued = { ...NEWER, status: 'queued' as const };
+    const first = { ...NEWEST, status: 'queued' as const };
+
+    const result = appendPage(
+      [first],
+      [last],
+      'queued',
+      new Map<string, Run>([
+        [claimed.id, claimed],
+        [requeued.id, requeued],
+      ]),
+      last,
+    );
+
+    expect(result).toEqual([first, requeued]);
+  });
+
+  it('appendPageLeavesAnArrivalBeyondThePageForALaterOne', () => {
+    const result = appendPage(
+      [NEWEST],
+      [NEWER],
+      null,
+      new Map([[OLDER.id, OLDER]]),
+      NEWER,
+    );
+
+    expect(result).toEqual([NEWEST, NEWER]);
+  });
+
+  it('appendPageAddsAnArrivalPastTheLastPage', () => {
+    const result = appendPage(
+      [NEWEST],
+      [NEWER],
+      null,
+      new Map([[OLDER.id, OLDER]]),
+      null,
+    );
+
+    expect(result).toEqual([NEWEST, NEWER, OLDER]);
   });
 });
 
@@ -173,27 +240,27 @@ describe('mergeSnapshot', () => {
   const NO_ARRIVALS: ReadonlyMap<string, Run> = new Map();
 
   it('keepsAStoredRunThatIsNewerThanTheSnapshotCopy', () => {
-    expect(mergeSnapshot([fresh], [stale], null, NO_ARRIVALS, false)).toEqual([
+    expect(mergeSnapshot([fresh], [stale], null, NO_ARRIVALS, null)).toEqual([
       fresh,
     ]);
   });
 
   it('takesTheSnapshotCopyWhenItIsNewerOrSame', () => {
-    expect(mergeSnapshot([stale], [fresh], null, NO_ARRIVALS, false)).toEqual([
+    expect(mergeSnapshot([stale], [fresh], null, NO_ARRIVALS, null)).toEqual([
       fresh,
     ]);
-    expect(mergeSnapshot([fresh], [fresh], null, NO_ARRIVALS, false)).toEqual([
+    expect(mergeSnapshot([fresh], [fresh], null, NO_ARRIVALS, null)).toEqual([
       fresh,
     ]);
   });
 
   it('dropsAStoredRunTheSnapshotDoesNotContain', () => {
-    expect(mergeSnapshot([fresh], [], null, NO_ARRIVALS, false)).toEqual([]);
+    expect(mergeSnapshot([fresh], [], null, NO_ARRIVALS, null)).toEqual([]);
   });
 
   it('dropsANewerStoredRunThatLeftTheFilter', () => {
     expect(
-      mergeSnapshot([fresh], [stale], 'queued', NO_ARRIVALS, false),
+      mergeSnapshot([fresh], [stale], 'queued', NO_ARRIVALS, null),
     ).toEqual([]);
   });
 
@@ -203,10 +270,28 @@ describe('mergeSnapshot', () => {
       [NEWER, OLDER],
       null,
       new Map([['c', NEWEST]]),
-      false,
+      null,
     );
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('addsAnArrivedRunThatWasPastTheEndOfTheReplacedRows', () => {
+    const result = mergeSnapshot(
+      [NEWEST],
+      [NEWEST, OLDER],
+      null,
+      new Map([['b', NEWER]]),
+      OLDER,
+    );
+
+    expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('keepsTheStoredCopyOfAnArrivedRunWhenItIsNewer', () => {
+    expect(
+      mergeSnapshot([fresh], [], null, new Map([['a', stale]]), null),
+    ).toEqual([fresh]);
   });
 
   it('placesAKeptRunInCreatedAtOrder', () => {
@@ -215,7 +300,7 @@ describe('mergeSnapshot', () => {
       [NEWEST, OLDER],
       null,
       new Map([['b', NEWER]]),
-      false,
+      null,
     );
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
@@ -233,7 +318,7 @@ describe('mergeSnapshot', () => {
       [NEWER],
       'queued',
       new Map([['x', running]]),
-      false,
+      null,
     );
 
     expect(result.map((run) => run.id)).toEqual(['b']);
@@ -245,7 +330,7 @@ describe('mergeSnapshot', () => {
       [NEWEST, NEWER],
       null,
       new Map([['a', OLDER]]),
-      true,
+      NEWER,
     );
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b']);
@@ -257,7 +342,7 @@ describe('mergeSnapshot', () => {
       [NEWEST, NEWER],
       null,
       new Map([['a', OLDER]]),
-      false,
+      null,
     );
 
     expect(result.map((run) => run.id)).toEqual(['c', 'b', 'a']);
@@ -279,7 +364,7 @@ describe('mergeSnapshot', () => {
         [snapshotRow],
         'awaiting_approval',
         new Map([['h', arrived]]),
-        false,
+        null,
       );
 
       expect(result).toEqual([]);
@@ -294,7 +379,7 @@ describe('mergeSnapshot', () => {
         [snapshotRow],
         'queued',
         new Map([['q', arrived]]),
-        false,
+        null,
       );
 
       expect(result).toEqual([arrived]);
@@ -309,7 +394,7 @@ describe('mergeSnapshot', () => {
         [snapshotRow],
         'queued',
         new Map([['q', arrived]]),
-        false,
+        null,
       );
 
       expect(result).toEqual([snapshotRow]);
@@ -324,7 +409,7 @@ describe('mergeSnapshot', () => {
         [{ ...Q, updatedAt: t0 }],
         'queued',
         new Map([['q', arrived]]),
-        false,
+        null,
       );
 
       expect(result).toEqual([storedCopy]);
@@ -339,7 +424,7 @@ describe('mergeSnapshot', () => {
         [{ ...Q, updatedAt: t0 }],
         'queued',
         new Map([['q', arrived]]),
-        false,
+        null,
       );
 
       expect(result).toEqual([]);
