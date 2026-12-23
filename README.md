@@ -611,6 +611,9 @@ on `detail`:
 | `urn:agent-runner:problem:run-not-held` | `409` | The worker does not hold that run at that `attempt` |
 | `urn:agent-runner:problem:run-not-awaiting-approval` | `409` | A decision was sent for a run that is not in `awaiting_approval` (still running, or already decided) |
 | `urn:agent-runner:problem:run-not-finished` | `409` | A retry was sent for a run that is not succeeded, failed or cancelled |
+| `urn:agent-runner:problem:template-not-found` | `404` | No template has that id |
+| `urn:agent-runner:problem:template-name-taken` | `409` | Another template has that name |
+| `urn:agent-runner:problem:template-limit-reached` | `409` | 200 templates are saved; delete one first |
 | `urn:agent-runner:problem:run-not-cancellable` | `409` | A cancel was sent for a run that is not `queued` or `running` (held, finished, or already cancelled) |
 | `urn:agent-runner:problem:idempotency-key-reused` | `422` | The `Idempotency-Key` was used for a different request (`task`, `priority` or `tags`, or a retry of another run) |
 | `urn:agent-runner:problem:rate-limited` | `429` | The client submitted too often; `Retry-After` says when to retry |
@@ -638,8 +641,8 @@ cd control-plane
 
 #### Browser access (CORS)
 
-Browsers may call `/api/v1/runs/**` (`GET` and `POST`) only from the origins listed in
-`agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
+Browsers may call `/api/v1/runs/**` (`GET` and `POST`, and `DELETE` under
+`/api/v1/runs/templates/**`) only from the origins listed in `agent-runner.cors.allowed-origins`. The default is empty: no cross-origin access. Origins are
 explicit (`http://localhost:5173`); a wildcard is rejected at startup. Worker paths are never open
 to browsers.
 

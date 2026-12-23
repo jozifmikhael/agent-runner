@@ -66,6 +66,16 @@ class TemplateControllerTest {
     }
 
     @Test
+    void duplicateTagsReturnBadRequest() {
+        assertInvalidField("{\"name\":\"n\",\"task\":\"t\",\"tags\":[\"a\",\"a\"]}", "tags");
+    }
+
+    @Test
+    void nullTagReturnsBadRequest() {
+        assertInvalidField("{\"name\":\"n\",\"task\":\"t\",\"tags\":[\"a\",null]}", "tags[1]");
+    }
+
+    @Test
     void numericPriorityReturnsBadRequest() {
         assertUnreadable("{\"name\":\"n\",\"task\":\"t\",\"priority\":2}");
     }

@@ -17,7 +17,8 @@ public final class TextLimits {
 
     public static final int MAX_REASON_LENGTH = 500;
 
-    // Mirrors the tags_at_most_ten CHECK in V15__AddRunPriorityAndTags.sql.
+    // Mirrors two CHECKs: tags_at_most_ten in V15__AddRunPriorityAndTags.sql and
+    // task_templates_tags_at_most_ten in V21__AddTaskTemplates.sql.
     public static final int MAX_TAGS = 10;
 
     public static final int MAX_SEARCH_LENGTH = 100;
