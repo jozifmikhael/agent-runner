@@ -19,4 +19,10 @@ class RequestHashTest {
                 RequestHash.forSubmission("retry\n" + sourceRunId, RunPriority.NORMAL,
                         List.of()));
     }
+
+    @Test
+    void plainTaskDiffersFromTheSubmissionItSpellsOut() {
+        assertThat(RequestHash.forSubmission("v2\nHIGH\n\nx", RunPriority.NORMAL, List.of()))
+                .isNotEqualTo(RequestHash.forSubmission("x", RunPriority.HIGH, List.of()));
+    }
 }
