@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpStatus;
@@ -537,12 +538,13 @@ class RunControllerTest {
                 .isEqualTo("urn:agent-runner:problem:run-not-finished");
     }
 
-    @Test
-    void taskWithNulReturnsBadRequest() {
+    @ParameterizedTest
+    @ValueSource(strings = { "a\\u0000b", "a\\ud800b" })
+    void taskPostgresCannotStoreExactlyReturnsBadRequest(final String task) {
         assertThat(mvc.post()
                 .uri("/api/v1/runs")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"task\":\"a\\u0000b\"}"))
+                .content("{\"task\":\"" + task + "\"}"))
                 .hasStatus(HttpStatus.BAD_REQUEST)
                 .bodyJson()
                 .extractingPath("$.errors[0].field")

@@ -9,7 +9,8 @@ import java.lang.annotation.Target;
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
 
-// NUL is valid in JSON but a Postgres text column cannot hold it, so it would surface as a 500.
+// Both are valid in JSON, but a Postgres text column cannot hold them: NUL would surface as a 500,
+// and UTF-8 encoding would silently store an unpaired surrogate as '?'.
 @Constraint(validatedBy = PostgresTextValidator.class)
 @Target({ ElementType.FIELD, ElementType.RECORD_COMPONENT, ElementType.TYPE_USE,
         ElementType.PARAMETER })
@@ -17,7 +18,7 @@ import jakarta.validation.Payload;
 @Documented
 public @interface PostgresText {
 
-    String message() default "must not contain the NUL character";
+    String message() default "must not contain the NUL character or an unpaired surrogate";
 
     Class<?>[] groups() default {};
 
