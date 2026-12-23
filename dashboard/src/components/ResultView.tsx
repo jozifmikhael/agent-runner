@@ -34,7 +34,6 @@ export function ResultView({ text }: { text: string }) {
           ) : (
             <div key={index} className={styles.text}>
               {segment.text}
-              {segment.text.startsWith('<') && <img alt="" />}
             </div>
           ),
         )
