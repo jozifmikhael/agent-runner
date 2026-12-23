@@ -27,13 +27,7 @@ export function TextFilter({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // What the input last agreed with the URL on, so applying its own text does not rewrite it.
   const agreed = useRef(value);
-  // The timer outlives the render that started it, and another filter may change meanwhile.
-  const latestApply = useRef(onApply);
   const [invalid, setInvalid] = useState(false);
-
-  useEffect(() => {
-    latestApply.current = onApply;
-  });
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -52,7 +46,7 @@ export function TextFilter({
       setInvalid(!valid);
       if (!valid) return;
       agreed.current = next;
-      latestApply.current(next);
+      onApply(next);
     }, SEARCH_DEBOUNCE_MS);
   };
 
