@@ -111,6 +111,14 @@ class CorsConfigTest {
     }
 
     @Test
+    void preflightToDeleteATemplateFromAnAllowedOriginSucceeds() {
+        assertThat(preflight("/api/v1/runs/templates/" + UUID.randomUUID(), ALLOWED_ORIGIN,
+                "DELETE"))
+                .hasStatusOk()
+                .hasHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
+    }
+
+    @Test
     void preflightOnTheStreamPathFromAnAllowedOriginSucceeds() {
         assertThat(preflight("/api/v1/runs/stream", ALLOWED_ORIGIN, "GET"))
                 .hasStatusOk()

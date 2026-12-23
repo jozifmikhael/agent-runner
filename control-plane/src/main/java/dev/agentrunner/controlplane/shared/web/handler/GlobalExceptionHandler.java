@@ -32,6 +32,9 @@ import dev.agentrunner.controlplane.run.exception.RunNotHeldException;
 import dev.agentrunner.controlplane.shared.web.header.RetryAfter;
 import dev.agentrunner.controlplane.shared.web.model.FieldViolation;
 import dev.agentrunner.controlplane.shared.web.model.ProblemType;
+import dev.agentrunner.controlplane.template.exception.TemplateLimitReachedException;
+import dev.agentrunner.controlplane.template.exception.TemplateNameTakenException;
+import dev.agentrunner.controlplane.template.exception.TemplateNotFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -66,6 +69,27 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleRunNotFinishedException(
             final RunNotFinishedException exception) {
         return problem(HttpStatus.CONFLICT, ProblemType.RUN_NOT_FINISHED,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(TemplateNotFoundException.class)
+    public ProblemDetail handleTemplateNotFoundException(
+            final TemplateNotFoundException exception) {
+        return problem(HttpStatus.NOT_FOUND, ProblemType.TEMPLATE_NOT_FOUND,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(TemplateNameTakenException.class)
+    public ProblemDetail handleTemplateNameTakenException(
+            final TemplateNameTakenException exception) {
+        return problem(HttpStatus.CONFLICT, ProblemType.TEMPLATE_NAME_TAKEN,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(TemplateLimitReachedException.class)
+    public ProblemDetail handleTemplateLimitReachedException(
+            final TemplateLimitReachedException exception) {
+        return problem(HttpStatus.CONFLICT, ProblemType.TEMPLATE_LIMIT_REACHED,
                 exception.getMessage());
     }
 
