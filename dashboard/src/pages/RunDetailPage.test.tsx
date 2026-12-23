@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FORBIDDEN,
@@ -88,6 +94,16 @@ describe('run detail evaluation and result', () => {
     expect(screen.getByText('no')).toBeTruthy();
     const reasons = screen.getByRole('list', { name: 'Reasons' });
     expect(reasons.textContent).toBe('too shortno tests');
+  });
+
+  it('rendersAFencedReasonAsACodeBlock', async () => {
+    const evaluation = { ...HELD.evaluation, reasons: ['see\n```js\nx\n```'] };
+    setup(() => ({ ...HELD, evaluation }));
+
+    const reasons = await screen.findByRole('list', { name: 'Reasons' });
+
+    const block = within(reasons).getByRole('figure', { name: 'js' });
+    expect(block.querySelector('pre')?.textContent).toBe('x');
   });
 
   it('rendersResultContainingMarkupAsPlainText', async () => {

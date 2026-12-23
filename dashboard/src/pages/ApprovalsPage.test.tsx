@@ -110,10 +110,10 @@ describe('needs-approval queue', () => {
     );
   });
 
-  it('emptyQueueSaysNothingAwaitsApproval', async () => {
+  it('emptyQueueSaysNoRunsNeedApproval', async () => {
     renderApp(fetchWithQueue(page([])), '/approvals');
 
-    expect(await screen.findByText('Nothing awaits approval.')).toBeTruthy();
+    expect(await screen.findByText('No runs need approval.')).toBeTruthy();
   });
 
   it('showsTheErrorWithRetryWhenTheQueueFailsToLoad', async () => {
@@ -141,7 +141,7 @@ describe('needs-approval queue', () => {
     act(() => streams[0]!.open());
 
     await waitFor(() =>
-      expect(screen.getByText('Nothing awaits approval.')).toBeTruthy(),
+      expect(screen.getByText('No runs need approval.')).toBeTruthy(),
     );
     expect(queueRequests(mock)).toHaveLength(2);
   });
