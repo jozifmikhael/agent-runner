@@ -97,6 +97,14 @@ at startup; for `claude-code` also the `claude` executable missing, or a shim wi
 (401/403), `5` when `AGENT_LOG_FORMAT` is not `text` or `json`. When either happens mid-run the
 claimed run is not completed: its lease lapses and the run is requeued.
 
+Other errors do not stop the worker. When the control plane is unreachable, restarting or answering
+429 or 5xx, a claim counts as an empty poll and is tried again. A completion is retried for about
+30 seconds while the lease holds, because the model calls are already spent; an event is not, because
+storing it twice would count its tokens twice. A run whose event or completion cannot be stored is
+left to its lease, and the worker waits 60 seconds before the next claim. A claim refused with
+another 4xx, or an unusable `CONTROL_PLANE_URL`, still ends the worker with an error. A reply from
+the model API that cannot be read affects only that run, and is also followed by a 60 second wait.
+
 ### Using your Claude subscription (`claude-code`)
 
 - **Personal use only.** Anthropic does not allow third-party developers to offer claude.ai login

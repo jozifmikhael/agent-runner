@@ -25,6 +25,15 @@ SURROGATE_PAIR_UNITS = 2
 LAST_BMP_CODE_POINT = 0xFFFF
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVER_ERROR = 500
+TRANSIENT_ERRORS = (
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+    requests.exceptions.ContentDecodingError,
+    requests.exceptions.JSONDecodeError,
+)
 
 
 class RunLostError(Exception):
@@ -99,6 +108,31 @@ def storable_text(text: str) -> str:
     return text.replace("\x00", "").encode("utf-8", errors="replace").decode("utf-8")
 
 
+def _status_of(error: requests.RequestException) -> int | None:
+    # `is None`, not truthiness: a Response with an error status is falsy.
+    return None if error.response is None else error.response.status_code
+
+
+def is_transient(error: requests.RequestException) -> bool:
+    """Whether the same request may succeed later.
+
+    Any other 4xx, or a URL that cannot be used, fails the same way every time.
+    """
+    if isinstance(error, requests.HTTPError):
+        status = _status_of(error)
+        return status is not None and (
+            status == HTTP_TOO_MANY_REQUESTS or status >= HTTP_SERVER_ERROR
+        )
+    return isinstance(error, TRANSIENT_ERRORS)
+
+
+def describe_error(error: requests.RequestException) -> str:
+    """The class name and status only: the message holds the URL."""
+    status = _status_of(error)
+    name = type(error).__name__
+    return name if status is None else f"{name} {status}"
+
+
 def truncate_utf16(text: str, limit: int) -> str:
     """Cut `text` to `limit` UTF-16 code units, never splitting a surrogate pair.
 
@@ -132,7 +166,9 @@ def claim_run(session: requests.Session, base_url: str, worker_id: str) -> Claim
         return ClaimResult(None, _retry_delay(response, time.monotonic() - started))
     _raise_if_refused(response, worker_id)
     response.raise_for_status()
-    return ClaimResult(response.json(), 0)
+    run = response.json()
+    # A `null` body is a fast empty answer, so without a delay the loop would spin.
+    return ClaimResult(run, POLL_INTERVAL_SECONDS if run is None else 0)
 
 
 def _retry_delay(response: requests.Response, waited_seconds: float) -> float:

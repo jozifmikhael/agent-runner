@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from typing import Any, NamedTuple
 
 import requests
@@ -29,6 +30,8 @@ from control_plane import (
     StageUsage,
     claim_run,
     complete_run,
+    describe_error,
+    is_transient,
     new_session,
     post_event,
     send_heartbeat,
@@ -36,9 +39,16 @@ from control_plane import (
 from llm import ChatModel, ModelCallError, ModelReply, ModelUnavailableError
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8080"
-# A 529 means the whole service is overloaded, so claiming the next run at once would
-# only fail it too.
+# A 529 or an unreadable answer usually means the whole service is affected, so claiming
+# the next run at once would only fail it too.
 MODEL_ERROR_BACKOFF_SECONDS = 60
+CLAIM_ERROR_BACKOFF_SECONDS = 10
+# A control plane that hands out claims but refuses events would otherwise use up the
+# attempts of every queued run. Below its `agent-runner.workers.offline-after` (75s).
+RUN_ERROR_BACKOFF_SECONDS = 60
+# Together the control plane's default 30s lease (`agent-runner.lease.duration`), long
+# enough for a restart; losing the lease ends the wait sooner.
+COMPLETION_RETRY_DELAYS_SECONDS = (1, 2, 4, 8, 15)
 EXIT_MODEL_CONFIG = 3
 EXIT_AUTH_CONFIG = 4
 EXIT_LOG_CONFIG = 5
@@ -270,8 +280,14 @@ def _finish(
     *,
     evaluation: Evaluation | None = None,
 ) -> None:
-    _check_lease(context)
-    complete_run(
+    """Complete the run, retrying because its model calls are already paid for.
+
+    A retry is safe: if the first request was stored and only its answer was lost, the
+    control plane refuses the second with 409. Events have no such check, so they are
+    not retried.
+    """
+    complete = partial(
+        complete_run,
         context.session,
         context.base_url,
         context.worker_id,
@@ -282,6 +298,24 @@ def _finish(
         message,
         evaluation=evaluation,
     )
+    _check_lease(context)
+    for delay in COMPLETION_RETRY_DELAYS_SECONDS:
+        try:
+            complete()
+            break
+        except requests.RequestException as error:
+            if not is_transient(error):
+                raise
+            log.warning(
+                "run %s: completion failed (%s); retrying in %ds",
+                context.run_id,
+                describe_error(error),
+                delay,
+            )
+        context.heartbeat.lost.wait(delay)
+        _check_lease(context)
+    else:
+        complete()
     log.info("run %s: %s", context.run_id, status)
 
 
@@ -426,6 +460,12 @@ def poll_once(
         log.warning("control plane unreachable at %s", base_url)
         time.sleep(POLL_INTERVAL_SECONDS)
         return
+    except requests.RequestException as error:
+        if not is_transient(error):
+            raise
+        log.warning("claim failed (%s); backing off", describe_error(error))
+        time.sleep(CLAIM_ERROR_BACKOFF_SECONDS)
+        return
 
     run = claim.run
     if run is None:
@@ -442,9 +482,16 @@ def poll_once(
     except RunLostError as error:
         log.warning("%s; abandoning it", error)
     except ModelCallError as error:
-        # Only an overload gets here, after its run was completed.
-        log.warning("model overloaded (%s); backing off", error.error_class)
+        # Only an error marked `overloaded` gets here, after its run was completed.
+        log.warning("model unusable for now (%s); backing off", error.error_class)
         time.sleep(MODEL_ERROR_BACKOFF_SECONDS)
+    except requests.RequestException as error:
+        log.warning(
+            "run %s: control plane error (%s); leaving it to its lease",
+            run["id"],
+            describe_error(error),
+        )
+        time.sleep(RUN_ERROR_BACKOFF_SECONDS)
 
 
 def run_loop(
