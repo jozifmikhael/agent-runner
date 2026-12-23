@@ -57,7 +57,7 @@ export function usePolling<T>(
 
     const tick = () => void refresh();
     tick();
-    const timer = setInterval(tick, intervalMs);
+    const timer = undefined;
     document.addEventListener('visibilitychange', tick);
     return () => {
       disposed = true;
